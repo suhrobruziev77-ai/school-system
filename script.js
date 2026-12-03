@@ -407,13 +407,15 @@ let currentMonth = currentDate.getMonth();
 let currentYear = currentDate.getFullYear();
 let daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
 
-if (journalFab) {
-    journalFab.addEventListener('click', () => {
-        mainMenuScreen.hidden = true;
-        journalScreen.hidden = false;
-        journalFab.style.display = 'none';
+const jFab = document.getElementById('journalFab');
+if (jFab) {
+    jFab.onclick = function(e) {
+        e.preventDefault();
+        document.getElementById('mainMenuScreen').hidden = true;
+        document.getElementById('journalScreen').hidden = false;
+        document.getElementById('journalFab').style.display = 'none';
         loadJournal();
-    });
+    };
 }
 
 if (backFromJournal) {
