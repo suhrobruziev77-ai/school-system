@@ -638,20 +638,39 @@ if (btnManageStudents) {
             });
         });
 
-                modal.querySelector('#btnAddStudent').addEventListener('click', async () => {
+                      modal.querySelector('#btnAddStudent').addEventListener('click', async () => {
             const last_name = modal.querySelector('#newSurname').value.trim();
             const first_name = modal.querySelector('#newName').value.trim();
-            const class_name = journalClass.value; // Берем текущий выбранный класс в журнале
+            
+            // Берем текущий выбранный класс, если его нет — ставим 7-А по умолчанию
+            const class_name = document.getElementById('journalClass')?.value || '7-А';
 
-            if (!last_name || !first_name) return alert('Введите имя и фамилию');
+            if (!last_name || !first_name) {
+                return alert('Введите имя и фамилию');
+            }
 
-            await supabaseClient.from('students').insert([{ 
-                last_name, 
-                first_name, 
-                class_name: class_name 
-            }]);
+            // Блокируем кнопку на время запроса
+            const btn = modal.querySelector('#btnAddStudent');
+            btn.textContent = 'Добавление...';
+            btn.disabled = true;
+
+            const { data, error } = await supabaseClient
+                .from('students')
+                .insert([{ last_name, first_name, class_name: class_name }])
+                .select();
+
+            if (error) {
+                console.error('Ошибка добавления:', error);
+                alert('Ошибка базы: ' + error.message);
+                btn.textContent = 'Добавить в базу';
+                btn.disabled = false;
+                return;
+            }
+
+            // Успешно добавили
+            console.log('Ученик добавлен:', data);
             modal.remove();
-            loadJournal();
+            loadJournal(); // Перезагружаем таблицу
         });
 
         modal.querySelector('#btnCloseModal').addEventListener('click', () => modal.remove());
