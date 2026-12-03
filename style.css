@@ -879,3 +879,11 @@ body {
 #profileOverlay.open {
     display: block !important;
 }
+/* Убираем скролл на мобилках при установке как приложение */
+@media (display-mode: standalone) {
+    body {
+        overscroll-behavior-y: none;
+        -webkit-user-select: none;
+        user-select: none;
+    }
+}
