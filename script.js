@@ -501,7 +501,6 @@ async function loadJournal() {
     const selectedClass = journalClass.value;
     const subject = journalSubject.value;
 
-    // Если выбран 7-Б, принудительно ставим только Физику
     if (selectedClass === '7-Б') {
         journalSubject.innerHTML = '<option value="Физика">Физика</option>';
         journalSubject.value = 'Физика';
@@ -518,21 +517,35 @@ async function loadJournal() {
 
     const finalSubject = journalSubject.value;
 
-    // 1. Загружаем учеников ТОЛЬКО выбранного класса
-    const { data, error } = await supabaseClient
+    // 1. Загружаем учеников
+    const { data: students, error: studentsError } = await supabaseClient
         .from('students')
         .select('*')
         .eq('class_name', selectedClass)
         .order('last_name');
         
-    if (error) {
-        console.error('Ошибка загрузки учеников:', error);
+    if (studentsError) {
+        console.error('Ошибка загрузки учеников:', studentsError);
         currentStudents = [];
     } else {
-        currentStudents = data || [];
+        currentStudents = students || [];
     }
 
-    // 2. Шапка таблицы
+    // 2. Загружаем оценки за текущий месяц из базы (журнал)
+    const startDate = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-01`;
+    const endDate = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${daysInMonth}`;
+    
+    const { data: journalData, error: journalError } = await supabaseClient
+        .from('journal')
+        .select('*')
+        .eq('class_name', selectedClass)
+        .eq('subject', finalSubject)
+        .gte('date', startDate)
+        .lte('date', endDate);
+
+    if (journalError) console.error('Ошибка загрузки оценок:', journalError);
+
+    // 3. Шапка таблицы
     while (journalHeadRow.children.length > 1) journalHeadRow.removeChild(journalHeadRow.lastChild);
     for (let day = 1; day <= daysInMonth; day++) {
         const th = document.createElement('th');
@@ -547,18 +560,17 @@ async function loadJournal() {
     thAbsent.textContent = 'Н (всего)';
     journalHeadRow.appendChild(thAbsent);
 
-    // 3. Строки
+    // 4. Строки
     journalBody.innerHTML = '';
 
     if (currentStudents.length === 0) {
-        journalBody.innerHTML = `<tr><td colspan="${daysInMonth + 2}" style="text-align:center; padding: 30px; color: #94a3b8;">В классе ${selectedClass} пока нет учеников. Нажмите «⚙️ Ученики», чтобы добавить.</td></tr>`;
+        journalBody.innerHTML = `<tr><td colspan="${daysInMonth + 2}" style="text-align:center; padding: 30px; color: #94a3b8;">В классе ${selectedClass} пока нет учеников.</td></tr>`;
         return;
     }
 
     currentStudents.forEach(student => {
         const tr = document.createElement('tr');
         
-        // ФИО
         const nameTd = document.createElement('td');
         nameTd.innerHTML = `<strong>${student.last_name}</strong> ${student.first_name}`;
         nameTd.style.cssText = 'position:sticky; left:0; background:#101827; z-index:5; padding:12px 15px;';
@@ -566,16 +578,18 @@ async function loadJournal() {
 
         let absentCount = 0;
 
-        // Оценки
         for (let day = 1; day <= daysInMonth; day++) {
             const td = document.createElement('td');
             td.className = 'journal-cell';
             
-            // Ключ теперь включает КЛАСС, ПРЕДМЕТ, УЧЕНИКА и ДАТУ
             const dateStr = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-            const cellKey = `${selectedClass}_${finalSubject}_${student.id}_${dateStr}`;
             
-            const savedValue = localStorage.getItem(cellKey) || '';
+            // Ищем оценку в загруженных данных из базы
+            const cellRecord = journalData?.find(j => 
+                j.student_id === student.id && j.date === dateStr
+            );
+            
+            const savedValue = cellRecord ? cellRecord.value : '';
             td.textContent = savedValue;
             if (savedValue) {
                 td.setAttribute('data-val', savedValue);
@@ -584,7 +598,8 @@ async function loadJournal() {
 
             td.addEventListener('click', (e) => {
                 e.stopPropagation();
-                openGradeMenu(td, cellKey, () => {
+                openGradeMenu(td, student.id, finalSubject, selectedClass, dateStr, () => {
+                    // Пересчитываем прогулы
                     let newCount = 0;
                     tr.querySelectorAll('.journal-cell').forEach(c => {
                         if (c.getAttribute('data-val') === 'Н') newCount++;
@@ -595,7 +610,6 @@ async function loadJournal() {
             tr.appendChild(td);
         }
 
-        // Столбец прогулов
         const absentTd = document.createElement('td');
         absentTd.className = 'absent-total';
         absentTd.textContent = absentCount;
@@ -606,7 +620,7 @@ async function loadJournal() {
     });
 }
 
-function openGradeMenu(cell, key, onUpdate) {
+function openGradeMenu(cell, studentId, subject, className, dateStr, onUpdate) {
     document.querySelectorAll('.grade-dropdown').forEach(el => el.remove());
 
     const menu = document.createElement('div');
@@ -619,27 +633,61 @@ function openGradeMenu(cell, key, onUpdate) {
         const opt = document.createElement('div');
         opt.className = `grade-option grade-${colors[g]}`;
         opt.textContent = g;
-        opt.addEventListener('click', (e) => {
+        
+        opt.addEventListener('click', async (e) => {
             e.stopPropagation();
+            
+            // Сохраняем в Supabase
+            const { error } = await supabaseClient
+                .from('journal')
+                .upsert({ 
+                    student_id: studentId, 
+                    subject: subject, 
+                    class_name: className, 
+                    date: dateStr, 
+                    value: g 
+                }, { onConflict: 'student_id, subject, class_name, date' });
+                
+            if (error) {
+                console.error("Ошибка сохранения:", error);
+                alert("Не удалось сохранить оценку: " + error.message);
+                return;
+            }
+
             cell.textContent = g;
             cell.setAttribute('data-val', g);
-            localStorage.setItem(key, g);
             menu.remove();
             onUpdate();
         });
         menu.appendChild(opt);
     });
 
+    // Кнопка очистки (удаление из базы)
     const clearOpt = document.createElement('div');
     clearOpt.className = 'grade-option';
     clearOpt.style.color = '#94a3b8';
     clearOpt.style.fontSize = '12px';
     clearOpt.textContent = 'Очистить';
-    clearOpt.addEventListener('click', (e) => {
+    clearOpt.addEventListener('click', async (e) => {
         e.stopPropagation();
+        
+        // Удаляем запись из базы
+        const { error } = await supabaseClient
+            .from('journal')
+            .delete()
+            .eq('student_id', studentId)
+            .eq('subject', subject)
+            .eq('class_name', className)
+            .eq('date', dateStr);
+
+        if (error) {
+            console.error("Ошибка удаления:", error);
+            alert("Не удалось удалить оценку: " + error.message);
+            return;
+        }
+
         cell.textContent = '';
         cell.removeAttribute('data-val');
-        localStorage.removeItem(key);
         menu.remove();
         onUpdate();
     });
