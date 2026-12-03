@@ -948,3 +948,56 @@ body {
     transition: transform 0.2s;
 }
 #journalFab:hover { transform: scale(1.1); }
+/* Выпадающий список оценок */
+.grade-dropdown {
+    position: absolute;
+    background: #1e293b;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    padding: 5px;
+    min-width: 80px;
+}
+.grade-option {
+    padding: 8px 15px;
+    text-align: center;
+    cursor: pointer;
+    border-radius: 6px;
+    font-weight: bold;
+    font-size: 16px;
+    color: white;
+}
+.grade-option:hover { background: rgba(255,255,255,0.1); }
+.grade-option.grade-red { color: #ef4444; }
+.grade-option.grade-pink { color: #f472b6; }
+.grade-option.grade-green { color: #22c55e; }
+.grade-option.grade-yellow { color: #eab308; }
+.grade-option.grade-absent { color: #f87171; border-top: 1px solid rgba(255,255,255,0.1); border-radius: 0 0 6px 6px; }
+
+/* Цвета клеток */
+.journal-cell[data-val="1"], .journal-cell[data-val="2"], .journal-cell[data-val="3"] { color: #ef4444 !important; font-weight: bold; }
+.journal-cell[data-val="4"], .journal-cell[data-val="5"], .journal-cell[data-val="6"] { color: #f472b6 !important; font-weight: bold; }
+.journal-cell[data-val="7"], .journal-cell[data-val="8"] { color: #22c55e !important; font-weight: bold; }
+.journal-cell[data-val="9"], .journal-cell[data-val="10"] { color: #eab308 !important; font-weight: bold; }
+.journal-cell[data-val="Н"] { background: rgba(239, 68, 68, 0.15) !important; color: #fca5a5 !important; }
+
+/* Модальное окно учеников */
+.modal-students {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.8);
+    display: flex; justify-content: center; align-items: center;
+    z-index: 2000; padding: 20px;
+}
+.modal-students-content {
+    background: #1e293b; padding: 25px; border-radius: 16px;
+    width: 100%; max-width: 400px; border: 1px solid rgba(255,255,255,0.1);
+}
+.student-item {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px; border-bottom: 1px solid rgba(255,255,255,0.05); color: white;
+}
+.btn-delete-student {
+    background: transparent; border: none; color: #ef4444; cursor: pointer; font-size: 16px;
+}

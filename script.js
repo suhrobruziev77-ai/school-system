@@ -60,7 +60,7 @@ const journalSubject = document.getElementById('journalSubject');
 const journalBody = document.getElementById('journalBody');
 const journalMonthTitle = document.getElementById('journalMonthTitle');
 const journalHeadRow = document.getElementById('journalHeadRow');
-
+const btnManageStudents = document.getElementById('btnManageStudents');
 let authMode = 'login';
 let currentProfile = null;
 
@@ -446,111 +446,215 @@ authScreen.hidden = true;
 mainMenuScreen.hidden = true;
 profileSuggestions.hidden = true;
 /* ========================================
-   ЖУРНАЛ
+   ЖУРНАЛ (Синхронизация с БД и оценками)
 ======================================== */
 
 const MONTH_NAMES = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 let currentDate = new Date();
-let currentMonth = currentDate.getMonth(); // 0-11
+let currentMonth = currentDate.getMonth();
 let currentYear = currentDate.getFullYear();
 let daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+let currentStudents = [];
 
-// Тестовые ученики (пока нет интерфейса добавления)
-const MOCK_STUDENTS = [
-    { id: 's1', last_name: 'Иванов', first_name: 'Иван' },
-    { id: 's2', last_name: 'Петров', first_name: 'Петр' },
-    { id: 's3', last_name: 'Сидоров', first_name: 'Сидор' },
-    { id: 's4', last_name: 'Рузиев', first_name: 'Сухроб' }
-];
-
-journalFab.addEventListener('click', () => {
-    mainMenuScreen.hidden = true;
-    journalScreen.hidden = false;
-    journalFab.style.display = 'none';
-    loadJournal();
-});
-
-backFromJournal.addEventListener('click', () => {
-    journalScreen.hidden = true;
-    mainMenuScreen.hidden = false;
-    journalFab.style.display = 'flex';
-});
-
-journalSubject.addEventListener('change', loadJournal);
-
-function loadJournal() {
-    // 1. Устанавливаем заголовок месяца
+async function loadJournal() {
     journalMonthTitle.textContent = `${MONTH_NAMES[currentMonth]} ${currentYear}`;
-    
-    // 2. Обновляем количество дней в зависимости от месяца
     daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
 
-    // 3. Генерируем шапку таблицы (даты)
-    // Очищаем старые даты, оставляя только "Ученик"
-    while (journalHeadRow.children.length > 1) {
-        journalHeadRow.removeChild(journalHeadRow.lastChild);
+    // 1. Загружаем учеников из базы (если база пуста, показываем тестовых)
+    const { data, error } = await supabaseClient.from('students').select('*').order('last_name');
+    if (error || !data || data.length === 0) {
+        currentStudents = [
+            { id: 's1', last_name: 'Иванов', first_name: 'Иван' },
+            { id: 's2', last_name: 'Петров', first_name: 'Петр' }
+        ];
+    } else {
+        currentStudents = data;
     }
 
+    // 2. Генерируем шапку
+    while (journalHeadRow.children.length > 1) journalHeadRow.removeChild(journalHeadRow.lastChild);
     for (let day = 1; day <= daysInMonth; day++) {
         const th = document.createElement('th');
         th.className = 'journal-day-header';
         th.textContent = day;
         journalHeadRow.appendChild(th);
     }
+    // Добавляем последний столбец
+    const thAbsent = document.createElement('th');
+    thAbsent.style.padding = '12px 15px';
+    thAbsent.style.borderBottom = '1px solid rgba(255,255,255,0.1)';
+    thAbsent.textContent = 'Н (всего)';
+    journalHeadRow.appendChild(thAbsent);
 
-    // 4. Генерируем строки учеников
+    // 3. Генерируем строки
     journalBody.innerHTML = '';
     const subject = journalSubject.value;
 
-    MOCK_STUDENTS.forEach(student => {
+    currentStudents.forEach(student => {
         const tr = document.createElement('tr');
         
-        // Ячейка с ФИО (липкая слева)
+        // ФИО
         const nameTd = document.createElement('td');
         nameTd.innerHTML = `<strong>${student.last_name}</strong> ${student.first_name}`;
-        nameTd.style.position = 'sticky';
-        nameTd.style.left = '0';
-        nameTd.style.background = '#101827';
-        nameTd.style.zIndex = '5';
-        nameTd.style.padding = '12px 15px';
+        nameTd.style.cssText = 'position:sticky; left:0; background:#101827; z-index:5; padding:12px 15px;';
         tr.appendChild(nameTd);
 
-        // Ячейки с оценками
+        let absentCount = 0;
+
+        // Оценки
         for (let day = 1; day <= daysInMonth; day++) {
             const td = document.createElement('td');
             td.className = 'journal-cell';
             
-            // Формируем уникальный ключ для сохранения (Предмет_Ученик_Дата)
             const dateStr = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
             const cellKey = `${subject}_${student.id}_${dateStr}`;
             
-            // Загружаем сохраненное значение из localStorage
             const savedValue = localStorage.getItem(cellKey) || '';
             td.textContent = savedValue;
-            if (savedValue) td.setAttribute('data-val', savedValue);
+            if (savedValue) {
+                td.setAttribute('data-val', savedValue);
+                if (savedValue === 'Н') absentCount++;
+            }
 
-            // Обработчик клика (цикл: пусто -> 5 -> 4 -> 3 -> 2 -> Н -> пусто)
-            td.addEventListener('click', () => {
-                const cycle = ['', '5', '4', '3', '2', 'Н'];
-                let currentVal = td.textContent;
-                let nextIndex = (cycle.indexOf(currentVal) + 1) % cycle.length;
-                let newVal = cycle[nextIndex];
-
-                td.textContent = newVal;
-                if (newVal) {
-                    td.setAttribute('data-val', newVal);
-                    localStorage.setItem(cellKey, newVal);
-                } else {
-                    td.removeAttribute('data-val');
-                    localStorage.removeItem(cellKey);
-                }
+            // Клик - открытие меню
+            td.addEventListener('click', (e) => {
+                e.stopPropagation();
+                openGradeMenu(td, cellKey, () => {
+                    // Пересчитываем прогулы после изменения
+                    let newCount = 0;
+                    tr.querySelectorAll('.journal-cell').forEach(c => {
+                        if (c.getAttribute('data-val') === 'Н') newCount++;
+                    });
+                    tr.querySelector('.absent-total').textContent = newCount;
+                });
             });
 
             tr.appendChild(td);
         }
+
+        // Столбец с прогулами
+        const absentTd = document.createElement('td');
+        absentTd.className = 'absent-total';
+        absentTd.textContent = absentCount;
+        absentTd.style.cssText = 'padding:12px 15px; font-weight:bold; color:#fca5a5; background:rgba(239,68,68,0.05);';
+        tr.appendChild(absentTd);
+
         journalBody.appendChild(tr);
     });
 }
+
+// Меню оценок
+function openGradeMenu(cell, key, onUpdate) {
+    document.querySelectorAll('.grade-dropdown').forEach(el => el.remove());
+
+    const menu = document.createElement('div');
+    menu.className = 'grade-dropdown';
+    
+    const grades = ['10', '9', '8', '7', '6', '5', '4', '3', '2', '1', 'Н'];
+    const colors = { '10':'yellow', '9':'yellow', '8':'green', '7':'green', '6':'pink', '5':'pink', '4':'pink', '3':'red', '2':'red', '1':'red', 'Н':'absent' };
+
+    grades.forEach(g => {
+        const opt = document.createElement('div');
+        opt.className = `grade-option grade-${colors[g]}`;
+        opt.textContent = g;
+        opt.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (g === 'Н') {
+                cell.textContent = 'Н';
+                cell.setAttribute('data-val', 'Н');
+                localStorage.setItem(key, 'Н');
+            } else {
+                cell.textContent = g;
+                cell.setAttribute('data-val', g);
+                localStorage.setItem(key, g);
+            }
+            menu.remove();
+            onUpdate();
+        });
+        menu.appendChild(opt);
+    });
+
+    // Удаление оценки
+    const clearOpt = document.createElement('div');
+    clearOpt.className = 'grade-option';
+    clearOpt.style.color = '#94a3b8';
+    clearOpt.style.fontSize = '12px';
+    clearOpt.textContent = 'Очистить';
+    clearOpt.addEventListener('click', (e) => {
+        e.stopPropagation();
+        cell.textContent = '';
+        cell.removeAttribute('data-val');
+        localStorage.removeItem(key);
+        menu.remove();
+        onUpdate();
+    });
+    menu.appendChild(clearOpt);
+
+    document.body.appendChild(menu);
+    const rect = cell.getBoundingClientRect();
+    menu.style.top = `${rect.bottom + window.scrollY}px`;
+    menu.style.left = `${rect.left + window.scrollX}px`;
+}
+
+// Закрытие меню
+document.addEventListener('click', () => {
+    document.querySelectorAll('.grade-dropdown').forEach(el => el.remove());
+});
+/* ========================================
+   УПРАВЛЕНИЕ УЧЕНИКАМИ
+======================================== */
+
+btnManageStudents.addEventListener('click', () => {
+    const modal = document.createElement('div');
+    modal.className = 'modal-students';
+    modal.innerHTML = `
+        <div class="modal-students-content">
+            <h2 style="color:white; margin-bottom:15px; font-size:18px;">Ученики</h2>
+            <div id="studentListModal" style="max-height:300px; overflow-y:auto; margin-bottom:15px;">
+                ${currentStudents.map(s => `
+                    <div class="student-item">
+                        <span>${s.last_name} ${s.first_name}</span>
+                        <button class="btn-delete-student" data-id="${s.id}">✕</button>
+                    </div>
+                `).join('')}
+            </div>
+            
+            <h3 style="color:#94a3b8; margin-bottom:10px; font-size:14px;">Добавить нового</h3>
+            <div style="display:flex; gap:8px; flex-direction:column;">
+                <input type="text" id="newSurname" placeholder="Фамилия" style="padding:10px; border-radius:8px; border:1px solid rgba(255,255,255,0.1); background:#0f172a; color:white;">
+                <input type="text" id="newName" placeholder="Имя" style="padding:10px; border-radius:8px; border:1px solid rgba(255,255,255,0.1); background:#0f172a; color:white;">
+                <button id="btnAddStudent" style="padding:10px; background:#2563eb; color:white; border:none; border-radius:8px; cursor:pointer;">Добавить в базу</button>
+                <button id="btnCloseModal" style="padding:10px; background:transparent; color:#94a3b8; border:1px solid rgba(255,255,255,0.1); border-radius:8px; cursor:pointer; margin-top:5px;">Закрыть</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(modal);
+
+    // Удаление
+    modal.querySelectorAll('.btn-delete-student').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const id = btn.dataset.id;
+            if (id.startsWith('s')) return alert('Тестовых учеников удалять нельзя');
+            
+            await supabaseClient.from('students').delete().eq('id', id);
+            modal.remove();
+            loadJournal();
+        });
+    });
+
+    // Добавление
+    modal.querySelector('#btnAddStudent').addEventListener('click', async () => {
+        const last_name = modal.querySelector('#newSurname').value.trim();
+        const first_name = modal.querySelector('#newName').value.trim();
+        if (!last_name || !first_name) return alert('Введите имя и фамилию');
+
+        await supabaseClient.from('students').insert([{ last_name, first_name }]);
+        modal.remove();
+        loadJournal();
+    });
+
+    modal.querySelector('#btnCloseModal').addEventListener('click', () => modal.remove());
+});
 setAuthMode('login');
 
 restoreSession();
