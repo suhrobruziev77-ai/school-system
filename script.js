@@ -107,16 +107,22 @@ backButton.addEventListener('click', () => {
     profileSuggestions.hidden = true;
 });
 
-function showMainMenu() {
+function showMainMenu(profile = null) {
     welcomeScreen.hidden = true;
     authScreen.hidden = true;
     mainMenuScreen.hidden = false;
     profileSuggestions.hidden = true;
 
-    // Выводим имя и фамилию в главное меню
+    // Если профиль передан напрямую — используем его, иначе берем из глобальной переменной
+    const user = profile || currentProfile;
+    
     const nameDisplay = document.getElementById('userNameDisplay');
-    if (nameDisplay && currentProfile) {
-        nameDisplay.textContent = `${currentProfile.last_name} ${currentProfile.first_name}`;
+    if (nameDisplay) {
+        if (user && user.last_name) {
+            nameDisplay.textContent = `${user.last_name} ${user.first_name || ''}`;
+        } else {
+            nameDisplay.textContent = 'Гость';
+        }
     }
 }
 
@@ -308,10 +314,10 @@ async function registerUser() {
         return;
     }
 
-    await loadUserProfile(data.user.id);
+     const profile = await loadUserProfile(data.user.id);
     showToast('Регистрация успешно завершена');
     authForm.reset();
-    showMainMenu();
+    showMainMenu(profile);
 }
 
 
@@ -342,7 +348,7 @@ async function loginUser() {
         return;
     }
 
-    const profile = await loadUserProfile(data.user.id);
+      const profile = await loadUserProfile(data.user.id);
     if (!profile) {
         await supabaseClient.auth.signOut();
         currentProfile = null;
@@ -351,7 +357,7 @@ async function loginUser() {
     }
 
     showToast('Вход выполнен успешно');
-    showMainMenu();
+    showMainMenu(profile);
 }
 
 
@@ -401,7 +407,7 @@ async function restoreSession() {
         return;
     }
 
-    const profile = await loadUserProfile(session.user.id);
+       const profile = await loadUserProfile(session.user.id);
     if (!profile) {
         await supabaseClient.auth.signOut();
         currentProfile = null;
@@ -411,7 +417,7 @@ async function restoreSession() {
         return;
     }
 
-    showMainMenu();
+    showMainMenu(profile);
 }
 
 
