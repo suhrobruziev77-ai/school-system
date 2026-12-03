@@ -7,7 +7,14 @@ const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_KR6_NlpDB_--oqfb1YsR4g_8ohfDzCM
 
 const supabaseClient = window.supabase.createClient(
     SUPABASE_URL,
-    SUPABASE_PUBLISHABLE_KEY
+    SUPABASE_PUBLISHABLE_KEY,
+    {
+        auth: {
+            persistSession: false, // Отключаем сохранение сессии в браузере
+            autoRefreshToken: false,
+            detectSessionInUrl: false
+        }
+    }
 );
 
 
@@ -105,6 +112,12 @@ function showMainMenu() {
     authScreen.hidden = true;
     mainMenuScreen.hidden = false;
     profileSuggestions.hidden = true;
+
+    // Выводим имя и фамилию в главное меню
+    const nameDisplay = document.getElementById('userNameDisplay');
+    if (nameDisplay && currentProfile) {
+        nameDisplay.textContent = `${currentProfile.last_name} ${currentProfile.first_name}`;
+    }
 }
 
 
