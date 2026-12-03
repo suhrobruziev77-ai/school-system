@@ -495,11 +495,15 @@ if (journalClass) journalClass.addEventListener('change', loadJournal);
 async function loadJournal() {
     if (!journalMonthTitle || !journalHeadRow || !journalBody) return;
 
-    journalMonthTitle.textContent = `${MONTH_NAMES[currentMonth]} ${currentYear}`;
+        journalMonthTitle.textContent = `${MONTH_NAMES[currentMonth]} ${currentYear}`;
     daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
     
     const selectedClass = journalClass.value;
     const subject = journalSubject.value;
+
+    // Запоминаем выбранный класс и предмет
+    localStorage.setItem('journal_selected_class', selectedClass);
+    localStorage.setItem('journal_selected_subject', subject);
 
     if (selectedClass === '7-Б') {
         journalSubject.innerHTML = '<option value="Физика">Физика</option>';
@@ -856,6 +860,25 @@ authScreen.hidden = true;
 mainMenuScreen.hidden = true;
 if (journalScreen) journalScreen.hidden = true;
 if (profileSuggestions) profileSuggestions.hidden = true;
+
+// Восстанавливаем выбранный класс и предмет из памяти браузера
+const savedJournalClass = localStorage.getItem('journal_selected_class');
+const savedJournalSubject = localStorage.getItem('journal_selected_subject');
+
+if (savedJournalClass && journalClass) {
+    // Если класс есть в списке опций, выбираем его
+    const classOption = Array.from(journalClass.options).find(opt => opt.value === savedJournalClass);
+    if (classOption) journalClass.value = savedJournalClass;
+}
+
+if (savedJournalSubject && journalSubject) {
+    // Если предмет есть в списке опций, выбираем его
+    const subjectOption = Array.from(journalSubject.options).find(opt => opt.value === savedJournalSubject);
+    if (subjectOption) journalSubject.value = savedJournalSubject;
+}
+
+setAuthMode('login');
+restoreSession();
 /* ========================================
    СОХРАНЕНИЕ ПРОФИЛЕЙ НА УСТРОЙСТВЕ
 ======================================== */
