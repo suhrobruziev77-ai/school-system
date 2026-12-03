@@ -82,11 +82,16 @@ let currentStudents = [];
 ======================================== */
 
 function showToast(message) {
-    customToast.textContent = message;
-    customToast.classList.add('show');
+    const toastEl = document.getElementById('customToast');
+    if (!toastEl) {
+        console.warn('Элемент customToast не найден');
+        return;
+    }
+    toastEl.textContent = message;
+    toastEl.classList.add('show');
     clearTimeout(window.authToastTimer);
     window.authToastTimer = setTimeout(() => {
-        customToast.classList.remove('show');
+        toastEl.classList.remove('show');
     }, 3500);
 }
 
