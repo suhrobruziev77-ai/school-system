@@ -54,6 +54,8 @@ const profileSuggestions = document.getElementById('profileSuggestions');
 const customToast = document.getElementById('customToast');
 const settingsButton = document.getElementById('settingsButton');
 const SAVED_PROFILES_KEY = 'school_saved_profiles';
+const SESSION_NAME_KEY = 'school_session_name';
+const CURRENT_SCREEN_KEY = 'school_current_screen';
 const journalFab = document.getElementById('journalFab');
 const backFromJournal = document.getElementById('backFromJournal');
 const journalSubject = document.getElementById('journalSubject');
@@ -125,7 +127,6 @@ function showMainMenu(profile = null) {
     mainMenuScreen.hidden = false;
     profileSuggestions.hidden = true;
     
-    // Показываем круглую кнопку журнала
     if (journalFab) journalFab.style.display = 'flex';
 
     const user = profile || currentProfile;
@@ -137,6 +138,8 @@ function showMainMenu(profile = null) {
             nameDisplay.textContent = 'Гость';
         }
     }
+    // Сохраняем текущий экран
+    localStorage.setItem(CURRENT_SCREEN_KEY, 'menu');
 }
 
 
@@ -302,10 +305,12 @@ async function registerUser() {
         return;
     }
 
-        const profile = await loadUserProfile(data.user.id);
+           const profile = await loadUserProfile(data.user.id);
     showToast('Регистрация успешно завершена');
     
-    // Предлагаем сохранить профиль
+    // Сохраняем имя пользователя для восстановления после перезагрузки
+    localStorage.setItem(SESSION_NAME_KEY, profile.last_name + ' ' + profile.first_name);
+
     await promptSaveProfile({
         name: profile.last_name + ' ' + profile.first_name,
         password: password
@@ -351,9 +356,11 @@ async function loginUser() {
         return;
     }
 
-        showToast('Вход выполнен успешно');
+            showToast('Вход выполнен успешно');
 
-    // Предлагаем сохранить профиль при входе (на случай нового устройства)
+    // Сохраняем имя пользователя для восстановления после перезагрузки
+    localStorage.setItem(SESSION_NAME_KEY, profile.last_name + ' ' + profile.first_name);
+
     await promptSaveProfile({
         name: profile.last_name + ' ' + profile.first_name,
         password: password
@@ -386,29 +393,51 @@ authForm.addEventListener('submit', async event => {
 });
 
 async function restoreSession() {
-    const { data, error } = await supabaseClient.auth.getSession();
-    if (error) return;
-
-    const session = data.session;
-    if (!session) {
+    const savedName = localStorage.getItem(SESSION_NAME_KEY);
+    
+    if (!savedName) {
+        // Сессии нет — показываем приветствие
         currentProfile = null;
         welcomeScreen.hidden = false;
         authScreen.hidden = true;
         mainMenuScreen.hidden = true;
+        journalScreen.hidden = true;
         return;
     }
 
-    const profile = await loadUserProfile(session.user.id);
-    if (!profile) {
-        await supabaseClient.auth.signOut();
+    // Сессия есть — ищем профиль в Supabase
+    const { data, error } = await supabaseClient
+        .from('profiles')
+        .select('*')
+        .eq('first_name', savedName.split(' ')[1])
+        .eq('last_name', savedName.split(' ')[0]);
+
+    if (error || !data || data.length === 0) {
+        // Профиль не найден — сбрасываем сессию
+        localStorage.removeItem(SESSION_NAME_KEY);
         currentProfile = null;
         welcomeScreen.hidden = false;
         authScreen.hidden = true;
         mainMenuScreen.hidden = true;
+        journalScreen.hidden = true;
         return;
     }
 
-    showMainMenu(profile);
+    currentProfile = data[0];
+    
+    // Восстанавливаем нужный экран
+    const savedScreen = localStorage.getItem(CURRENT_SCREEN_KEY);
+    
+    if (savedScreen === 'journal') {
+        welcomeScreen.hidden = true;
+        authScreen.hidden = true;
+        mainMenuScreen.hidden = true;
+        journalScreen.hidden = false;
+        journalFab.style.display = 'none';
+        loadJournal();
+    } else {
+        showMainMenu(currentProfile);
+    }
 }
 
 
@@ -429,6 +458,8 @@ if (jFab) {
         document.getElementById('mainMenuScreen').hidden = true;
         document.getElementById('journalScreen').hidden = false;
         document.getElementById('journalFab').style.display = 'none';
+        // Сохраняем текущий экран
+        localStorage.setItem(CURRENT_SCREEN_KEY, 'journal');
         loadJournal();
     };
 }
@@ -438,6 +469,7 @@ if (backFromJournal) {
         journalScreen.hidden = true;
         mainMenuScreen.hidden = false;
         journalFab.style.display = 'flex';
+        localStorage.setItem(CURRENT_SCREEN_KEY, 'menu');
     });
 }
 
@@ -830,5 +862,16 @@ document.addEventListener('click', (e) => {
 // Слушатели для поиска
 authSurname.addEventListener('input', showProfileSuggestions);
 authName.addEventListener('input', showProfileSuggestions);
+
+function logout() {
+    localStorage.removeItem(SESSION_NAME_KEY);
+    localStorage.removeItem(CURRENT_SCREEN_KEY);
+    currentProfile = null;
+    welcomeScreen.hidden = false;
+    authScreen.hidden = true;
+    mainMenuScreen.hidden = true;
+    journalScreen.hidden = true;
+    journalFab.style.display = 'none';
+}
 setAuthMode('login');
 restoreSession();
