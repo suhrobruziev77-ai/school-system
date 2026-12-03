@@ -52,7 +52,12 @@ const profileSuggestions = document.getElementById('profileSuggestions');
 
 const customToast = document.getElementById('customToast');
 const settingsButton = document.getElementById('settingsButton');
-
+const mainMenuScreen = document.getElementById('mainMenuScreen');
+const journalScreen = document.getElementById('journalScreen');
+const journalFab = document.getElementById('journalFab');
+const backFromJournal = document.getElementById('backFromJournal');
+const journalSubject = document.getElementById('journalSubject');
+const journalBody = document.getElementById('journalBody');
 let authMode = 'login';
 let currentProfile = null;
 
@@ -110,11 +115,12 @@ backButton.addEventListener('click', () => {
 function showMainMenu(profile = null) {
     welcomeScreen.hidden = true;
     authScreen.hidden = true;
+    journalScreen.hidden = true;
     mainMenuScreen.hidden = false;
     profileSuggestions.hidden = true;
+    journalFab.style.display = 'flex'; // Показываем круглую кнопку журнала
 
     const user = profile || currentProfile;
-    
     const nameDisplay = document.getElementById('userNameDisplay');
     if (nameDisplay) {
         if (user && user.last_name) {
@@ -437,7 +443,65 @@ welcomeScreen.hidden = false;
 authScreen.hidden = true;
 mainMenuScreen.hidden = true;
 profileSuggestions.hidden = true;
+/* ========================================
+   ЖУРНАЛ
+======================================== */
 
+journalFab.addEventListener('click', () => {
+    mainMenuScreen.hidden = true;
+    journalScreen.hidden = false;
+    journalFab.style.display = 'none'; // Скрываем кнопку внутри журнала
+    loadJournal();
+});
+
+backFromJournal.addEventListener('click', () => {
+    journalScreen.hidden = true;
+    mainMenuScreen.hidden = false;
+    journalFab.style.display = 'flex';
+});
+
+journalSubject.addEventListener('change', loadJournal);
+
+async function loadJournal() {
+    journalBody.innerHTML = '<tr><td colspan="3" style="text-align:center; color:#94a3b8; padding: 30px;">Загрузка данных...</td></tr>';
+    
+    // Временно (пока нет интерфейса добавления учеников) берем тестовых из базы или создаем фейковых
+    let { data: students, error } = await supabaseClient.from('students').select('*').order('last_name');
+
+    if (error || !students || students.length === 0) {
+        // Если база пуста, показываем тестовых учеников для демонстрации
+        students = [
+            { id: '1', last_name: 'Иванов', first_name: 'Иван' },
+            { id: '2', last_name: 'Петров', first_name: 'Петр' },
+            { id: '3', last_name: 'Сидоров', first_name: 'Сидор' },
+            { id: '4', last_name: 'Рузиев', first_name: 'Сухроб' }
+        ];
+    }
+
+    journalBody.innerHTML = '';
+
+    students.forEach(student => {
+        const tr = document.createElement('tr');
+        
+        // Генерируем случайные оценки и прогулы для демонстрации
+        const gradesCount = Math.floor(Math.random() * 3) + 2;
+        let gradesHtml = '';
+        for (let i = 0; i < gradesCount; i++) {
+            const g = Math.floor(Math.random() * 4) + 2; // 2, 3, 4, 5
+            gradesHtml += `<span class="grade-badge grade-${g}">${g}</span>`;
+        }
+
+        const absences = Math.floor(Math.random() * 2); // 0 или 1
+        const absencesHtml = absences > 0 ? `<span class="absent-badge">Н (${absences})</span>` : '—';
+
+        tr.innerHTML = `
+            <td><strong>${student.last_name}</strong> ${student.first_name}</td>
+            <td>${gradesHtml}</td>
+            <td>${absencesHtml}</td>
+        `;
+        journalBody.appendChild(tr);
+    });
+}
 setAuthMode('login');
 
 restoreSession();

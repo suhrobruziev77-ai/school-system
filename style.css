@@ -838,3 +838,60 @@ body {
     transform: translateY(-3px);
     box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
 }
+/* Таблица журнала */
+#journalTable td {
+    padding: 12px 15px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    color: #e2e8f0;
+    font-size: 14px;
+}
+
+#journalTable tbody tr:hover {
+    background: rgba(255, 255, 255, 0.03);
+}
+
+#journalTable td:nth-child(2),
+#journalTable td:nth-child(3) {
+    text-align: center;
+}
+
+/* Оценки */
+.grade-badge {
+    display: inline-block;
+    padding: 4px 8px;
+    margin: 0 2px;
+    border-radius: 6px;
+    font-weight: bold;
+    font-size: 12px;
+}
+
+.grade-5 { background: rgba(34, 197, 94, 0.2); color: #4ade80; }
+.grade-4 { background: rgba(234, 179, 8, 0.2); color: #facc15; }
+.grade-3 { background: rgba(249, 115, 22, 0.2); color: #fb923c; }
+.grade-2 { background: rgba(239, 68, 68, 0.2); color: #f87171; }
+
+/* Прогулы */
+.absent-badge {
+    background: rgba(239, 68, 68, 0.15);
+    color: #fca5a5;
+    padding: 4px 10px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+#journalFab:hover {
+    transform: scale(1.1);
+}
+
+.back-button {
+    background: transparent;
+    border: none;
+    color: #94a3b8;
+    font-size: 14px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.back-button:hover { color: #60a5fa; }
