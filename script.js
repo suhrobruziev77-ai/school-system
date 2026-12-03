@@ -52,15 +52,15 @@ const profileSuggestions = document.getElementById('profileSuggestions');
 
 const customToast = document.getElementById('customToast');
 const settingsButton = document.getElementById('settingsButton');
-const mainMenuScreen = document.getElementById('mainMenuScreen');
+
 const journalScreen = document.getElementById('journalScreen');
 const journalFab = document.getElementById('journalFab');
 const backFromJournal = document.getElementById('backFromJournal');
 const journalSubject = document.getElementById('journalSubject');
 const journalBody = document.getElementById('journalBody');
+
 let authMode = 'login';
 let currentProfile = null;
-
 
 /* ========================================
    3. УВЕДОМЛЕНИЯ
