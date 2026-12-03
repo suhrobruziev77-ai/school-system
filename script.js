@@ -58,6 +58,8 @@ const journalFab = document.getElementById('journalFab');
 const backFromJournal = document.getElementById('backFromJournal');
 const journalSubject = document.getElementById('journalSubject');
 const journalBody = document.getElementById('journalBody');
+const journalMonthTitle = document.getElementById('journalMonthTitle');
+const journalHeadRow = document.getElementById('journalHeadRow');
 
 let authMode = 'login';
 let currentProfile = null;
@@ -447,10 +449,24 @@ profileSuggestions.hidden = true;
    ЖУРНАЛ
 ======================================== */
 
+const MONTH_NAMES = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+let currentDate = new Date();
+let currentMonth = currentDate.getMonth(); // 0-11
+let currentYear = currentDate.getFullYear();
+let daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+
+// Тестовые ученики (пока нет интерфейса добавления)
+const MOCK_STUDENTS = [
+    { id: 's1', last_name: 'Иванов', first_name: 'Иван' },
+    { id: 's2', last_name: 'Петров', first_name: 'Петр' },
+    { id: 's3', last_name: 'Сидоров', first_name: 'Сидор' },
+    { id: 's4', last_name: 'Рузиев', first_name: 'Сухроб' }
+];
+
 journalFab.addEventListener('click', () => {
     mainMenuScreen.hidden = true;
     journalScreen.hidden = false;
-    journalFab.style.display = 'none'; // Скрываем кнопку внутри журнала
+    journalFab.style.display = 'none';
     loadJournal();
 });
 
@@ -462,43 +478,76 @@ backFromJournal.addEventListener('click', () => {
 
 journalSubject.addEventListener('change', loadJournal);
 
-async function loadJournal() {
-    journalBody.innerHTML = '<tr><td colspan="3" style="text-align:center; color:#94a3b8; padding: 30px;">Загрузка данных...</td></tr>';
+function loadJournal() {
+    // 1. Устанавливаем заголовок месяца
+    journalMonthTitle.textContent = `${MONTH_NAMES[currentMonth]} ${currentYear}`;
     
-    // Временно (пока нет интерфейса добавления учеников) берем тестовых из базы или создаем фейковых
-    let { data: students, error } = await supabaseClient.from('students').select('*').order('last_name');
+    // 2. Обновляем количество дней в зависимости от месяца
+    daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
 
-    if (error || !students || students.length === 0) {
-        // Если база пуста, показываем тестовых учеников для демонстрации
-        students = [
-            { id: '1', last_name: 'Иванов', first_name: 'Иван' },
-            { id: '2', last_name: 'Петров', first_name: 'Петр' },
-            { id: '3', last_name: 'Сидоров', first_name: 'Сидор' },
-            { id: '4', last_name: 'Рузиев', first_name: 'Сухроб' }
-        ];
+    // 3. Генерируем шапку таблицы (даты)
+    // Очищаем старые даты, оставляя только "Ученик"
+    while (journalHeadRow.children.length > 1) {
+        journalHeadRow.removeChild(journalHeadRow.lastChild);
     }
 
-    journalBody.innerHTML = '';
+    for (let day = 1; day <= daysInMonth; day++) {
+        const th = document.createElement('th');
+        th.className = 'journal-day-header';
+        th.textContent = day;
+        journalHeadRow.appendChild(th);
+    }
 
-    students.forEach(student => {
+    // 4. Генерируем строки учеников
+    journalBody.innerHTML = '';
+    const subject = journalSubject.value;
+
+    MOCK_STUDENTS.forEach(student => {
         const tr = document.createElement('tr');
         
-        // Генерируем случайные оценки и прогулы для демонстрации
-        const gradesCount = Math.floor(Math.random() * 3) + 2;
-        let gradesHtml = '';
-        for (let i = 0; i < gradesCount; i++) {
-            const g = Math.floor(Math.random() * 4) + 2; // 2, 3, 4, 5
-            gradesHtml += `<span class="grade-badge grade-${g}">${g}</span>`;
+        // Ячейка с ФИО (липкая слева)
+        const nameTd = document.createElement('td');
+        nameTd.innerHTML = `<strong>${student.last_name}</strong> ${student.first_name}`;
+        nameTd.style.position = 'sticky';
+        nameTd.style.left = '0';
+        nameTd.style.background = '#101827';
+        nameTd.style.zIndex = '5';
+        nameTd.style.padding = '12px 15px';
+        tr.appendChild(nameTd);
+
+        // Ячейки с оценками
+        for (let day = 1; day <= daysInMonth; day++) {
+            const td = document.createElement('td');
+            td.className = 'journal-cell';
+            
+            // Формируем уникальный ключ для сохранения (Предмет_Ученик_Дата)
+            const dateStr = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+            const cellKey = `${subject}_${student.id}_${dateStr}`;
+            
+            // Загружаем сохраненное значение из localStorage
+            const savedValue = localStorage.getItem(cellKey) || '';
+            td.textContent = savedValue;
+            if (savedValue) td.setAttribute('data-val', savedValue);
+
+            // Обработчик клика (цикл: пусто -> 5 -> 4 -> 3 -> 2 -> Н -> пусто)
+            td.addEventListener('click', () => {
+                const cycle = ['', '5', '4', '3', '2', 'Н'];
+                let currentVal = td.textContent;
+                let nextIndex = (cycle.indexOf(currentVal) + 1) % cycle.length;
+                let newVal = cycle[nextIndex];
+
+                td.textContent = newVal;
+                if (newVal) {
+                    td.setAttribute('data-val', newVal);
+                    localStorage.setItem(cellKey, newVal);
+                } else {
+                    td.removeAttribute('data-val');
+                    localStorage.removeItem(cellKey);
+                }
+            });
+
+            tr.appendChild(td);
         }
-
-        const absences = Math.floor(Math.random() * 2); // 0 или 1
-        const absencesHtml = absences > 0 ? `<span class="absent-badge">Н (${absences})</span>` : '—';
-
-        tr.innerHTML = `
-            <td><strong>${student.last_name}</strong> ${student.first_name}</td>
-            <td>${gradesHtml}</td>
-            <td>${absencesHtml}</td>
-        `;
         journalBody.appendChild(tr);
     });
 }
