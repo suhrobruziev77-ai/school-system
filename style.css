@@ -1,4 +1,3 @@
-
 /* ========================================
    1. ОСНОВНЫЕ НАСТРОЙКИ
 ======================================== */
@@ -31,18 +30,9 @@ body {
     align-items: center;
     justify-content: center;
     padding: 24px;
-
     background:
-        radial-gradient(
-            ellipse at 20% 20%,
-            rgba(42, 103, 170, 0.22),
-            transparent 45%
-        ),
-        radial-gradient(
-            ellipse at 80% 80%,
-            rgba(37, 99, 235, 0.15),
-            transparent 45%
-        ),
+        radial-gradient(ellipse at 20% 20%, rgba(42, 103, 170, 0.22), transparent 45%),
+        radial-gradient(ellipse at 80% 80%, rgba(37, 99, 235, 0.15), transparent 45%),
         #101827;
 }
 
@@ -56,11 +46,9 @@ body {
     max-width: 540px;
     padding: 65px 55px 40px;
     text-align: center;
-
     background: rgba(255, 255, 255, 0.045);
     border: 1px solid rgba(255, 255, 255, 0.10);
     border-radius: 24px;
-
     box-shadow: 0 25px 80px rgba(0, 0, 0, 0.28);
     backdrop-filter: blur(20px);
 }
@@ -68,19 +56,14 @@ body {
 .school-icon {
     width: 66px;
     height: 66px;
-
     display: flex;
     align-items: center;
     justify-content: center;
-
     margin: 0 auto 30px;
-
     border-radius: 19px;
     background: linear-gradient(135deg, #3b82f6, #2563eb);
-
     color: white;
     font-size: 35px;
-
     box-shadow: 0 8px 30px rgba(37, 99, 235, 0.35);
 }
 
@@ -103,7 +86,6 @@ body {
     color: #9caec4;
     font-size: 15px;
     line-height: 1.8;
-
     max-width: 370px;
     margin: 0 auto 35px;
 }
@@ -116,19 +98,14 @@ body {
 .login-button {
     width: 100%;
     height: 57px;
-
     border: none;
     border-radius: 12px;
-
     background: linear-gradient(135deg, #3b82f6, #2563eb);
     color: #ffffff;
-
     font-size: 16px;
     font-weight: 600;
-
     cursor: pointer;
     transition: all 0.25s ease;
-
     box-shadow: 0 8px 25px rgba(37, 99, 235, 0.25);
 }
 
@@ -139,9 +116,7 @@ body {
 
 .login-button:hover {
     transform: translateY(-2px);
-
     box-shadow: 0 12px 30px rgba(37, 99, 235, 0.4);
-
     background: linear-gradient(135deg, #60a5fa, #3b82f6);
 }
 
@@ -159,9 +134,7 @@ body {
     align-items: center;
     justify-content: center;
     gap: 12px;
-
     margin-top: 45px;
-
     color: #64748b;
     font-size: 9px;
     letter-spacing: 1.5px;
@@ -180,33 +153,20 @@ body {
 
 .auth-card {
     position: relative;
-
     width: 100%;
     max-width: 490px;
-
     padding: 42px 45px 30px;
-
     background: rgba(255, 255, 255, 0.045);
     border: 1px solid rgba(255, 255, 255, 0.10);
     border-radius: 24px;
-
     box-shadow: 0 25px 80px rgba(0, 0, 0, 0.28);
-
     backdrop-filter: blur(20px);
-
     animation: authAppear 0.4s ease;
 }
 
 @keyframes authAppear {
-    from {
-        opacity: 0;
-        transform: translateY(15px);
-    }
-
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
+    from { opacity: 0; transform: translateY(15px); }
+    to { opacity: 1; transform: translateY(0); }
 }
 
 
@@ -218,16 +178,12 @@ body {
     display: flex;
     align-items: center;
     gap: 8px;
-
     border: none;
     background: transparent;
-
     color: #94a3b8;
     font-size: 13px;
-
     cursor: pointer;
     margin-bottom: 25px;
-
     transition: color 0.2s;
 }
 
@@ -247,20 +203,14 @@ body {
 .auth-icon {
     width: 55px;
     height: 55px;
-
     display: flex;
     align-items: center;
     justify-content: center;
-
     margin: 0 auto 20px;
-
     border-radius: 16px;
-
     background: linear-gradient(135deg, #3b82f6, #2563eb);
-
     color: white;
     font-size: 29px;
-
     box-shadow: 0 8px 25px rgba(37, 99, 235, 0.3);
 }
 
@@ -287,26 +237,20 @@ body {
     display: flex;
     padding: 5px;
     gap: 5px;
-
     background: rgba(0, 0, 0, 0.2);
     border-radius: 11px;
-
     margin-bottom: 27px;
 }
 
 .auth-tab {
     flex: 1;
     height: 42px;
-
     border: none;
     border-radius: 8px;
-
     background: transparent;
     color: #94a3b8;
-
     font-size: 14px;
     font-weight: 600;
-
     cursor: pointer;
     transition: all 0.25s;
 }
@@ -314,7 +258,6 @@ body {
 .auth-tab.active {
     background: #2563eb;
     color: white;
-
     box-shadow: 0 4px 15px rgba(37, 99, 235, 0.25);
 }
 
@@ -329,9 +272,7 @@ body {
 
 .auth-field label {
     display: block;
-
     margin-bottom: 9px;
-
     color: #cbd5e1;
     font-size: 13px;
     font-weight: 500;
@@ -340,19 +281,13 @@ body {
 .auth-field input {
     width: 100%;
     height: 49px;
-
     padding: 0 15px;
-
     border: 1px solid rgba(148, 163, 184, 0.18);
     border-radius: 10px;
-
     outline: none;
-
     background: rgba(15, 23, 42, 0.65);
     color: white;
-
     font-size: 14px;
-
     transition: all 0.25s;
 }
 
@@ -362,7 +297,6 @@ body {
 
 .auth-field input:focus {
     border-color: #3b82f6;
-
     box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
 }
 
@@ -375,7 +309,6 @@ body {
     display: flex;
     align-items: center;
     justify-content: space-between;
-
     margin: 5px 0 23px;
 }
 
@@ -383,10 +316,8 @@ body {
     display: flex;
     align-items: center;
     gap: 8px;
-
     color: #94a3b8;
     font-size: 12px;
-
     cursor: pointer;
 }
 
@@ -407,26 +338,19 @@ body {
 .auth-submit {
     width: 100%;
     height: 53px;
-
     border: none;
     border-radius: 11px;
-
     background: linear-gradient(135deg, #3b82f6, #2563eb);
     color: white;
-
     font-size: 15px;
     font-weight: 600;
-
     cursor: pointer;
-
     transition: all 0.25s;
-
     box-shadow: 0 7px 22px rgba(37, 99, 235, 0.22);
 }
 
 .auth-submit:hover {
     transform: translateY(-2px);
-
     box-shadow: 0 10px 28px rgba(37, 99, 235, 0.4);
 }
 
@@ -443,19 +367,6 @@ body {
 /* ========================================
    13. СОХРАНЁННЫЕ ПРОФИЛИ
 ======================================== */
-
-.profile-suggestions {
-    margin: -10px 0 18px;
-    padding: 5px;
-
-    background: #172438;
-
-    border: 1px solid rgba(96, 165, 250, 0.2);
-    border-radius: 10px;
-
-    overflow: hidden;
-}
-
 
 .profile-suggestions {
     display: flex;
@@ -490,24 +401,6 @@ body {
     background: rgba(59, 130, 246, 0.14);
 }
 
-.profile-avatar {
-    display: none;
-}
-
-.profile-suggestion-info {
-    min-width: 0;
-}
-
-.profile-suggestion-name {
-    font-size: 13px;
-    font-weight: 500;
-}
-
-.profile-suggestion-caption {
-    display: none;
-}
-
-
 
 /* ========================================
    14. ОКНО ПОДТВЕРЖДЕНИЯ
@@ -517,67 +410,49 @@ body {
     position: fixed;
     inset: 0;
     z-index: 2000;
-
     display: flex;
     align-items: center;
     justify-content: center;
-
     padding: 20px;
-
     background: rgba(3, 8, 18, 0.78);
-
     backdrop-filter: blur(8px);
-
     animation: authAppear 0.2s ease;
 }
 
 .confirm-card {
     width: 100%;
     max-width: 370px;
-
     padding: 30px;
-
     border: 1px solid rgba(96, 165, 250, 0.18);
     border-radius: 20px;
-
     background: #172438;
-
     box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
-
     text-align: center;
 }
 
 .confirm-icon {
     width: 52px;
     height: 52px;
-
     display: flex;
     align-items: center;
     justify-content: center;
-
     margin: 0 auto 18px;
-
     border-radius: 15px;
-
     background: rgba(59, 130, 246, 0.18);
     color: #60a5fa;
-
     font-size: 25px;
     font-weight: 700;
 }
 
 .confirm-card h2 {
     margin-bottom: 12px;
-
     color: white;
     font-size: 20px;
 }
 
 .confirm-card p {
     margin-bottom: 25px;
-
     color: #94a3b8;
-
     font-size: 13px;
     line-height: 1.6;
 }
@@ -590,13 +465,10 @@ body {
 .confirm-buttons button {
     flex: 1;
     height: 45px;
-
     border: none;
     border-radius: 9px;
-
     font-size: 14px;
     font-weight: 600;
-
     cursor: pointer;
     transition: 0.2s;
 }
@@ -628,26 +500,17 @@ body {
     position: fixed;
     left: 50%;
     bottom: 30px;
-
     transform: translate(-50%, 20px);
-
     padding: 13px 22px;
-
     background: #1e293b;
-
     border: 1px solid rgba(96, 165, 250, 0.3);
     border-radius: 10px;
-
     color: white;
     font-size: 13px;
-
     opacity: 0;
     pointer-events: none;
-
     transition: all 0.3s;
-
     z-index: 3000;
-
     text-align: center;
     max-width: calc(100% - 30px);
 }
@@ -659,99 +522,7 @@ body {
 
 
 /* ========================================
-   16. АДАПТАЦИЯ ДЛЯ ТЕЛЕФОНОВ
-======================================== */
-
-@media (max-width: 600px) {
-
-    .welcome-screen {
-        padding: 16px;
-    }
-
-    .welcome-card {
-        padding: 45px 25px 30px;
-    }
-
-    .welcome-card h1 {
-        font-size: 27px;
-    }
-
-    .welcome-description {
-        font-size: 14px;
-    }
-
-    .welcome-footer {
-        font-size: 8px;
-        gap: 7px;
-    }
-
-    .auth-card {
-        padding: 30px 22px 25px;
-    }
-
-    .auth-card h1 {
-        font-size: 23px;
-    }
-
-    .auth-description {
-        font-size: 12px;
-    }
-
-    .auth-options {
-        gap: 8px;
-    }
-
-    .confirm-card {
-        padding: 25px 20px;
-    }
-
-}
-
-
-/* ========================================
-   17. ДОПОЛНИТЕЛЬНАЯ АДАПТАЦИЯ
-======================================== */
-
-@media (max-height: 750px) {
-
-    .welcome-screen {
-        align-items: flex-start;
-        padding-top: 20px;
-        padding-bottom: 20px;
-    }
-
-    .welcome-card {
-        padding-top: 35px;
-        padding-bottom: 25px;
-    }
-
-    .auth-card {
-        margin-top: 5px;
-        margin-bottom: 5px;
-        padding-top: 25px;
-        padding-bottom: 20px;
-    }
-
-    .back-button {
-        margin-bottom: 15px;
-    }
-
-    .auth-icon {
-        margin-bottom: 12px;
-    }
-
-    .auth-tabs {
-        margin-bottom: 18px;
-    }
-
-    .auth-field {
-        margin-bottom: 14px;
-    }
-
-}
-
-/* ========================================
-   ГЛАВНОЕ МЕНЮ
+   16. ГЛАВНОЕ МЕНЮ
 ======================================== */
 
 .main-menu-screen {
@@ -763,6 +534,7 @@ body {
     padding: 35px 40px;
     background: #101827;
     color: #f1f5f9;
+    overflow-y: auto;
 }
 
 .main-menu-screen h1 {
@@ -771,19 +543,6 @@ body {
     font-weight: 700;
     letter-spacing: -0.5px;
 }
-
-@media (max-width: 600px) {
-    .main-menu-screen {
-        padding: 25px 20px;
-    }
-
-    .main-menu-screen h1 {
-        font-size: 23px;
-    }
-}
-/* ========================================
-   ЗАГОЛОВОК ГЛАВНОГО МЕНЮ И НАСТРОЙКИ
-======================================== */
 
 .main-menu-header {
     display: flex;
@@ -818,6 +577,8 @@ body {
     width: 26px;
     height: 26px;
 }
+
+/* Плитки меню */
 .menu-tile {
     padding: 30px 20px;
     background: rgba(255, 255, 255, 0.05);
@@ -838,64 +599,12 @@ body {
     transform: translateY(-3px);
     box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
 }
-/* Таблица журнала */
-#journalTable td {
-    padding: 12px 15px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-    color: #e2e8f0;
-    font-size: 14px;
-}
 
-#journalTable tbody tr:hover {
-    background: rgba(255, 255, 255, 0.03);
-}
 
-#journalTable td:nth-child(2),
-#journalTable td:nth-child(3) {
-    text-align: center;
-}
+/* ========================================
+   17. ЖУРНАЛ
+======================================== */
 
-/* Оценки */
-.grade-badge {
-    display: inline-block;
-    padding: 4px 8px;
-    margin: 0 2px;
-    border-radius: 6px;
-    font-weight: bold;
-    font-size: 12px;
-}
-
-.grade-5 { background: rgba(34, 197, 94, 0.2); color: #4ade80; }
-.grade-4 { background: rgba(234, 179, 8, 0.2); color: #facc15; }
-.grade-3 { background: rgba(249, 115, 22, 0.2); color: #fb923c; }
-.grade-2 { background: rgba(239, 68, 68, 0.2); color: #f87171; }
-
-/* Прогулы */
-.absent-badge {
-    background: rgba(239, 68, 68, 0.15);
-    color: #fca5a5;
-    padding: 4px 10px;
-    border-radius: 12px;
-    font-size: 12px;
-    font-weight: 600;
-}
-
-#journalFab:hover {
-    transform: scale(1.1);
-}
-
-.back-button {
-    background: transparent;
-    border: none;
-    color: #94a3b8;
-    font-size: 14px;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-}
-.back-button:hover { color: #60a5fa; }
-/* Журнал - сетка с клетками */
 #journalTable th, 
 #journalTable td {
     border: 1px solid rgba(255, 255, 255, 0.08);
@@ -930,24 +639,13 @@ body {
     background: rgba(59, 130, 246, 0.15);
 }
 
-/* Цвета для оценок */
-.journal-cell[data-val="5"] { color: #4ade80; }
-.journal-cell[data-val="4"] { color: #facc15; }
-.journal-cell[data-val="3"] { color: #fb923c; }
-.journal-cell[data-val="2"] { color: #f87171; }
-.journal-cell[data-val="Н"] { color: #fca5a5; background: rgba(239, 68, 68, 0.1); }
+/* Цвета для оценок в клетках */
+.journal-cell[data-val="1"], .journal-cell[data-val="2"], .journal-cell[data-val="3"] { color: #ef4444 !important; font-weight: bold; }
+.journal-cell[data-val="4"], .journal-cell[data-val="5"], .journal-cell[data-val="6"] { color: #f472b6 !important; font-weight: bold; }
+.journal-cell[data-val="7"], .journal-cell[data-val="8"] { color: #22c55e !important; font-weight: bold; }
+.journal-cell[data-val="9"], .journal-cell[data-val="10"] { color: #eab308 !important; font-weight: bold; }
+.journal-cell[data-val="Н"] { background: rgba(239, 68, 68, 0.15) !important; color: #fca5a5 !important; }
 
-/* Круглая кнопка журнала */
-#journalFab {
-    position: fixed; bottom: 30px; right: 30px; z-index: 100;
-    width: 60px; height: 60px; border-radius: 50%;
-    background: linear-gradient(135deg, #3b82f6, #2563eb);
-    color: white; font-size: 24px; border: none; cursor: pointer;
-    box-shadow: 0 8px 25px rgba(37, 99, 235, 0.4);
-    display: none; align-items: center; justify-content: center;
-    transition: transform 0.2s;
-}
-#journalFab:hover { transform: scale(1.1); }
 /* Выпадающий список оценок */
 .grade-dropdown {
     position: absolute;
@@ -961,6 +659,7 @@ body {
     padding: 5px;
     min-width: 80px;
 }
+
 .grade-option {
     padding: 8px 15px;
     text-align: center;
@@ -970,6 +669,7 @@ body {
     font-size: 16px;
     color: white;
 }
+
 .grade-option:hover { background: rgba(255,255,255,0.1); }
 .grade-option.grade-red { color: #ef4444; }
 .grade-option.grade-pink { color: #f472b6; }
@@ -977,27 +677,72 @@ body {
 .grade-option.grade-yellow { color: #eab308; }
 .grade-option.grade-absent { color: #f87171; border-top: 1px solid rgba(255,255,255,0.1); border-radius: 0 0 6px 6px; }
 
-/* Цвета клеток */
-.journal-cell[data-val="1"], .journal-cell[data-val="2"], .journal-cell[data-val="3"] { color: #ef4444 !important; font-weight: bold; }
-.journal-cell[data-val="4"], .journal-cell[data-val="5"], .journal-cell[data-val="6"] { color: #f472b6 !important; font-weight: bold; }
-.journal-cell[data-val="7"], .journal-cell[data-val="8"] { color: #22c55e !important; font-weight: bold; }
-.journal-cell[data-val="9"], .journal-cell[data-val="10"] { color: #eab308 !important; font-weight: bold; }
-.journal-cell[data-val="Н"] { background: rgba(239, 68, 68, 0.15) !important; color: #fca5a5 !important; }
-
 /* Модальное окно учеников */
 .modal-students {
     position: fixed; inset: 0; background: rgba(0,0,0,0.8);
     display: flex; justify-content: center; align-items: center;
     z-index: 2000; padding: 20px;
 }
+
 .modal-students-content {
     background: #1e293b; padding: 25px; border-radius: 16px;
     width: 100%; max-width: 400px; border: 1px solid rgba(255,255,255,0.1);
 }
+
 .student-item {
     display: flex; justify-content: space-between; align-items: center;
     padding: 10px; border-bottom: 1px solid rgba(255,255,255,0.05); color: white;
 }
+
 .btn-delete-student {
     background: transparent; border: none; color: #ef4444; cursor: pointer; font-size: 16px;
+}
+
+/* Круглая кнопка журнала */
+#journalFab {
+    position: fixed; bottom: 30px; right: 30px; z-index: 100;
+    width: 60px; height: 60px; border-radius: 50%;
+    background: linear-gradient(135deg, #3b82f6, #2563eb);
+    color: white; font-size: 24px; border: none; cursor: pointer;
+    box-shadow: 0 8px 25px rgba(37, 99, 235, 0.4);
+    display: none; align-items: center; justify-content: center;
+    transition: transform 0.2s;
+}
+#journalFab:hover { transform: scale(1.1); }
+
+
+/* ========================================
+   18. АДАПТАЦИЯ ДЛЯ ТЕЛЕФОНОВ
+======================================== */
+
+@media (max-width: 600px) {
+    .welcome-screen { padding: 16px; }
+    .welcome-card { padding: 45px 25px 30px; }
+    .welcome-card h1 { font-size: 27px; }
+    .welcome-description { font-size: 14px; }
+    .welcome-footer { font-size: 8px; gap: 7px; }
+
+    .auth-card { padding: 30px 22px 25px; }
+    .auth-card h1 { font-size: 23px; }
+    .auth-description { font-size: 12px; }
+    .auth-options { gap: 8px; }
+    .confirm-card { padding: 25px 20px; }
+
+    .main-menu-screen { padding: 25px 20px; }
+    .main-menu-screen h1 { font-size: 23px; }
+    .menu-tile { padding: 20px 15px; font-size: 14px; }
+}
+
+@media (max-height: 750px) {
+    .welcome-screen {
+        align-items: flex-start;
+        padding-top: 20px;
+        padding-bottom: 20px;
+    }
+    .welcome-card { padding-top: 35px; padding-bottom: 25px; }
+    .auth-card { margin-top: 5px; margin-bottom: 5px; padding-top: 25px; padding-bottom: 20px; }
+    .back-button { margin-bottom: 15px; }
+    .auth-icon { margin-bottom: 12px; }
+    .auth-tabs { margin-bottom: 18px; }
+    .auth-field { margin-bottom: 14px; }
 }
