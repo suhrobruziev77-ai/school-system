@@ -53,7 +53,7 @@ const profileSuggestions = document.getElementById('profileSuggestions');
 
 const customToast = document.getElementById('customToast');
 const settingsButton = document.getElementById('settingsButton');
-
+const SAVED_PROFILES_KEY = 'school_saved_profiles';
 const journalFab = document.getElementById('journalFab');
 const backFromJournal = document.getElementById('backFromJournal');
 const journalSubject = document.getElementById('journalSubject');
@@ -302,8 +302,15 @@ async function registerUser() {
         return;
     }
 
-    const profile = await loadUserProfile(data.user.id);
+        const profile = await loadUserProfile(data.user.id);
     showToast('Регистрация успешно завершена');
+    
+    // Предлагаем сохранить профиль
+    await promptSaveProfile({
+        name: profile.last_name + ' ' + profile.first_name,
+        password: password
+    });
+
     authForm.reset();
     showMainMenu(profile);
 }
@@ -344,7 +351,14 @@ async function loginUser() {
         return;
     }
 
-    showToast('Вход выполнен успешно');
+        showToast('Вход выполнен успешно');
+
+    // Предлагаем сохранить профиль при входе (на случай нового устройства)
+    await promptSaveProfile({
+        name: profile.last_name + ' ' + profile.first_name,
+        password: password
+    });
+
     showMainMenu(profile);
 }
 
@@ -693,6 +707,128 @@ authScreen.hidden = true;
 mainMenuScreen.hidden = true;
 if (journalScreen) journalScreen.hidden = true;
 if (profileSuggestions) profileSuggestions.hidden = true;
+/* ========================================
+   СОХРАНЕНИЕ ПРОФИЛЕЙ НА УСТРОЙСТВЕ
+======================================== */
 
+// Получить сохраненные профили
+function getSavedProfiles() {
+    try {
+        return JSON.parse(localStorage.getItem(SAVED_PROFILES_KEY)) || [];
+    } catch { return []; }
+}
+
+// Сохранить профиль
+function saveProfileToDevice(profile) {
+    const profiles = getSavedProfiles();
+    const target = profile.name.trim().toLowerCase();
+    
+    // Если такой уже есть, заменяем
+    const idx = profiles.findIndex(p => p.name.trim().toLowerCase() === target);
+    if (idx >= 0) {
+        profiles[idx] = profile;
+    } else {
+        profiles.push(profile);
+    }
+    localStorage.setItem(SAVED_PROFILES_KEY, JSON.stringify(profiles));
+}
+
+// Показать окно подтверждения
+function promptSaveProfile(profile) {
+    return new Promise((resolve) => {
+        const isSaved = getSavedProfiles().some(p => p.name.trim().toLowerCase() === profile.name.trim().toLowerCase());
+        
+        if (isSaved) {
+            // Если уже сохранен, просто обновляем пароль (на случай смены)
+            saveProfileToDevice(profile);
+            resolve();
+            return;
+        }
+
+        const modal = document.createElement('div');
+        modal.className = 'confirm-overlay';
+        modal.innerHTML = `
+            <div class="confirm-card">
+                <div class="confirm-icon">?</div>
+                <h2>Сохранить профиль?</h2>
+                <p>Сохранить профиль <strong>${profile.name}</strong> на этом устройстве для быстрого входа?</p>
+                <div class="confirm-buttons">
+                    <button type="button" id="confirmSaveYes">Да</button>
+                    <button type="button" id="confirmSaveNo">Нет</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+
+        modal.querySelector('#confirmSaveYes').addEventListener('click', () => {
+            saveProfileToDevice(profile);
+            showToast('Профиль сохранен на этом устройстве');
+            modal.remove();
+            resolve();
+        });
+
+        modal.querySelector('#confirmSaveNo').addEventListener('click', () => {
+            modal.remove();
+            resolve();
+        });
+    });
+}
+
+// Показать выпадающий список при вводе
+function showProfileSuggestions() {
+    const query = (authSurname.value + ' ' + authName.value).trim().toLowerCase();
+    const suggestionsContainer = document.getElementById('profileSuggestions');
+    
+    if (!query) {
+        suggestionsContainer.hidden = true;
+        return;
+    }
+
+    const allProfiles = getSavedProfiles();
+    // Ищем по совпадению в имени, фамилии или полном ФИО
+    const matches = allProfiles.filter(p => p.name.toLowerCase().includes(query));
+
+    if (matches.length === 0) {
+        suggestionsContainer.hidden = true;
+        return;
+    }
+
+    suggestionsContainer.innerHTML = matches.map(p => `
+        <button class="profile-suggestion" data-name="${p.name}" data-pass="${p.password}">
+            👤 ${p.name}
+        </button>
+    `).join('');
+    
+    suggestionsContainer.hidden = false;
+
+    // Обработчики клика
+    suggestionsContainer.querySelectorAll('.profile-suggestion').forEach(btn => {
+        btn.addEventListener('mousedown', (e) => {
+            e.preventDefault(); // Чтобы инпут не терял фокус
+            const fullName = btn.dataset.name;
+            const pass = btn.dataset.pass;
+            
+            // Разбиваем ФИО обратно на имя и фамилию
+            const parts = fullName.split(' ');
+            authSurname.value = parts[0] || '';
+            authName.value = parts.slice(1).join(' ') || '';
+            authPassword.value = pass; // Автозаполняем пароль
+            
+            suggestionsContainer.hidden = true;
+            authPassword.focus();
+        });
+    });
+}
+
+// Скрыть при клике вне
+document.addEventListener('click', (e) => {
+    if (!e.target.closest('#surnameField') && !e.target.closest('#nameField')) {
+        document.getElementById('profileSuggestions').hidden = true;
+    }
+});
+
+// Слушатели для поиска
+authSurname.addEventListener('input', showProfileSuggestions);
+authName.addEventListener('input', showProfileSuggestions);
 setAuthMode('login');
 restoreSession();

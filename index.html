@@ -53,14 +53,13 @@
             <!-- ФОРМА -->
             <form id="authForm" autocomplete="on">
 
-                <!-- ФАМИЛИЯ -->
-                <div class="auth-field" id="surnameField">
+                               <!-- ФАМИЛИЯ -->
+                <div class="auth-field" id="surnameField" style="position: relative;">
                     <label for="authSurname">Фамилия</label>
                     <input type="text" id="authSurname" placeholder="Фамилия"
                            autocomplete="family-name" required>
+                    <div class="profile-suggestions" id="profileSuggestions" hidden style="position: absolute; top: 100%; left: 0; right: 0; z-index: 100;"></div>
                 </div>
-
-                <div class="profile-suggestions" id="profileSuggestions" hidden></div>
 
                 <!-- ИМЯ -->
                 <div class="auth-field" id="nameField">
