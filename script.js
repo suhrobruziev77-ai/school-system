@@ -183,24 +183,18 @@ registerTab.addEventListener('click', () => setAuthMode('register'));
 ======================================== */
 
 async function loadUserProfile(userId) {
-    console.log('🔍 Запрос профиля для ID:', userId);
-    
-    const { data, error, status } = await supabaseClient
+    const { data, error } = await supabaseClient
         .from('profiles')
         .select('*')
         .eq('id', userId);
 
-    console.log('📦 Статус:', status);
-    console.log('📦 Данные (data):', data);
-    console.log('📦 Ошибка (error):', error);
-
     if (error) {
-        showToast('Ошибка Supabase: ' + error.message);
+        showToast('Ошибка загрузки профиля: ' + error.message);
         return null;
     }
 
     if (!data || data.length === 0) {
-        showToast('Профиль не найден в базе данных (пустой массив)');
+        showToast('Профиль не найден в базе данных');
         return null;
     }
 
