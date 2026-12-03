@@ -57,6 +57,7 @@ const settingsButton = document.getElementById('settingsButton');
 const journalFab = document.getElementById('journalFab');
 const backFromJournal = document.getElementById('backFromJournal');
 const journalSubject = document.getElementById('journalSubject');
+const journalClass = document.getElementById('journalClass');
 const journalBody = document.getElementById('journalBody');
 const journalMonthTitle = document.getElementById('journalMonthTitle');
 const journalHeadRow = document.getElementById('journalHeadRow');
@@ -427,25 +428,49 @@ if (backFromJournal) {
 }
 
 if (journalSubject) journalSubject.addEventListener('change', loadJournal);
+if (journalClass) journalClass.addEventListener('change', loadJournal);
 
 async function loadJournal() {
     if (!journalMonthTitle || !journalHeadRow || !journalBody) return;
 
     journalMonthTitle.textContent = `${MONTH_NAMES[currentMonth]} ${currentYear}`;
     daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+    
+    const selectedClass = journalClass.value;
+    const subject = journalSubject.value;
 
-    // 1. Загружаем учеников
-    const { data, error } = await supabaseClient.from('students').select('*').order('last_name');
-    if (error || !data || data.length === 0) {
-        currentStudents = [
-            { id: 's1', last_name: 'Иванов', first_name: 'Иван' },
-            { id: 's2', last_name: 'Петров', first_name: 'Петр' }
-        ];
+    // Если выбран 7-Б, принудительно ставим только Физику
+    if (selectedClass === '7-Б') {
+        journalSubject.innerHTML = '<option value="Физика">Физика</option>';
+        journalSubject.value = 'Физика';
     } else {
-        currentStudents = data;
+        journalSubject.innerHTML = `
+            <option value="Алгебра">Алгебра</option>
+            <option value="Геометрия">Геометрия</option>
+            <option value="Физика">Физика</option>
+        `;
+        if (!['Алгебра', 'Геометрия', 'Физика'].includes(journalSubject.value)) {
+            journalSubject.value = 'Алгебра';
+        }
     }
 
-    // 2. Шапка
+    const finalSubject = journalSubject.value;
+
+    // 1. Загружаем учеников ТОЛЬКО выбранного класса
+    const { data, error } = await supabaseClient
+        .from('students')
+        .select('*')
+        .eq('class_name', selectedClass)
+        .order('last_name');
+        
+    if (error) {
+        console.error('Ошибка загрузки учеников:', error);
+        currentStudents = [];
+    } else {
+        currentStudents = data || [];
+    }
+
+    // 2. Шапка таблицы
     while (journalHeadRow.children.length > 1) journalHeadRow.removeChild(journalHeadRow.lastChild);
     for (let day = 1; day <= daysInMonth; day++) {
         const th = document.createElement('th');
@@ -454,7 +479,6 @@ async function loadJournal() {
         journalHeadRow.appendChild(th);
     }
     
-    // Столбец "Н (всего)"
     const thAbsent = document.createElement('th');
     thAbsent.style.padding = '12px 15px';
     thAbsent.style.borderBottom = '1px solid rgba(255,255,255,0.1)';
@@ -463,11 +487,16 @@ async function loadJournal() {
 
     // 3. Строки
     journalBody.innerHTML = '';
-    const subject = journalSubject.value;
+
+    if (currentStudents.length === 0) {
+        journalBody.innerHTML = `<tr><td colspan="${daysInMonth + 2}" style="text-align:center; padding: 30px; color: #94a3b8;">В классе ${selectedClass} пока нет учеников. Нажмите «⚙️ Ученики», чтобы добавить.</td></tr>`;
+        return;
+    }
 
     currentStudents.forEach(student => {
         const tr = document.createElement('tr');
         
+        // ФИО
         const nameTd = document.createElement('td');
         nameTd.innerHTML = `<strong>${student.last_name}</strong> ${student.first_name}`;
         nameTd.style.cssText = 'position:sticky; left:0; background:#101827; z-index:5; padding:12px 15px;';
@@ -475,12 +504,14 @@ async function loadJournal() {
 
         let absentCount = 0;
 
+        // Оценки
         for (let day = 1; day <= daysInMonth; day++) {
             const td = document.createElement('td');
             td.className = 'journal-cell';
             
+            // Ключ теперь включает КЛАСС, ПРЕДМЕТ, УЧЕНИКА и ДАТУ
             const dateStr = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-            const cellKey = `${subject}_${student.id}_${dateStr}`;
+            const cellKey = `${selectedClass}_${finalSubject}_${student.id}_${dateStr}`;
             
             const savedValue = localStorage.getItem(cellKey) || '';
             td.textContent = savedValue;
@@ -502,6 +533,7 @@ async function loadJournal() {
             tr.appendChild(td);
         }
 
+        // Столбец прогулов
         const absentTd = document.createElement('td');
         absentTd.className = 'absent-total';
         absentTd.textContent = absentCount;
@@ -573,14 +605,16 @@ if (btnManageStudents) {
         modal.innerHTML = `
             <div class="modal-students-content">
                 <h2 style="color:white; margin-bottom:15px; font-size:18px;">Ученики</h2>
-                <div id="studentListModal" style="max-height:300px; overflow-y:auto; margin-bottom:15px;">
-                    ${currentStudents.map(s => `
+                          <div id="studentListModal" style="max-height:300px; overflow-y:auto; margin-bottom:15px;">
+                ${currentStudents.length === 0 
+                    ? '<div style="color:#94a3b8; text-align:center; padding:10px;">Список пуст</div>' 
+                    : currentStudents.map(s => `
                         <div class="student-item">
                             <span>${s.last_name} ${s.first_name}</span>
                             <button class="btn-delete-student" data-id="${s.id}">✕</button>
                         </div>
                     `).join('')}
-                </div>
+            </div>
                 
                 <h3 style="color:#94a3b8; margin-bottom:10px; font-size:14px;">Добавить нового</h3>
                 <div style="display:flex; gap:8px; flex-direction:column;">
@@ -604,12 +638,18 @@ if (btnManageStudents) {
             });
         });
 
-        modal.querySelector('#btnAddStudent').addEventListener('click', async () => {
+                modal.querySelector('#btnAddStudent').addEventListener('click', async () => {
             const last_name = modal.querySelector('#newSurname').value.trim();
             const first_name = modal.querySelector('#newName').value.trim();
+            const class_name = journalClass.value; // Берем текущий выбранный класс в журнале
+
             if (!last_name || !first_name) return alert('Введите имя и фамилию');
 
-            await supabaseClient.from('students').insert([{ last_name, first_name }]);
+            await supabaseClient.from('students').insert([{ 
+                last_name, 
+                first_name, 
+                class_name: class_name 
+            }]);
             modal.remove();
             loadJournal();
         });
