@@ -113,13 +113,15 @@ function showMainMenu(profile = null) {
     mainMenuScreen.hidden = false;
     profileSuggestions.hidden = true;
 
-    // Если профиль передан напрямую — используем его, иначе берем из глобальной переменной
     const user = profile || currentProfile;
     
+    console.log('👤 Данные пользователя для меню:', user);
+
     const nameDisplay = document.getElementById('userNameDisplay');
     if (nameDisplay) {
         if (user && user.last_name) {
             nameDisplay.textContent = `${user.last_name} ${user.first_name || ''}`;
+            nameDisplay.style.display = 'block'; // Принудительно показываем
         } else {
             nameDisplay.textContent = 'Гость';
         }
