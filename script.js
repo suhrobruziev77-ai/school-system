@@ -22,11 +22,11 @@ const supabaseClient = window.supabase.createClient(
    2. ОСНОВНЫЕ ЭЛЕМЕНТЫ
 ======================================== */
 
+const loadingScreen = document.getElementById('loadingScreen');
 const welcomeScreen = document.getElementById('welcomeScreen');
 const authScreen = document.getElementById('authScreen');
 const mainMenuScreen = document.getElementById('mainMenuScreen');
 const journalScreen = document.getElementById('journalScreen');
-
 const loginButton = document.getElementById('loginButton');
 const backButton = document.getElementById('backButton');
 
@@ -121,6 +121,7 @@ backButton.addEventListener('click', () => {
 });
 
 function showMainMenu(profile = null) {
+    if (loadingScreen) loadingScreen.style.display = 'none'; // Скрываем загрузку
     welcomeScreen.hidden = true;
     authScreen.hidden = true;
     journalScreen.hidden = true;
@@ -128,6 +129,7 @@ function showMainMenu(profile = null) {
     profileSuggestions.hidden = true;
     
     if (journalFab) journalFab.style.display = 'flex';
+    // ...
 
     const user = profile || currentProfile;
     const nameDisplay = document.getElementById('userNameDisplay');
@@ -398,12 +400,50 @@ async function restoreSession() {
     if (!savedName) {
         // Сессии нет — показываем приветствие
         currentProfile = null;
+        if (loadingScreen) loadingScreen.style.display = 'none';
         welcomeScreen.hidden = false;
         authScreen.hidden = true;
         mainMenuScreen.hidden = true;
         journalScreen.hidden = true;
         return;
     }
+
+    // Сессия есть — ищем профиль в Supabase
+    const { data, error } = await supabaseClient
+        .from('profiles')
+        .select('*')
+        .eq('first_name', savedName.split(' ')[1])
+        .eq('last_name', savedName.split(' ')[0]);
+
+    if (error || !data || data.length === 0) {
+        // Профиль не найден — сбрасываем сессию
+        localStorage.removeItem(SESSION_NAME_KEY);
+        currentProfile = null;
+        if (loadingScreen) loadingScreen.style.display = 'none';
+        welcomeScreen.hidden = false;
+        authScreen.hidden = true;
+        mainMenuScreen.hidden = true;
+        journalScreen.hidden = true;
+        return;
+    }
+
+    currentProfile = data[0];
+    
+    // Восстанавливаем нужный экран
+    const savedScreen = localStorage.getItem(CURRENT_SCREEN_KEY);
+    if (loadingScreen) loadingScreen.style.display = 'none'; // Скрываем загрузку
+    
+    if (savedScreen === 'journal') {
+        welcomeScreen.hidden = true;
+        authScreen.hidden = true;
+        mainMenuScreen.hidden = true;
+        journalScreen.hidden = false;
+        journalFab.style.display = 'none';
+        loadJournal();
+    } else {
+        showMainMenu(currentProfile);
+    }
+}
 
     // Сессия есть — ищем профиль в Supabase
     const { data, error } = await supabaseClient
