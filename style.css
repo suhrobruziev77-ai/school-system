@@ -1,0 +1,820 @@
+
+/* ========================================
+   1. ОСНОВНЫЕ НАСТРОЙКИ
+======================================== */
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+body {
+    font-family: "Segoe UI", Arial, sans-serif;
+    background: #101827;
+    color: #ffffff;
+    min-height: 100vh;
+}
+
+
+/* ========================================
+   2. ПРИВЕТСТВЕННЫЙ ЭКРАН
+======================================== */
+
+.welcome-screen {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+
+    background:
+        radial-gradient(
+            ellipse at 20% 20%,
+            rgba(42, 103, 170, 0.22),
+            transparent 45%
+        ),
+        radial-gradient(
+            ellipse at 80% 80%,
+            rgba(37, 99, 235, 0.15),
+            transparent 45%
+        ),
+        #101827;
+}
+
+
+/* ========================================
+   3. КАРТОЧКА ПРИВЕТСТВИЯ
+======================================== */
+
+.welcome-card {
+    width: 100%;
+    max-width: 540px;
+    padding: 65px 55px 40px;
+    text-align: center;
+
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 24px;
+
+    box-shadow: 0 25px 80px rgba(0, 0, 0, 0.28);
+    backdrop-filter: blur(20px);
+}
+
+.school-icon {
+    width: 66px;
+    height: 66px;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    margin: 0 auto 30px;
+
+    border-radius: 19px;
+    background: linear-gradient(135deg, #3b82f6, #2563eb);
+
+    color: white;
+    font-size: 35px;
+
+    box-shadow: 0 8px 30px rgba(37, 99, 235, 0.35);
+}
+
+.welcome-label {
+    color: #60a5fa;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    margin-bottom: 19px;
+}
+
+.welcome-card h1 {
+    font-size: 34px;
+    font-weight: 600;
+    letter-spacing: -1px;
+    margin-bottom: 17px;
+}
+
+.welcome-description {
+    color: #9caec4;
+    font-size: 15px;
+    line-height: 1.8;
+
+    max-width: 370px;
+    margin: 0 auto 35px;
+}
+
+
+/* ========================================
+   4. ГЛАВНАЯ КНОПКА
+======================================== */
+
+.login-button {
+    width: 100%;
+    height: 57px;
+
+    border: none;
+    border-radius: 12px;
+
+    background: linear-gradient(135deg, #3b82f6, #2563eb);
+    color: #ffffff;
+
+    font-size: 16px;
+    font-weight: 600;
+
+    cursor: pointer;
+    transition: all 0.25s ease;
+
+    box-shadow: 0 8px 25px rgba(37, 99, 235, 0.25);
+}
+
+.login-button span {
+    margin-left: 10px;
+    font-size: 20px;
+}
+
+.login-button:hover {
+    transform: translateY(-2px);
+
+    box-shadow: 0 12px 30px rgba(37, 99, 235, 0.4);
+
+    background: linear-gradient(135deg, #60a5fa, #3b82f6);
+}
+
+.login-button:active {
+    transform: scale(0.98);
+}
+
+
+/* ========================================
+   5. ПОДПИСЬ СОЗДАТЕЛЯ
+======================================== */
+
+.welcome-footer {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+
+    margin-top: 45px;
+
+    color: #64748b;
+    font-size: 9px;
+    letter-spacing: 1.5px;
+}
+
+.welcome-footer span {
+    width: 22px;
+    height: 1px;
+    background: #334155;
+}
+
+
+/* ========================================
+   6. ОКНО АВТОРИЗАЦИИ
+======================================== */
+
+.auth-card {
+    position: relative;
+
+    width: 100%;
+    max-width: 490px;
+
+    padding: 42px 45px 30px;
+
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 24px;
+
+    box-shadow: 0 25px 80px rgba(0, 0, 0, 0.28);
+
+    backdrop-filter: blur(20px);
+
+    animation: authAppear 0.4s ease;
+}
+
+@keyframes authAppear {
+    from {
+        opacity: 0;
+        transform: translateY(15px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+
+/* ========================================
+   7. КНОПКА НАЗАД
+======================================== */
+
+.back-button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    border: none;
+    background: transparent;
+
+    color: #94a3b8;
+    font-size: 13px;
+
+    cursor: pointer;
+    margin-bottom: 25px;
+
+    transition: color 0.2s;
+}
+
+.back-button:hover {
+    color: #60a5fa;
+}
+
+.back-button span {
+    font-size: 19px;
+}
+
+
+/* ========================================
+   8. ИКОНКА АВТОРИЗАЦИИ
+======================================== */
+
+.auth-icon {
+    width: 55px;
+    height: 55px;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    margin: 0 auto 20px;
+
+    border-radius: 16px;
+
+    background: linear-gradient(135deg, #3b82f6, #2563eb);
+
+    color: white;
+    font-size: 29px;
+
+    box-shadow: 0 8px 25px rgba(37, 99, 235, 0.3);
+}
+
+.auth-card h1 {
+    text-align: center;
+    font-size: 27px;
+    font-weight: 600;
+    margin-bottom: 10px;
+}
+
+.auth-description {
+    text-align: center;
+    color: #94a3b8;
+    font-size: 13px;
+    margin-bottom: 28px;
+}
+
+
+/* ========================================
+   9. ПЕРЕКЛЮЧАТЕЛЬ ВХОД / РЕГИСТРАЦИЯ
+======================================== */
+
+.auth-tabs {
+    display: flex;
+    padding: 5px;
+    gap: 5px;
+
+    background: rgba(0, 0, 0, 0.2);
+    border-radius: 11px;
+
+    margin-bottom: 27px;
+}
+
+.auth-tab {
+    flex: 1;
+    height: 42px;
+
+    border: none;
+    border-radius: 8px;
+
+    background: transparent;
+    color: #94a3b8;
+
+    font-size: 14px;
+    font-weight: 600;
+
+    cursor: pointer;
+    transition: all 0.25s;
+}
+
+.auth-tab.active {
+    background: #2563eb;
+    color: white;
+
+    box-shadow: 0 4px 15px rgba(37, 99, 235, 0.25);
+}
+
+
+/* ========================================
+   10. ПОЛЯ ФОРМЫ
+======================================== */
+
+.auth-field {
+    margin-bottom: 19px;
+}
+
+.auth-field label {
+    display: block;
+
+    margin-bottom: 9px;
+
+    color: #cbd5e1;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.auth-field input {
+    width: 100%;
+    height: 49px;
+
+    padding: 0 15px;
+
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    border-radius: 10px;
+
+    outline: none;
+
+    background: rgba(15, 23, 42, 0.65);
+    color: white;
+
+    font-size: 14px;
+
+    transition: all 0.25s;
+}
+
+.auth-field input::placeholder {
+    color: #64748b;
+}
+
+.auth-field input:focus {
+    border-color: #3b82f6;
+
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+}
+
+
+/* ========================================
+   11. НАСТРОЙКИ ВХОДА
+======================================== */
+
+.auth-options {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    margin: 5px 0 23px;
+}
+
+.remember-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    color: #94a3b8;
+    font-size: 12px;
+
+    cursor: pointer;
+}
+
+.remember-option input {
+    accent-color: #3b82f6;
+}
+
+.secure-label {
+    color: #64748b;
+    font-size: 11px;
+}
+
+
+/* ========================================
+   12. КНОПКА ОТПРАВКИ ФОРМЫ
+======================================== */
+
+.auth-submit {
+    width: 100%;
+    height: 53px;
+
+    border: none;
+    border-radius: 11px;
+
+    background: linear-gradient(135deg, #3b82f6, #2563eb);
+    color: white;
+
+    font-size: 15px;
+    font-weight: 600;
+
+    cursor: pointer;
+
+    transition: all 0.25s;
+
+    box-shadow: 0 7px 22px rgba(37, 99, 235, 0.22);
+}
+
+.auth-submit:hover {
+    transform: translateY(-2px);
+
+    box-shadow: 0 10px 28px rgba(37, 99, 235, 0.4);
+}
+
+.auth-submit:active {
+    transform: scale(0.98);
+}
+
+.auth-submit span {
+    margin-left: 9px;
+    font-size: 19px;
+}
+
+
+/* ========================================
+   13. СОХРАНЁННЫЕ ПРОФИЛИ
+======================================== */
+
+.profile-suggestions {
+    margin: -10px 0 18px;
+    padding: 5px;
+
+    background: #172438;
+
+    border: 1px solid rgba(96, 165, 250, 0.2);
+    border-radius: 10px;
+
+    overflow: hidden;
+}
+
+
+.profile-suggestions {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    margin-top: -8px;
+    margin-bottom: 12px;
+    padding: 4px;
+    background: rgba(15, 27, 45, 0.96);
+    border: 1px solid rgba(96, 165, 250, 0.2);
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.profile-suggestion {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 9px 11px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: #e5edf9;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.2s ease;
+}
+
+.profile-suggestion:hover {
+    background: rgba(59, 130, 246, 0.14);
+}
+
+.profile-avatar {
+    display: none;
+}
+
+.profile-suggestion-info {
+    min-width: 0;
+}
+
+.profile-suggestion-name {
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.profile-suggestion-caption {
+    display: none;
+}
+
+
+
+/* ========================================
+   14. ОКНО ПОДТВЕРЖДЕНИЯ
+======================================== */
+
+.confirm-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    padding: 20px;
+
+    background: rgba(3, 8, 18, 0.78);
+
+    backdrop-filter: blur(8px);
+
+    animation: authAppear 0.2s ease;
+}
+
+.confirm-card {
+    width: 100%;
+    max-width: 370px;
+
+    padding: 30px;
+
+    border: 1px solid rgba(96, 165, 250, 0.18);
+    border-radius: 20px;
+
+    background: #172438;
+
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
+
+    text-align: center;
+}
+
+.confirm-icon {
+    width: 52px;
+    height: 52px;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    margin: 0 auto 18px;
+
+    border-radius: 15px;
+
+    background: rgba(59, 130, 246, 0.18);
+    color: #60a5fa;
+
+    font-size: 25px;
+    font-weight: 700;
+}
+
+.confirm-card h2 {
+    margin-bottom: 12px;
+
+    color: white;
+    font-size: 20px;
+}
+
+.confirm-card p {
+    margin-bottom: 25px;
+
+    color: #94a3b8;
+
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.confirm-buttons {
+    display: flex;
+    gap: 12px;
+}
+
+.confirm-buttons button {
+    flex: 1;
+    height: 45px;
+
+    border: none;
+    border-radius: 9px;
+
+    font-size: 14px;
+    font-weight: 600;
+
+    cursor: pointer;
+    transition: 0.2s;
+}
+
+#confirmSaveYes {
+    background: #2563eb;
+    color: white;
+}
+
+#confirmSaveYes:hover {
+    background: #3b82f6;
+}
+
+#confirmSaveNo {
+    background: rgba(148, 163, 184, 0.12);
+    color: #cbd5e1;
+}
+
+#confirmSaveNo:hover {
+    background: rgba(148, 163, 184, 0.22);
+}
+
+
+/* ========================================
+   15. УВЕДОМЛЕНИЯ
+======================================== */
+
+.custom-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 30px;
+
+    transform: translate(-50%, 20px);
+
+    padding: 13px 22px;
+
+    background: #1e293b;
+
+    border: 1px solid rgba(96, 165, 250, 0.3);
+    border-radius: 10px;
+
+    color: white;
+    font-size: 13px;
+
+    opacity: 0;
+    pointer-events: none;
+
+    transition: all 0.3s;
+
+    z-index: 3000;
+
+    text-align: center;
+    max-width: calc(100% - 30px);
+}
+
+.custom-toast.show {
+    opacity: 1;
+    transform: translate(-50%, 0);
+}
+
+
+/* ========================================
+   16. АДАПТАЦИЯ ДЛЯ ТЕЛЕФОНОВ
+======================================== */
+
+@media (max-width: 600px) {
+
+    .welcome-screen {
+        padding: 16px;
+    }
+
+    .welcome-card {
+        padding: 45px 25px 30px;
+    }
+
+    .welcome-card h1 {
+        font-size: 27px;
+    }
+
+    .welcome-description {
+        font-size: 14px;
+    }
+
+    .welcome-footer {
+        font-size: 8px;
+        gap: 7px;
+    }
+
+    .auth-card {
+        padding: 30px 22px 25px;
+    }
+
+    .auth-card h1 {
+        font-size: 23px;
+    }
+
+    .auth-description {
+        font-size: 12px;
+    }
+
+    .auth-options {
+        gap: 8px;
+    }
+
+    .confirm-card {
+        padding: 25px 20px;
+    }
+
+}
+
+
+/* ========================================
+   17. ДОПОЛНИТЕЛЬНАЯ АДАПТАЦИЯ
+======================================== */
+
+@media (max-height: 750px) {
+
+    .welcome-screen {
+        align-items: flex-start;
+        padding-top: 20px;
+        padding-bottom: 20px;
+    }
+
+    .welcome-card {
+        padding-top: 35px;
+        padding-bottom: 25px;
+    }
+
+    .auth-card {
+        margin-top: 5px;
+        margin-bottom: 5px;
+        padding-top: 25px;
+        padding-bottom: 20px;
+    }
+
+    .back-button {
+        margin-bottom: 15px;
+    }
+
+    .auth-icon {
+        margin-bottom: 12px;
+    }
+
+    .auth-tabs {
+        margin-bottom: 18px;
+    }
+
+    .auth-field {
+        margin-bottom: 14px;
+    }
+
+}
+
+/* ========================================
+   ГЛАВНОЕ МЕНЮ
+======================================== */
+
+.main-menu-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    width: 100%;
+    min-height: 100vh;
+    padding: 35px 40px;
+    background: #101827;
+    color: #f1f5f9;
+}
+
+.main-menu-screen h1 {
+    margin: 0;
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+}
+
+@media (max-width: 600px) {
+    .main-menu-screen {
+        padding: 25px 20px;
+    }
+
+    .main-menu-screen h1 {
+        font-size: 23px;
+    }
+}
+/* ========================================
+   ЗАГОЛОВОК ГЛАВНОГО МЕНЮ И НАСТРОЙКИ
+======================================== */
+
+.main-menu-header {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 15px;
+    width: 100%;
+}
+
+.settings-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 10px;
+    border: 1px solid rgba(96, 165, 250, 0.2);
+    border-radius: 12px;
+    background: rgba(59, 130, 246, 0.1);
+    color: #93c5fd;
+    cursor: pointer;
+    transition: 0.2s ease;
+}
+
+.settings-button:hover {
+    background: rgba(59, 130, 246, 0.2);
+    border-color: rgba(96, 165, 250, 0.45);
+    transform: rotate(25deg);
+}
+
+.settings-button svg {
+    width: 26px;
+    height: 26px;
+}
