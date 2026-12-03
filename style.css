@@ -871,3 +871,11 @@ body {
     0% { transform: rotate(0deg); }
     100% { transform: rotate(360deg); }
 }
+/* Панель профиля */
+#profileSidebar.open {
+    left: 0 !important;
+}
+
+#profileOverlay.open {
+    display: block !important;
+}

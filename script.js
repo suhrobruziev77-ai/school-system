@@ -58,7 +58,14 @@ const SESSION_NAME_KEY = 'school_session_name';
 const CURRENT_SCREEN_KEY = 'school_current_screen';
 const journalFab = document.getElementById('journalFab');
 const backFromJournal = document.getElementById('backFromJournal');
-const journalSubject = document.getElementById('journalSubject');
+
+// Элементы профиля
+const profileButton = document.getElementById('profileButton');
+const profileSidebar = document.getElementById('profileSidebar');
+const profileOverlay = document.getElementById('profileOverlay');
+const closeProfileSidebar = document.getElementById('closeProfileSidebar');
+const logoutBtn = document.getElementById('logoutBtn');
+const sidebarUserName = document.getElementById('sidebarUserName');const journalSubject = document.getElementById('journalSubject');
 const journalClass = document.getElementById('journalClass');
 const journalBody = document.getElementById('journalBody');
 const journalMonthTitle = document.getElementById('journalMonthTitle');
@@ -131,15 +138,15 @@ function showMainMenu(profile = null) {
     if (journalFab) journalFab.style.display = 'flex';
     // ...
 
-    const user = profile || currentProfile;
+       const user = profile || currentProfile;
     const nameDisplay = document.getElementById('userNameDisplay');
-    if (nameDisplay) {
-        if (user && user.last_name) {
-            nameDisplay.textContent = `${user.last_name} ${user.first_name || ''}`;
-        } else {
-            nameDisplay.textContent = 'Гость';
-        }
-    }
+    const sideNameDisplay = document.getElementById('sidebarUserName');
+    
+    const fullName = (user && user.last_name) ? `${user.last_name} ${user.first_name || ''}` : 'Гость';
+    
+    if (nameDisplay) nameDisplay.textContent = fullName;
+    if (sideNameDisplay) sideNameDisplay.textContent = fullName;
+
     // Сохраняем текущий экран
     localStorage.setItem(CURRENT_SCREEN_KEY, 'menu');
 }
@@ -445,42 +452,6 @@ async function restoreSession() {
     }
 }
 
-    // Сессия есть — ищем профиль в Supabase
-    const { data, error } = await supabaseClient
-        .from('profiles')
-        .select('*')
-        .eq('first_name', savedName.split(' ')[1])
-        .eq('last_name', savedName.split(' ')[0]);
-
-    if (error || !data || data.length === 0) {
-        // Профиль не найден — сбрасываем сессию
-        localStorage.removeItem(SESSION_NAME_KEY);
-        currentProfile = null;
-        welcomeScreen.hidden = false;
-        authScreen.hidden = true;
-        mainMenuScreen.hidden = true;
-        journalScreen.hidden = true;
-        return;
-    }
-
-    currentProfile = data[0];
-    
-    // Восстанавливаем нужный экран
-    const savedScreen = localStorage.getItem(CURRENT_SCREEN_KEY);
-    
-    if (savedScreen === 'journal') {
-        welcomeScreen.hidden = true;
-        authScreen.hidden = true;
-        mainMenuScreen.hidden = true;
-        journalScreen.hidden = false;
-        journalFab.style.display = 'none';
-        loadJournal();
-    } else {
-        showMainMenu(currentProfile);
-    }
-}
-
-
 /* ========================================
    11. ЖУРНАЛ
 ======================================== */
@@ -774,6 +745,59 @@ if (settingsButton) {
     });
 }
 
+/* ========================================
+   ЛОГИКА ПАНЕЛИ ПРОФИЛЯ
+======================================== */
+
+if (profileButton) {
+    profileButton.addEventListener('click', () => {
+        profileSidebar.classList.add('open');
+        profileOverlay.classList.add('open');
+    });
+}
+
+if (closeProfileSidebar) {
+    closeProfileSidebar.addEventListener('click', () => {
+        profileSidebar.classList.remove('open');
+        profileOverlay.classList.remove('open');
+    });
+}
+
+if (profileOverlay) {
+    profileOverlay.addEventListener('click', () => {
+        profileSidebar.classList.remove('open');
+        profileOverlay.classList.remove('open');
+    });
+}
+
+if (logoutBtn) {
+    logoutBtn.addEventListener('click', async () => {
+        // Очищаем сессию и данные
+        localStorage.removeItem(SESSION_NAME_KEY);
+        localStorage.removeItem(CURRENT_SCREEN_KEY);
+        currentProfile = null;
+        
+        // Отправляем Supabase signOut (сбрасываем токен)
+        await supabaseClient.auth.signOut();
+        
+        // Закрываем панель
+        profileSidebar.classList.remove('open');
+        profileOverlay.classList.remove('open');
+        
+        // Перекидываем на экран входа
+        welcomeScreen.hidden = false;
+        authScreen.hidden = true;
+        mainMenuScreen.hidden = true;
+        journalScreen.hidden = true;
+        journalFab.style.display = 'none';
+        
+        // Очищаем поля ввода
+        authForm.reset();
+        
+        showToast('Вы вышли из профиля');
+    });
+}
+
 welcomeScreen.hidden = false;
 authScreen.hidden = true;
 mainMenuScreen.hidden = true;
@@ -806,8 +830,9 @@ function saveProfileToDevice(profile) {
 }
 
 // Показать окно подтверждения
-function promptSaveProfile(profile) {
+async function promptSaveProfile(profile) {
     return new Promise((resolve) => {
+        // ...{
         const isSaved = getSavedProfiles().some(p => p.name.trim().toLowerCase() === profile.name.trim().toLowerCase());
         
         if (isSaved) {
