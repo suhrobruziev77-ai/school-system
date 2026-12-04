@@ -267,357 +267,405 @@ function isScheduleAvailable() {
     return getScheduleEntries().length > 0;
 }
 
-function getNewColleaguesForUser(profile) {
+function comparePersonAlpha(a, b) {
+    const nameA = `${a.last_name || ''} ${a.first_name || ''} ${a.name || ''}`.trim();
+    const nameB = `${b.last_name || ''} ${b.first_name || ''} ${b.name || ''}`.trim();
+    return nameA.localeCompare(nameB, 'ru', { sensitivity: 'base' });
+}
+
+function sortStaffByRoleAndAlpha(list, includeDirector = true) {
+    const roleOrder = {
+        director: 0,
+        deputy: 1,
+        teacher: 2,
+        staff: 3
+    };
+
+    const filtered = (Array.isArray(list) ? list : []).filter(item => {
+        if (!item) return false;
+        if (!includeDirector && (item.role === 'director' || isLockedDirector(item))) return false;
+        return true;
+    });
+
+    return [...filtered].sort((a, b) => {
+        const aIsDir = a.role === 'director' || isLockedDirector(a);
+        const bIsDir = b.role === 'director' || isLockedDirector(b);
+        if (aIsDir && !bIsDir) return -1;
+        if (!aIsDir && bIsDir) return 1;
+
+        const orderA = roleOrder[a.role] ?? 99;
+        const orderB = roleOrder[b.role] ?? 99;
+        if (orderA !== orderB) return orderA - orderB;
+
+        return comparePersonAlpha(a, b);
+    });
+}
+
+function formatTelHref(phone) {
+    const cleaned = String(phone || '').replace(/[^+\d]/g, '');
+    return cleaned ? `tel:${cleaned}` : '';
+}
+
+function getStaffRecordsByGroup(profile = null) {
     try {
         const extraDb = getExtraSchoolDb();
-        const staffList = Array.isArray(extraDb?.staffNotes) ? extraDb.staffNotes : [];
+        const preapproved = getPreapprovedStaff();
+        const staffList = Array.isArray(extraDb?.staffNotes) ? [...extraDb.staffNotes] : [];
+        const deletedKeys = new Set(Array.isArray(extraDb?.deletedStaffKeys) ? extraDb.deletedStaffKeys : []);
+
+        preapproved.forEach(acc => {
+            if (!acc) return;
+            const key = normalizePersonKey(acc.first_name, acc.last_name);
+            if (!key || key === '|') return;
+            if (deletedKeys.has(key) && !isLockedDirector(acc)) return;
+            const idx = staffList.findIndex(item =>
+                (acc.id && item.id === acc.id) ||
+                normalizePersonKey(item.first_name, item.last_name) === key
+            );
+            if (idx === -1) {
+                staffList.push({
+                    id: acc.id,
+                    first_name: acc.first_name || '',
+                    last_name: acc.last_name || '',
+                    phone: acc.phone || '',
+                    role: acc.role || 'teacher',
+                    password: acc.password || '',
+                    homeroomClass: acc.homeroomClass || '',
+                    loadSlots: [],
+                    load: 'Не назначена'
+                });
+            }
+        });
+
+        const normalizedList = normalizeDirectorsList(staffList);
         const currentKey = profile ? normalizePersonKey(profile.first_name, profile.last_name) : '';
-        return staffList.filter(item => {
-            if (!item) return false;
-            if (item.role !== 'teacher' && item.role !== 'deputy') return false;
+
+        const employeesRaw = normalizedList.filter(item => {
+            if (!item || item.role === 'staff') return false;
             const itemKey = normalizePersonKey(item.first_name, item.last_name);
             if (profile?.id && item.id === profile.id) return false;
             if (currentKey && currentKey !== '|' && itemKey === currentKey) return false;
             return true;
         });
+
+        const technicalRaw = normalizedList.filter(item => {
+            if (!item || item.role !== 'staff') return false;
+            if (item.role === 'director' || isLockedDirector(item)) return false;
+            const itemKey = normalizePersonKey(item.first_name, item.last_name);
+            if (profile?.id && item.id === profile.id) return false;
+            if (currentKey && currentKey !== '|' && itemKey === currentKey) return false;
+            return true;
+        });
+
+        return {
+            employees: sortStaffByRoleAndAlpha(employeesRaw, true),
+            technicalStaff: sortStaffByRoleAndAlpha(technicalRaw, false)
+        };
     } catch {
-        return [];
+        return { employees: [], technicalStaff: [] };
     }
+}
+
+function getNewColleaguesForUser(profile) {
+    const { employees } = getStaffRecordsByGroup(profile);
+    return sortStaffByRoleAndAlpha(
+        employees.filter(item => item.role === 'teacher' || item.role === 'deputy' || item.role === 'director' || isLockedDirector(item)),
+        true
+    );
 }
 
 function areNewColleaguesAvailable(profile) {
-    return getNewColleaguesForUser(profile).length > 0;
+    return true;
 }
 
-function openStudentsListModal() {
-    document.querySelectorAll('.class-modal-overlay').forEach(el => el.remove());
+function renderMinimalPersonCard(person) {
+    const roleTitle = ROLE_LABELS[person.role] || person.role || 'Сотрудник';
+    const lastName = person.last_name || '';
+    const firstName = person.first_name || '';
+    const fullName = `${lastName} ${firstName}`.trim() || person.name || 'Без имени';
+    const phone = (person.phone || '').trim();
+    const telHref = formatTelHref(phone);
 
-    const config = getSchoolDatabaseConfig();
-    const allClasses = getAllSchoolClassNames(config);
-    let selectedClass = allClasses[0] || '';
-
-    const overlay = document.createElement('div');
-    overlay.className = 'class-modal-overlay';
-    overlay.innerHTML = `
-        <div class="class-modal-card" style="max-width:680px;">
-            <h2 class="class-modal-title">Список учащихся</h2>
-            <div class="class-modal-group">
-                <label class="class-modal-label">Класс и группа</label>
-                <select class="class-modal-select" id="studentsClassFilterSelect">
-                    ${allClasses.map(cls => `<option value="${cls}" ${cls === selectedClass ? 'selected' : ''}>${cls}</option>`).join('') || '<option value="">Классы не заданы</option>'}
-                </select>
+    return `
+        <div class="db-row-item" style="padding:12px 14px; display:grid; grid-template-columns:1.4fr 1fr 1fr; align-items:center; gap:12px;">
+            <strong style="font-size:14px; color:#f8fafc;">${fullName}</strong>
+            <div>
+                ${phone && telHref
+                    ? `<a href="${telHref}" style="color:#60a5fa; text-decoration:none; font-size:13px; font-weight:500;">${phone}</a>`
+                    : `<span style="color:#94a3b8; font-size:12px;">Телефон не указан</span>`
+                }
             </div>
-            <div class="class-modal-group" id="studentsListContainer" style="display:flex; flex-direction:column; gap:6px; max-height:320px; overflow-y:auto;">
-                <p style="color:#94a3b8; font-size:13px;">Загрузка...</p>
-            </div>
-            <div class="class-modal-actions">
-                <button type="button" class="class-btn-secondary" id="closeStudentsListBtn">Закрыть</button>
-            </div>
+            <span style="font-size:13px; color:#93c5fd; text-align:right;">${roleTitle}</span>
         </div>
     `;
+}
 
-    document.body.appendChild(overlay);
-    const selectEl = overlay.querySelector('#studentsClassFilterSelect');
-    const listContainer = overlay.querySelector('#studentsListContainer');
+function openStaffListModal(role) {
+    document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
 
-    const loadClassStudents = async (clsName) => {
-        if (!clsName) {
-            listContainer.innerHTML = '<p style="color:#94a3b8; font-size:13px;">Нет доступных классов.</p>';
-            return;
-        }
-        listContainer.innerHTML = '<p style="color:#94a3b8; font-size:13px;">Загрузка...</p>';
-        const { data, error } = await supabaseClient
-            .from('students')
-            .select('*')
-            .eq('class_name', clsName)
-            .order('last_name');
+    const isDirector = role === 'director';
+    const { employees, technicalStaff } = getStaffRecordsByGroup(currentProfile);
+    let searchText = '';
 
-        if (error) {
-            listContainer.innerHTML = '<p style="color:#f87171; font-size:13px;">Не удалось загрузить список учащихся.</p>';
-            return;
-        }
-
-        const rows = data || [];
-        if (rows.length === 0) {
-            listContainer.innerHTML = `<p style="color:#94a3b8; font-size:13px;">В классе ${clsName} пока нет учащихся.</p>`;
-            return;
-        }
-
-        listContainer.innerHTML = rows.map((st, idx) => `
-            <div class="db-row-item" style="padding:8px 12px;">
-                <span><strong>${idx + 1}. ${st.last_name || ''}</strong> ${st.first_name || ''}</span>
-                <span style="color:#93c5fd; font-size:12px;">${st.class_name || clsName}</span>
+    const screen = document.createElement('div');
+    screen.className = 'db-screen-overlay';
+    screen.innerHTML = `
+        <div class="db-screen-header">
+            <div style="display:flex; align-items:center; gap:14px;">
+                <button type="button" class="back-button" id="closeStaffListScreenBtn" style="margin:0;"><span>←</span> Назад</button>
+                <h1 style="margin:0; font-size:24px;">Список сотрудников</h1>
             </div>
-        `).join('');
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <input type="text" id="staffListSearchInput" class="db-inline-input" style="max-width:260px;" placeholder="Фамилия, имя, телефон, должность...">
+                <button type="button" class="class-btn-primary" id="staffListSearchBtn" style="flex:0 0 auto; padding:0 16px; height:40px;">Поиск</button>
+            </div>
+        </div>
+
+        <div id="staffListsBody" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:16px; align-items:start;"></div>
+    `;
+
+    document.body.appendChild(screen);
+    const listsBody = screen.querySelector('#staffListsBody');
+    const searchInput = screen.querySelector('#staffListSearchInput');
+    const searchBtn = screen.querySelector('#staffListSearchBtn');
+
+    const filterRows = (rows) => {
+        const q = searchText.trim().toLowerCase();
+        if (!q) return rows;
+        return rows.filter(person => {
+            const roleTitle = ROLE_LABELS[person.role] || person.role || '';
+            const hay = `${person.last_name || ''} ${person.first_name || ''} ${person.name || ''} ${person.phone || ''} ${roleTitle}`.toLowerCase();
+            return hay.includes(q);
+        });
     };
 
-    selectEl?.addEventListener('change', () => {
-        selectedClass = selectEl.value;
-        loadClassStudents(selectedClass);
-    });
-
-    loadClassStudents(selectedClass);
-
-    overlay.querySelector('#closeStudentsListBtn').addEventListener('click', () => overlay.remove());
-    overlay.addEventListener('click', (e) => {
-        if (e.target === overlay) overlay.remove();
-    });
-}
-
-function openScheduleScreenModal() {
-    document.querySelectorAll('.class-modal-overlay').forEach(el => el.remove());
-
-    const entries = getScheduleEntries();
-    const overlay = document.createElement('div');
-    overlay.className = 'class-modal-overlay';
-    overlay.innerHTML = `
-        <div class="class-modal-card" style="max-width:680px;">
-            <h2 class="class-modal-title">Расписание</h2>
-            <div style="display:flex; flex-direction:column; gap:8px; max-height:340px; overflow-y:auto;">
-                ${entries.length > 0 ? entries.map(row => `
-                    <div class="db-row-item" style="padding:10px 12px;">
-                        <span><strong>${row.className || ''}</strong> • ${row.subject || ''} ${row.time ? `(${row.time})` : ''}</span>
-                        <span style="color:#93c5fd; font-size:12px;">${row.teacher || ''}</span>
-                    </div>
-                `).join('') : '<p style="color:#94a3b8; font-size:13px;">Расписание пока не внесено администрацией.</p>'}
-            </div>
-            <div class="class-modal-actions">
-                <button type="button" class="class-btn-secondary" id="closeScheduleModalBtn">Закрыть</button>
+    const buildSectionHtml = (title, rows, emptyText) => `
+        <div class="db-card">
+            <h3 class="db-card-title">${title} (${rows.length})</h3>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+                ${rows.length
+                    ? rows.map(renderMinimalPersonCard).join('')
+                    : `<p style="color:#94a3b8; font-size:13px; margin:0;">${emptyText}</p>`
+                }
             </div>
         </div>
     `;
 
-    document.body.appendChild(overlay);
-    overlay.querySelector('#closeScheduleModalBtn').addEventListener('click', () => overlay.remove());
-    overlay.addEventListener('click', (e) => {
-        if (e.target === overlay) overlay.remove();
+    const renderList = () => {
+        const filteredEmployees = filterRows(employees);
+        const filteredTechnical = filterRows(technicalStaff);
+
+       if (isDirector) {
+            listsBody.innerHTML =
+                buildSectionHtml('Список сотрудников', filteredEmployees, 'Список сотрудников пуст.') +
+                buildSectionHtml('Список техперсонала', filteredTechnical, 'Список техперсонала пуст.');
+        } else {
+            listsBody.innerHTML = buildSectionHtml('Список сотрудников', filteredEmployees, 'Список сотрудников пуст.');
+        }
+    };
+
+    searchBtn?.addEventListener('click', () => {
+        searchText = searchInput ? searchInput.value : '';
+        renderList();
     });
+
+    searchInput?.addEventListener('input', () => {
+        searchText = searchInput.value;
+        renderList();
+    });
+
+    searchInput?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            searchText = searchInput.value;
+            renderList();
+        }
+    });
+
+    screen.querySelector('#closeStaffListScreenBtn')?.addEventListener('click', () => screen.remove());
+    renderList();
+}
+
+async function openColleaguesModal() {
+    document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
+
+    try {
+        const sbProfiles = await fetchSupabaseProfilesForHr();
+        if (Array.isArray(sbProfiles) && sbProfiles.length > 0) {
+            const extraDb = getExtraSchoolDb();
+            const deletedKeys = new Set(Array.isArray(extraDb?.deletedStaffKeys) ? extraDb.deletedStaffKeys : []);
+            const merged = [...(extraDb.staffNotes || [])];
+            sbProfiles.forEach(person => {
+                const fName = (person.first_name || '').trim();
+                const lName = (person.last_name || '').trim();
+                if (!fName && !lName) return;
+                const key = normalizePersonKey(fName, lName);
+                if (deletedKeys.has(key) && !isLockedDirector(person)) return;
+                const idx = merged.findIndex(m => normalizePersonKey(m.first_name, m.last_name) === key);
+                if (idx === -1) {
+                    merged.push({
+                        id: person.id || ('sync-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6)),
+                        first_name: fName,
+                        last_name: lName,
+                        phone: person.phone || '',
+                        role: person.role === 'director' ? 'deputy' : (person.role || 'teacher'),
+                        password: person.password || '',
+                        loadSlots: [],
+                        load: 'Не назначена'
+                    });
+                }
+            });
+            extraDb.staffNotes = normalizeDirectorsList(merged);
+            saveExtraSchoolDb(extraDb);
+        }
+    } catch {}
+
+    const { employees, technicalStaff } = getStaffRecordsByGroup(currentProfile);
+    let searchText = '';
+
+    const screen = document.createElement('div');
+    screen.className = 'db-screen-overlay';
+    screen.innerHTML = `
+        <div class="db-screen-header">
+            <div style="display:flex; align-items:center; gap:14px;">
+                <button type="button" class="back-button" id="closeColleaguesScreenBtn" style="margin:0;"><span>←</span> Назад</button>
+                <h1 style="margin:0; font-size:24px;">Мои коллеги</h1>
+            </div>
+            <input type="text" id="colleaguesSearchInput" class="db-inline-input" style="max-width:260px;" placeholder="Поиск по фамилии, имени, должности...">
+        </div>
+
+        <div id="colleaguesListsBody" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:16px; align-items:start;"></div>
+    `;
+
+    document.body.appendChild(screen);
+    const listContainer = screen.querySelector('#colleaguesListContainer');
+    const searchInput = screen.querySelector('#colleaguesSearchInput');
+
+    const renderList = () => {
+        const q = searchText.trim().toLowerCase();
+        const filtered = colleagues.filter(person => {
+            if (!q) return true;
+            const roleTitle = ROLE_LABELS[person.role] || person.role || '';
+            const hay = `${person.last_name || ''} ${person.first_name || ''} ${person.name || ''} ${roleTitle} ${person.phone || ''}`.toLowerCase();
+            return hay.includes(q);
+        });
+
+        const listContainer = screen.querySelector('#colleaguesListsBody');
+        const filterRows = (rows) => {
+            if (!q) return rows;
+            return rows.filter(person => {
+                const roleTitle = ROLE_LABELS[person.role] || person.role || '';
+                const hay = `${person.last_name || ''} ${person.first_name || ''} ${person.name || ''} ${person.phone || ''} ${roleTitle}`.toLowerCase();
+                return hay.includes(q);
+            });
+        };
+        const buildSectionHtml = (title, rows, emptyText) => `
+            <div class="db-card">
+                <h3 class="db-card-title">${title} (${rows.length})</h3>
+                <div style="display:flex; flex-direction:column; gap:8px;">
+                    ${rows.length
+                        ? rows.map(renderMinimalPersonCard).join('')
+                        : `<p style="color:#94a3b8; font-size:13px; margin:0;">${emptyText}</p>`
+                    }
+                </div>
+            </div>
+        `;
+        const { employees, technicalStaff } = getStaffRecordsByGroup(currentProfile);
+        const filteredEmployees = filterRows(employees);
+        const filteredTechnical = filterRows(technicalStaff);
+        listContainer.innerHTML =
+            buildSectionHtml('Список сотрудников', filteredEmployees, 'Список сотрудников пуст.') +
+            buildSectionHtml('Список техперсонала', filteredTechnical, 'Список техперсонала пуст.');
+        return;
+
+        listContainer.innerHTML = filtered.map(renderMinimalPersonCard).join('');
+    };
+
+    searchInput?.addEventListener('input', () => {
+        searchText = searchInput.value;
+        renderList();
+    });
+
+    screen.querySelector('#closeColleaguesScreenBtn')?.addEventListener('click', () => screen.remove());
+    renderList();
 }
 
 function openColleaguesModal() {
-    document.querySelectorAll('.class-modal-overlay').forEach(el => el.remove());
+    document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
 
-    const colleagues = getNewColleaguesForUser(currentProfile);
-    const overlay = document.createElement('div');
-    overlay.className = 'class-modal-overlay';
-    overlay.innerHTML = `
-        <div class="class-modal-card" style="max-width:640px;">
-            <h2 class="class-modal-title">Мои коллеги</h2>
-            <div style="display:flex; flex-direction:column; gap:8px; max-height:340px; overflow-y:auto;">
-                ${colleagues.length > 0 ? colleagues.map(person => {
-                    const roleTitle = ROLE_LABELS[person.role] || person.role || 'Сотрудник';
-                    const fullName = `${person.last_name || ''} ${person.first_name || ''}`.trim() || 'Без имени';
-                    return `
-                        <div class="db-row-item" style="padding:10px 12px;">
-                            <div>
-                                <strong>${fullName}</strong> — <span style="color:#93c5fd;">${roleTitle}</span>
-                                ${person.phone ? `<div style="font-size:12px; color:#94a3b8;">Тел: ${person.phone}</div>` : ''}
-                            </div>
-                        </div>
-                    `;
-                }).join('') : '<p style="color:#94a3b8; font-size:13px;">Новые учителя и завучи пока не добавлены администрацией.</p>'}
+    const { employees, technicalStaff } = getStaffRecordsByGroup(currentProfile);
+    let searchText = '';
+
+    const screen = document.createElement('div');
+    screen.className = 'db-screen-overlay';
+    screen.innerHTML = `
+        <div class="db-screen-header">
+            <div style="display:flex; align-items:center; gap:14px;">
+                <button type="button" class="back-button" id="closeColleaguesScreenBtn" style="margin:0;"><span>←</span> Назад</button>
+                <h1 style="margin:0; font-size:24px;">Мои коллеги</h1>
             </div>
-            <div class="class-modal-actions">
-                <button type="button" class="class-btn-secondary" id="closeColleaguesModalBtn">Закрыть</button>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <input type="text" id="colleaguesSearchInput" class="db-inline-input" style="max-width:260px;" placeholder="Фамилия, имя, телефон, должность...">
+                <button type="button" class="class-btn-primary" id="colleaguesSearchBtn" style="flex:0 0 auto; padding:0 16px; height:40px;">Поиск</button>
             </div>
         </div>
+
+        <div id="colleaguesListsBody" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:16px; align-items:start;"></div>
     `;
 
-    document.body.appendChild(overlay);
-    overlay.querySelector('#closeColleaguesModalBtn').addEventListener('click', () => overlay.remove());
-    overlay.addEventListener('click', (e) => {
-        if (e.target === overlay) overlay.remove();
-    });
-}
+    document.body.appendChild(screen);
+    const listsBody = screen.querySelector('#colleaguesListsBody');
+    const searchInput = screen.querySelector('#colleaguesSearchInput');
+    const searchBtn = screen.querySelector('#colleaguesSearchBtn');
 
-function getAssignedDataForCurrentUser(profile) {
-    const user = profile || currentProfile;
-    const hrRecord = getCurrentUserHrRecord(user);
-    const loadSlots = Array.isArray(hrRecord?.loadSlots) ? hrRecord.loadSlots : [];
-    const homeroomClass = hrRecord?.homeroomClass || '';
-    const classesSet = new Set();
-    const subjectsSet = new Set();
-    let lessonHours = 0;
-
-    loadSlots.forEach(slot => {
-        const parts = String(slot).split('•').map(p => p.trim());
-        if (parts[0]) classesSet.add(parts[0]);
-        if (parts[1]) subjectsSet.add(parts[1]);
-        const hrsMatch = String(slot).match(/•\s*(\d+)\s*ч$/);
-        if (hrsMatch) lessonHours += Number(hrsMatch[1]) || 0;
-    });
-
-    if (homeroomClass) {
-        classesSet.add(homeroomClass);
-    }
-
-    const homeroomHours = homeroomClass ? 1 : 0;
-    const totalHours = (user?.role === 'staff' || hrRecord?.role === 'staff')
-        ? 0
-        : (lessonHours + homeroomHours);
-
-    return {
-        hrRecord,
-        loadSlots,
-        homeroomClass,
-        classes: Array.from(classesSet),
-        subjects: Array.from(subjectsSet),
-        lessonHours,
-        homeroomHours,
-        totalHours
+    const filterRows = (rows) => {
+        const q = searchText.trim().toLowerCase();
+        if (!q) return rows;
+        return rows.filter(person => {
+            const roleTitle = ROLE_LABELS[person.role] || person.role || '';
+            const hay = `${person.last_name || ''} ${person.first_name || ''} ${person.name || ''} ${person.phone || ''} ${roleTitle}`.toLowerCase();
+            return hay.includes(q);
+        });
     };
-}
 
-function openMyLoadModal() {
-    document.querySelectorAll('.class-modal-overlay').forEach(el => el.remove());
-
-    const data = getAssignedDataForCurrentUser(currentProfile);
-    const isStaff = currentProfile?.role === 'staff' || data.hrRecord?.role === 'staff';
-    const roleTitle = ROLE_LABELS[data.hrRecord?.role || currentProfile?.role] || 'Сотрудник';
-
-    const hoursBySubjectMap = new Map();
-    const classesSet = new Set();
-
-    data.loadSlots.forEach(slot => {
-        const parts = String(slot).split('•').map(p => p.trim());
-        const cls = parts[0] || '';
-        const subj = parts[1] || 'Предмет';
-        const hrsMatch = String(slot).match(/•\s*(\d+)\s*ч$/);
-        const hrs = hrsMatch ? (Number(hrsMatch[1]) || 0) : 0;
-
-        if (cls) classesSet.add(cls);
-        const cur = hoursBySubjectMap.get(subj) || { hours: 0, classes: new Set() };
-        cur.hours += hrs;
-        if (cls) cur.classes.add(cls);
-        hoursBySubjectMap.set(subj, cur);
-    });
-
-    const subjectSummaryList = Array.from(hoursBySubjectMap.entries());
-    const classesList = Array.from(classesSet);
-
-    const overlay = document.createElement('div');
-    overlay.className = 'class-modal-overlay';
-    overlay.innerHTML = `
-        <div class="class-modal-card" style="max-width:680px;">
-            <h2 class="class-modal-title">Моя нагрузка</h2>
-
-            <div class="class-modal-group" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); gap:8px;">
-                <div class="db-row-item" style="flex-direction:column; align-items:flex-start; gap:3px; padding:10px 12px;">
-                    <span style="font-size:11px; color:#94a3b8;">Всего часов</span>
-                    <strong style="font-size:16px; color:#93c5fd;">${isStaff ? '0 ч' : `${data.totalHours} ч`}</strong>
-                </div>
-                <div class="db-row-item" style="flex-direction:column; align-items:flex-start; gap:3px; padding:10px 12px;">
-                    <span style="font-size:11px; color:#94a3b8;">Уроки</span>
-                    <strong style="font-size:15px;">${isStaff ? '0 ч' : `${data.lessonHours} ч`}</strong>
-                </div>
-                <div class="db-row-item" style="flex-direction:column; align-items:flex-start; gap:3px; padding:10px 12px;">
-                    <span style="font-size:11px; color:#94a3b8;">Восп. час</span>
-                    <strong style="font-size:15px;">${isStaff ? '0 ч' : `${data.homeroomHours} ч`}</strong>
-                </div>
-                <div class="db-row-item" style="flex-direction:column; align-items:flex-start; gap:3px; padding:10px 12px;">
-                    <span style="font-size:11px; color:#94a3b8;">Должность</span>
-                    <strong style="font-size:14px;">${roleTitle}</strong>
-                </div>
-            </div>
-
-            ${isStaff ? `
-                <p style="color:#94a3b8; font-size:13px; margin:12px 0 20px;">Для должности техперсонала учебная нагрузка не назначается.</p>
-            ` : `
-                <div class="class-modal-group">
-                    <label class="class-modal-label">Краткая сводка по предметам</label>
-                    ${subjectSummaryList.length > 0 ? `
-                        <div style="display:flex; flex-direction:column; gap:6px;">
-                            ${subjectSummaryList.map(([subj, info]) => `
-                                <div class="db-row-item" style="padding:8px 12px;">
-                                    <span><strong>${subj}</strong> <span style="color:#94a3b8; font-size:12px;">(${Array.from(info.classes).join(', ') || 'без класса'})</span></span>
-                                    <strong>${info.hours} ч</strong>
-                                </div>
-                            `).join('')}
-                        </div>
-                    ` : '<p style="color:#94a3b8; font-size:13px;">Предметы пока не назначены</p>'}
-                </div>
-
-                <div class="class-modal-group">
-                    <label class="class-modal-label">Уроки по классам и предметам (${data.loadSlots.length})</label>
-                    ${data.loadSlots.length > 0 ? `
-                        <div style="display:flex; flex-direction:column; gap:6px; max-height:190px; overflow-y:auto;">
-                            ${data.loadSlots.map(slot => `
-                                <div class="db-row-item" style="padding:8px 12px;"><span>${slot}</span></div>
-                            `).join('')}
-                        </div>
-                    ` : '<p style="color:#94a3b8; font-size:13px;">Учебные слоты пока не назначены отделом кадров</p>'}
-                </div>
-
-                <div class="class-modal-group">
-                    <label class="class-modal-label">Классное руководство и классы</label>
-                    <div class="db-row-item" style="padding:8px 12px;">
-                        <span>Кл. рук.: <strong>${data.homeroomClass ? `${data.homeroomClass} (+1 ч вос.часа)` : 'Не назначено'}</strong></span>
-                    </div>
-                    <div class="class-chips-wrap" style="margin-top:8px;">
-                        ${classesList.length > 0
-                            ? classesList.map(c => `<span class="db-badge">${c}</span>`).join('')
-                            : '<span style="color:#94a3b8; font-size:12px;">Классы уроков не выбраны</span>'}
-                    </div>
-                </div>
-            `}
-
-            <div class="class-modal-actions">
-                <button type="button" class="class-btn-secondary" id="closeMyLoadBtn">Закрыть</button>
+    const buildSectionHtml = (title, rows, emptyText) => `
+        <div class="db-card">
+            <h3 class="db-card-title">${title} (${rows.length})</h3>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+                ${rows.length
+                    ? rows.map(renderMinimalPersonCard).join('')
+                    : `<p style="color:#94a3b8; font-size:13px; margin:0;">${emptyText}</p>`
+                }
             </div>
         </div>
     `;
 
-    document.body.appendChild(overlay);
-    overlay.querySelector('#closeMyLoadBtn').addEventListener('click', () => overlay.remove());
-    overlay.addEventListener('click', (e) => {
-        if (e.target === overlay) overlay.remove();
+    const renderList = () => {
+        const filteredEmployees = filterRows(employees);
+        const filteredTechnical = filterRows(technicalStaff);
+        listsBody.innerHTML =
+            buildSectionHtml('Список сотрудников', filteredEmployees, 'Список сотрудников пуст.') +
+            buildSectionHtml('Список техперсонала', filteredTechnical, 'Список техперсонала пуст.');
+    };
+
+    searchBtn?.addEventListener('click', () => {
+        searchText = searchInput ? searchInput.value : '';
+        renderList();
     });
-}
 
-function openMyClassModal() {
-    document.querySelectorAll('.class-modal-overlay').forEach(el => el.remove());
-
-    const data = getAssignedDataForCurrentUser(currentProfile);
-    const isStaff = currentProfile?.role === 'staff' || data.hrRecord?.role === 'staff';
-    const homeroomClass = data.homeroomClass || '';
-
-    const overlay = document.createElement('div');
-    overlay.className = 'class-modal-overlay';
-    overlay.innerHTML = `
-        <div class="class-modal-card" style="max-width:560px;">
-            <h2 class="class-modal-title">Мой класс</h2>
-
-            ${isStaff ? `
-                <p style="color:#94a3b8; font-size:13px; margin:12px 0 20px;">Раздел пуст. Настройки назначаются администрацией.</p>
-            ` : `
-                <div class="class-modal-group">
-                    <label class="class-modal-label">Классное руководство</label>
-                    ${homeroomClass ? `
-                        <div class="class-chips-wrap" style="margin-bottom:8px;">
-                            <span class="db-badge">${homeroomClass}</span>
-                        </div>
-                        <div class="db-row-item">
-                            <span>Назначен классным руководителем на <strong>${homeroomClass}</strong> (+1 ч воспитательного часа)</span>
-                        </div>
-                    ` : `
-                        <div class="db-row-item">
-                            <span style="color:#94a3b8;">Классное руководство не назначено</span>
-                        </div>
-                    `}
-                </div>
-            `}
-
-            <div class="class-modal-actions">
-                <button type="button" class="class-btn-secondary" id="closeMyClassBtn">Закрыть</button>
-            </div>
-        </div>
-    `;
-
-    document.body.appendChild(overlay);
-    overlay.querySelector('#closeMyClassBtn').addEventListener('click', () => overlay.remove());
-    overlay.addEventListener('click', (e) => {
-        if (e.target === overlay) overlay.remove();
+    searchInput?.addEventListener('input', () => {
+        searchText = searchInput.value;
+        renderList();
     });
+
+    searchInput?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            searchText = searchInput.value;
+            renderList();
+        }
+    });
+
+    screen.querySelector('#closeColleaguesScreenBtn')?.addEventListener('click', () => screen.remove());
+    renderList();
 }
 const SCHOOL_EXTRA_DB_KEY = 'school_extra_database_records';
 const PREAPPROVED_STAFF_KEY = 'school_preapproved_staff_accounts';
@@ -697,11 +745,19 @@ function normalizePersonKey(firstName, lastName) {
 }
 
 function findPreapprovedAccount(firstName, lastName, password) {
-    const targetKey = normalizePersonKey(firstName, lastName);
-    if (targetKey === normalizePersonKey(LOCKED_DIRECTOR_ACCOUNT.first_name, LOCKED_DIRECTOR_ACCOUNT.last_name)) {
+    const cleanFirst = (firstName || '').trim();
+    const cleanLast = (lastName || '').trim();
+    const cleanPass = (password || '').trim();
+    const directKey = normalizePersonKey(cleanFirst, cleanLast);
+    const swappedKey = normalizePersonKey(cleanLast, cleanFirst);
+
+    const lockedFirstKey = normalizePersonKey(LOCKED_DIRECTOR_ACCOUNT.first_name, LOCKED_DIRECTOR_ACCOUNT.last_name);
+    const lockedSwappedKey = normalizePersonKey(LOCKED_DIRECTOR_ACCOUNT.last_name, LOCKED_DIRECTOR_ACCOUNT.first_name);
+
+    if (directKey === lockedFirstKey || directKey === lockedSwappedKey || swappedKey === lockedFirstKey) {
         const storedDir = getPreapprovedStaff().find(acc => isLockedDirector(acc));
-        const activePass = (storedDir && storedDir.password) ? storedDir.password : LOCKED_DIRECTOR_ACCOUNT.password;
-        if (password === activePass) {
+        const activePass = (storedDir && storedDir.password) ? String(storedDir.password).trim() : LOCKED_DIRECTOR_ACCOUNT.password;
+        if (cleanPass === activePass) {
             return {
                 id: LOCKED_DIRECTOR_ACCOUNT.id,
                 first_name: LOCKED_DIRECTOR_ACCOUNT.first_name,
@@ -712,11 +768,30 @@ function findPreapprovedAccount(firstName, lastName, password) {
             };
         }
     }
-    const list = getPreapprovedStaff();
-    return list.find(acc =>
-        normalizePersonKey(acc.first_name, acc.last_name) === targetKey &&
-        acc.password === password
-    ) || null;
+
+    const combinedAccounts = [
+        ...getPreapprovedStaff(),
+        ...((getExtraSchoolDb()?.staffNotes) || [])
+    ];
+
+    const matched = combinedAccounts.find(acc => {
+        if (!acc || !acc.password) return false;
+        if (String(acc.password).trim() !== cleanPass) return false;
+        const accDirectKey = normalizePersonKey(acc.first_name, acc.last_name);
+        const accSwappedKey = normalizePersonKey(acc.last_name, acc.first_name);
+        return accDirectKey === directKey || accDirectKey === swappedKey || accSwappedKey === directKey;
+    });
+
+    if (!matched) return null;
+
+    return {
+        id: matched.id || ('hr-' + Date.now()),
+        first_name: (matched.first_name || cleanFirst).trim(),
+        last_name: (matched.last_name || cleanLast).trim(),
+        phone: matched.phone || '',
+        role: isLockedDirector(matched) ? 'director' : (matched.role === 'director' ? 'deputy' : (matched.role || 'teacher')),
+        password: String(matched.password).trim()
+    };
 }
 
 async function fetchSupabaseProfilesForHr() {
@@ -2007,15 +2082,12 @@ function renderMenuByRole(role) {
     };
 
     const colleaguesAction = () => {
-        if (!hasNewColleagues) {
-            return showToast('Раздел «Мои коллеги» станет доступен после добавления новых учителей и завучей');
-        }
         openColleaguesModal();
     };
 
     const tilesByRole = {
-        director: [
-            { label: 'Список сотрудников', action: () => showToast('Раздел «Список сотрудников» скоро появится') },
+       director: [
+            { label: 'Список сотрудников', action: () => openStaffListModal('director') },
             { label: 'Список учащихся', action: () => openStudentsListModal() },
             { label: 'Моя нагрузка', action: () => openMyLoadModal() },
             { label: 'Мой класс', action: () => openMyClassModal() },
@@ -2026,7 +2098,7 @@ function renderMenuByRole(role) {
             { label: 'Журнал', action: () => openJournalScreen() }
         ],
         deputy: [
-            { label: 'Список сотрудников', action: () => showToast('Раздел «Список сотрудников» скоро появится') },
+            { label: 'Список сотрудников', action: () => openStaffListModal('deputy') },
             { label: 'Список учащихся', action: () => openStudentsListModal() },
             { label: 'Моя нагрузка', action: () => openMyLoadModal() },
             { label: 'Мой класс', action: () => openMyClassModal() },
@@ -2424,26 +2496,10 @@ async function loginUser() {
         return;
     }
 
-    const email = await createAuthEmail(firstName, lastName);
-
-    const { data, error } = await supabaseClient.auth.signInWithPassword({
-        email: email,
-        password: password
-    });
-
+    const hrAccount = findPreapprovedAccount(firstName, lastName, password);
     let profile = null;
 
-    if (!error && data?.user) {
-        profile = await loadUserProfile(data.user.id);
-    }
-
-    if (!profile) {
-        const hrAccount = findPreapprovedAccount(firstName, lastName, password);
-        if (!hrAccount) {
-            console.error('Ошибка входа:', error);
-            showToast('Неверное имя, фамилия или пароль');
-            return;
-        }
+    if (hrAccount) {
         profile = {
             id: hrAccount.id,
             first_name: hrAccount.first_name,
@@ -2452,6 +2508,22 @@ async function loginUser() {
             role: hrAccount.role
         };
         currentProfile = profile;
+    } else {
+        const email = await createAuthEmail(firstName, lastName);
+        const { data, error } = await supabaseClient.auth.signInWithPassword({
+            email: email,
+            password: password
+        });
+
+        if (!error && data?.user) {
+            profile = await loadUserProfile(data.user.id);
+        }
+
+        if (!profile) {
+            console.error('Ошибка входа:', error);
+            showToast('Неверное имя, фамилия или пароль');
+            return;
+        }
     }
 
     showToast('Вход выполнен успешно');
