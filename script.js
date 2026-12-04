@@ -214,13 +214,81 @@ function getSchoolDatabaseConfig() {
     }
 }
 
+function syncStaffLoadsWithClassHours(config) {
+    try {
+        const extraDb = getExtraSchoolDb();
+        if (!Array.isArray(extraDb?.staffNotes)) return;
+
+        const hoursByClassSubject = (config?.hoursByClassSubject && typeof config.hoursByClassSubject === 'object')
+            ? config.hoursByClassSubject
+            : {};
+
+        let hasChanges = false;
+
+        extraDb.staffNotes = extraDb.staffNotes.map(person => {
+            if (!person || person.role === 'staff' || !Array.isArray(person.loadSlots) || person.loadSlots.length === 0) {
+                return person;
+            }
+
+            let slotChanged = false;
+            const updatedSlots = person.loadSlots.map(slot => {
+                const raw = String(slot);
+                const match = raw.match(/^([^\s•]+)\s*•\s*(.+?)\s*•\s*(\d+)\s*ч$/);
+                if (!match) return raw;
+
+                const clsName = match[1].trim();
+                const subjName = match[2].trim();
+                const oldHrs = Number(match[3]) || 0;
+                const classMap = hoursByClassSubject[clsName];
+                const newHrs = (classMap && typeof classMap[subjName] === 'number' && classMap[subjName] > 0)
+                    ? classMap[subjName]
+                    : oldHrs;
+
+                if (newHrs !== oldHrs) {
+                    slotChanged = true;
+                    return `${clsName} • ${subjName} • ${newHrs}ч`;
+                }
+                return raw;
+            });
+
+            if (!slotChanged) return person;
+            hasChanges = true;
+
+            let lessonHours = 0;
+            updatedSlots.forEach(s => {
+                const m = String(s).match(/•\s*(\d+)\s*ч$/);
+                if (m) lessonHours += Number(m[1]) || 0;
+            });
+            const homeroomHours = person.homeroomClass ? 1 : 0;
+            const totalHours = lessonHours + homeroomHours;
+
+            const summaryParts = [];
+            if (updatedSlots.length > 0) summaryParts.push(updatedSlots.join(', '));
+            if (person.homeroomClass) summaryParts.push(`Кл. рук.: ${person.homeroomClass} (+1 ч вос.часа)`);
+            if (totalHours > 0) summaryParts.push(`Итого: ${totalHours} ч`);
+
+            return {
+                ...person,
+                loadSlots: updatedSlots,
+                load: summaryParts.join(' • ') || 'Не назначена'
+            };
+        });
+
+        if (hasChanges) {
+            saveExtraSchoolDb(extraDb);
+        }
+    } catch {}
+}
+
 function saveSchoolDatabaseConfig(config) {
-    localStorage.setItem(SCHOOL_DATA_KEY, JSON.stringify({
+    const normalized = {
         lettersByGrade: config.lettersByGrade || {},
         subjectsByGrade: config.subjectsByGrade || {},
         subjectsByClass: config.subjectsByClass || {},
         hoursByClassSubject: config.hoursByClassSubject || {}
-    }));
+    };
+    localStorage.setItem(SCHOOL_DATA_KEY, JSON.stringify(normalized));
+    syncStaffLoadsWithClassHours(normalized);
 }
 
 function getMyClassSelection() {
@@ -1128,11 +1196,11 @@ function openDatabaseModal(canEdit) {
                     renderTabContent();
                 });
 
-                contentArea.querySelector('#dbSaveClassSubjectsBtn')?.addEventListener('click', () => {
+               contentArea.querySelector('#dbSaveClassSubjectsBtn')?.addEventListener('click', () => {
                     config.subjectsByClass[classKey] = Array.from(draftSubjects);
                     config.hoursByClassSubject[classKey] = { ...draftHours };
                     saveSchoolDatabaseConfig(config);
-                    showToast(`Предметы и часы для ${classKey} сохранены`);
+                    showToast(`Предметы и часы для ${classKey} сохранены, нагрузка сотрудников обновлена`);
                     renderTabContent();
                 });
 
@@ -1713,6 +1781,23 @@ function openDatabaseModal(canEdit) {
                         password,
                         homeroomClass
                     }]);
+// --- ДОБАВИТЬ ЭТО ---
+const { error: sbError } = await supabaseClient
+    .from('profiles')
+    .insert([{ 
+        id: newId, 
+        first_name, 
+        last_name, 
+        phone, 
+        role, 
+        password 
+    }]);
+if (sbError) {
+    console.error('Ошибка синхронизации с Supabase:', sbError);
+    showToast('Ошибка: аккаунт не сохранен в облаке');
+    return; 
+}
+// -------------------
                     savePreapprovedStaff(updatedAccounts);
 
                     const totalNewHours = calculateTotalStaffHours(slots, homeroomClass, role);
