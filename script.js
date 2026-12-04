@@ -56,6 +56,7 @@ const settingsButton = document.getElementById('settingsButton');
 const SAVED_PROFILES_KEY = 'school_saved_profiles';
 const SESSION_NAME_KEY = 'school_session_name';
 const CURRENT_SCREEN_KEY = 'school_current_screen';
+const LAST_OPENED_MODAL_KEY = 'school_last_opened_modal';
 const journalFab = null;
 const backFromJournal = document.getElementById('backFromJournal');
 
@@ -470,6 +471,7 @@ function renderMinimalPersonCard(person) {
 
 function openStaffListModal(role) {
     document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
+    localStorage.setItem(LAST_OPENED_MODAL_KEY, 'staffList');
 
     const isDirector = role === 'director';
     const { employees, technicalStaff } = getStaffRecordsByGroup(currentProfile);
@@ -553,8 +555,9 @@ function openStaffListModal(role) {
     renderList();
 }
 
-async function openColleaguesModal() {
+function openColleaguesModal() {
     document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
+    localStorage.setItem(LAST_OPENED_MODAL_KEY, 'colleagues');
 
     try {
         const sbProfiles = await fetchSupabaseProfilesForHr();
@@ -970,7 +973,7 @@ function showHrConfirm(message, onYes) {
 
 function openDatabaseModal(canEdit) {
     document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
-
+    localStorage.setItem(LAST_OPENED_MODAL_KEY, 'database');
     const config = getSchoolDatabaseConfig();
     const extraDb = getExtraSchoolDb();
     let activeTab = 'classes';
@@ -1771,7 +1774,7 @@ function openDatabaseModal(canEdit) {
                         return showToast('Аккаунт с такими фамилией и именем уже создан');
                     }
 
-                    const newId = crypto.randomUUID();
+                   const newId = 'hr-' + Date.now();
                     const updatedAccounts = getPreapprovedStaff().concat([{
                         id: newId,
                         first_name,
@@ -2115,7 +2118,10 @@ if (sbError) {
         renderTabContent();
     });
 
-    screen.querySelector('#closeDbScreenBtn').addEventListener('click', () => screen.remove());
+    screen.querySelector('#closeDbScreenBtn').addEventListener('click', () => {
+        localStorage.removeItem('school_last_opened_modal');
+        screen.remove();
+    });
     renderTabContent();
 }
 
@@ -2365,6 +2371,7 @@ function openJournalScreen() {
     document.getElementById('journalScreen').hidden = false;
     if (journalFab) journalFab.style.display = 'none';
     localStorage.setItem(CURRENT_SCREEN_KEY, 'journal');
+    localStorage.removeItem(LAST_OPENED_MODAL_KEY); // Сбрасываем запоминание модалки
 
     const assignments = getJournalAssignmentsForCurrentUser(currentProfile);
     const controls = ensureJournalToolbarControls();
@@ -2659,54 +2666,56 @@ async function restoreSession() {
         return;
     }
 
-    const nameParts = savedName.split(' ');
-    const savedLast = nameParts[0] || '';
-    const savedFirst = nameParts.slice(1).join(' ') || '';
-
-    // Сессия есть — ищем профиль в Supabase или среди оформленных отделом кадров
+    // Сессия есть — ищем профиль в Supabase
     const { data, error } = await supabaseClient
         .from('profiles')
         .select('*')
-        .eq('first_name', savedFirst)
-        .eq('last_name', savedLast);
+        .eq('first_name', savedName.split(' ')[1])
+        .eq('last_name', savedName.split(' ')[0]);
 
-    if (!error && data && data.length > 0) {
-        currentProfile = data[0];
-    } else {
-        const hrMatch = getPreapprovedStaff().find(
-            acc => normalizePersonKey(acc.first_name, acc.last_name) === normalizePersonKey(savedFirst, savedLast)
-        );
-        if (!hrMatch) {
-            localStorage.removeItem(SESSION_NAME_KEY);
-            currentProfile = null;
-            if (loadingScreen) loadingScreen.style.display = 'none';
-            welcomeScreen.hidden = false;
-            authScreen.hidden = true;
-            mainMenuScreen.hidden = true;
-            journalScreen.hidden = true;
-            return;
-        }
-        currentProfile = {
-            id: hrMatch.id,
-            first_name: hrMatch.first_name,
-            last_name: hrMatch.last_name,
-            phone: hrMatch.phone || '',
-            role: hrMatch.role
-        };
+    if (error || !data || data.length === 0) {
+        // Профиль не найден — сбрасываем сессию
+        localStorage.removeItem(SESSION_NAME_KEY);
+        currentProfile = null;
+        if (loadingScreen) loadingScreen.style.display = 'none';
+        welcomeScreen.hidden = false;
+        authScreen.hidden = true;
+        mainMenuScreen.hidden = true;
+        journalScreen.hidden = true;
+        return;
     }
+
+        currentProfile = data[0];
     
     // Восстанавливаем нужный экран
     const savedScreen = localStorage.getItem(CURRENT_SCREEN_KEY);
+    const lastOpenedModal = localStorage.getItem(LAST_OPENED_MODAL_KEY);
     if (loadingScreen) loadingScreen.style.display = 'none'; // Скрываем загрузку
     
-   if (savedScreen === 'journal') {
+    if (savedScreen === 'journal') {
+        // Восстанавливаем Журнал
         welcomeScreen.hidden = true;
         authScreen.hidden = true;
         mainMenuScreen.hidden = true;
         journalScreen.hidden = false;
+        journalFab.style.display = 'none';
         loadJournal();
     } else {
+        // Восстанавливаем Меню
         showMainMenu(currentProfile);
+
+        // Если было открыто какое-то окно — открываем его заново
+        if (lastOpenedModal) {
+            setTimeout(() => {
+                if (lastOpenedModal === 'database') {
+                    openDatabaseModal(currentProfile.role === 'director' || currentProfile.role === 'deputy');
+                } else if (lastOpenedModal === 'staffList') {
+                    openStaffListModal(currentProfile.role);
+                } else if (lastOpenedModal === 'colleagues') {
+                    openColleaguesModal();
+                }
+            }, 100); // Небольшая задержка, чтобы меню успело прогрузиться
+        }
     }
 }
 
@@ -3004,9 +3013,19 @@ mainMenuScreen.hidden = true;
 if (journalScreen) journalScreen.hidden = true;
 if (profileSuggestions) profileSuggestions.hidden = true;
 
-// Очищаем сохранённые класс и предмет журнала
-localStorage.removeItem('journal_selected_class');
-localStorage.removeItem('journal_selected_subject');
+// Восстанавливаем выбранный класс и предмет из памяти браузера
+const savedJournalClass = localStorage.getItem('journal_selected_class');
+const savedJournalSubject = localStorage.getItem('journal_selected_subject');
+
+if (savedJournalClass && journalClass) {
+    const classOption = Array.from(journalClass.options).find(opt => opt.value === savedJournalClass);
+    if (classOption) journalClass.value = savedJournalClass;
+}
+
+if (savedJournalSubject && journalSubject) {
+    const subjectOption = Array.from(journalSubject.options).find(opt => opt.value === savedJournalSubject);
+    if (subjectOption) journalSubject.value = savedJournalSubject;
+}
 
 setAuthMode('login');
 restoreSession();
