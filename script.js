@@ -190,171 +190,435 @@ const DEFAULT_SCHOOL_CONFIG = {
 function getSchoolDatabaseConfig() {
     try {
         const saved = JSON.parse(localStorage.getItem(SCHOOL_DATA_KEY));
-        if (!saved) return structuredClone(DEFAULT_SCHOOL_CONFIG);
+        if (!saved) {
+            return {
+                lettersByGrade: structuredClone(DEFAULT_SCHOOL_CONFIG.lettersByGrade),
+                subjectsByGrade: structuredClone(DEFAULT_SCHOOL_CONFIG.subjectsByGrade),
+                subjectsByClass: {},
+                hoursByClassSubject: {}
+            };
+        }
         return {
             lettersByGrade: { ...DEFAULT_SCHOOL_CONFIG.lettersByGrade, ...(saved.lettersByGrade || {}) },
-            subjectsByGrade: { ...DEFAULT_SCHOOL_CONFIG.subjectsByGrade, ...(saved.subjectsByGrade || {}) }
+            subjectsByGrade: { ...DEFAULT_SCHOOL_CONFIG.subjectsByGrade, ...(saved.subjectsByGrade || {}) },
+            subjectsByClass: (saved.subjectsByClass && typeof saved.subjectsByClass === 'object') ? saved.subjectsByClass : {},
+            hoursByClassSubject: (saved.hoursByClassSubject && typeof saved.hoursByClassSubject === 'object') ? saved.hoursByClassSubject : {}
         };
     } catch {
-        return structuredClone(DEFAULT_SCHOOL_CONFIG);
+        return {
+            lettersByGrade: structuredClone(DEFAULT_SCHOOL_CONFIG.lettersByGrade),
+            subjectsByGrade: structuredClone(DEFAULT_SCHOOL_CONFIG.subjectsByGrade),
+            subjectsByClass: {},
+            hoursByClassSubject: {}
+        };
     }
 }
 
 function saveSchoolDatabaseConfig(config) {
-    localStorage.setItem(SCHOOL_DATA_KEY, JSON.stringify(config));
+    localStorage.setItem(SCHOOL_DATA_KEY, JSON.stringify({
+        lettersByGrade: config.lettersByGrade || {},
+        subjectsByGrade: config.subjectsByGrade || {},
+        subjectsByClass: config.subjectsByClass || {},
+        hoursByClassSubject: config.hoursByClassSubject || {}
+    }));
 }
 
 function getMyClassSelection() {
+    return {
+        grades: [],
+        groups: [],
+        subjects: [],
+        subjectsByClass: {},
+        isHomeroom: false,
+        homeroomClasses: []
+    };
+}
+
+function syncJournalWithMyClass() {}
+
+function saveMyClassSelection() {}
+
+function getCurrentUserHrRecord(profile) {
+    const user = profile || currentProfile;
+    if (!user) return null;
     try {
-        return JSON.parse(localStorage.getItem(MY_CLASS_SELECTION_KEY)) || {
-            grades: [],
-            groups: [],
-            subjects: []
-        };
+        const extraDb = getExtraSchoolDb();
+        const staffList = Array.isArray(extraDb?.staffNotes) ? extraDb.staffNotes : [];
+        const targetKey = normalizePersonKey(user.first_name, user.last_name);
+        return staffList.find(item =>
+            (user.id && item.id === user.id) ||
+            (targetKey && targetKey !== '|' && normalizePersonKey(item.first_name, item.last_name) === targetKey)
+        ) || null;
     } catch {
-        return { grades: [], groups: [], subjects: [] };
+        return null;
     }
 }
 
-function saveMyClassSelection(selection) {
-    localStorage.setItem(MY_CLASS_SELECTION_KEY, JSON.stringify(selection));
+function getScheduleEntries() {
+    try {
+        const extraDb = getExtraSchoolDb();
+        return Array.isArray(extraDb?.scheduleEntries) ? extraDb.scheduleEntries : [];
+    } catch {
+        return [];
+    }
 }
 
-function getAvailableLettersForGrades(grades, config) {
-    const set = new Set();
-    grades.forEach(g => {
-        (config.lettersByGrade[g] || []).forEach(letter => set.add(letter));
-    });
-    return Array.from(set);
+function isScheduleAvailable() {
+    return getScheduleEntries().length > 0;
 }
 
-function getAvailableSubjectsForGrades(grades, config) {
-    const set = new Set();
-    grades.forEach(g => {
-        (config.subjectsByGrade[g] || []).forEach(subj => set.add(subj));
+function getNewColleaguesForUser(profile) {
+    try {
+        const extraDb = getExtraSchoolDb();
+        const staffList = Array.isArray(extraDb?.staffNotes) ? extraDb.staffNotes : [];
+        const currentKey = profile ? normalizePersonKey(profile.first_name, profile.last_name) : '';
+        return staffList.filter(item => {
+            if (!item) return false;
+            if (item.role !== 'teacher' && item.role !== 'deputy') return false;
+            const itemKey = normalizePersonKey(item.first_name, item.last_name);
+            if (profile?.id && item.id === profile.id) return false;
+            if (currentKey && currentKey !== '|' && itemKey === currentKey) return false;
+            return true;
+        });
+    } catch {
+        return [];
+    }
+}
+
+function areNewColleaguesAvailable(profile) {
+    return getNewColleaguesForUser(profile).length > 0;
+}
+
+function openStudentsListModal() {
+    document.querySelectorAll('.class-modal-overlay').forEach(el => el.remove());
+
+    const config = getSchoolDatabaseConfig();
+    const allClasses = getAllSchoolClassNames(config);
+    let selectedClass = allClasses[0] || '';
+
+    const overlay = document.createElement('div');
+    overlay.className = 'class-modal-overlay';
+    overlay.innerHTML = `
+        <div class="class-modal-card" style="max-width:680px;">
+            <h2 class="class-modal-title">Список учащихся</h2>
+            <div class="class-modal-group">
+                <label class="class-modal-label">Класс и группа</label>
+                <select class="class-modal-select" id="studentsClassFilterSelect">
+                    ${allClasses.map(cls => `<option value="${cls}" ${cls === selectedClass ? 'selected' : ''}>${cls}</option>`).join('') || '<option value="">Классы не заданы</option>'}
+                </select>
+            </div>
+            <div class="class-modal-group" id="studentsListContainer" style="display:flex; flex-direction:column; gap:6px; max-height:320px; overflow-y:auto;">
+                <p style="color:#94a3b8; font-size:13px;">Загрузка...</p>
+            </div>
+            <div class="class-modal-actions">
+                <button type="button" class="class-btn-secondary" id="closeStudentsListBtn">Закрыть</button>
+            </div>
+        </div>
+    `;
+
+    document.body.appendChild(overlay);
+    const selectEl = overlay.querySelector('#studentsClassFilterSelect');
+    const listContainer = overlay.querySelector('#studentsListContainer');
+
+    const loadClassStudents = async (clsName) => {
+        if (!clsName) {
+            listContainer.innerHTML = '<p style="color:#94a3b8; font-size:13px;">Нет доступных классов.</p>';
+            return;
+        }
+        listContainer.innerHTML = '<p style="color:#94a3b8; font-size:13px;">Загрузка...</p>';
+        const { data, error } = await supabaseClient
+            .from('students')
+            .select('*')
+            .eq('class_name', clsName)
+            .order('last_name');
+
+        if (error) {
+            listContainer.innerHTML = '<p style="color:#f87171; font-size:13px;">Не удалось загрузить список учащихся.</p>';
+            return;
+        }
+
+        const rows = data || [];
+        if (rows.length === 0) {
+            listContainer.innerHTML = `<p style="color:#94a3b8; font-size:13px;">В классе ${clsName} пока нет учащихся.</p>`;
+            return;
+        }
+
+        listContainer.innerHTML = rows.map((st, idx) => `
+            <div class="db-row-item" style="padding:8px 12px;">
+                <span><strong>${idx + 1}. ${st.last_name || ''}</strong> ${st.first_name || ''}</span>
+                <span style="color:#93c5fd; font-size:12px;">${st.class_name || clsName}</span>
+            </div>
+        `).join('');
+    };
+
+    selectEl?.addEventListener('change', () => {
+        selectedClass = selectEl.value;
+        loadClassStudents(selectedClass);
     });
-    return Array.from(set);
+
+    loadClassStudents(selectedClass);
+
+    overlay.querySelector('#closeStudentsListBtn').addEventListener('click', () => overlay.remove());
+    overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) overlay.remove();
+    });
+}
+
+function openScheduleScreenModal() {
+    document.querySelectorAll('.class-modal-overlay').forEach(el => el.remove());
+
+    const entries = getScheduleEntries();
+    const overlay = document.createElement('div');
+    overlay.className = 'class-modal-overlay';
+    overlay.innerHTML = `
+        <div class="class-modal-card" style="max-width:680px;">
+            <h2 class="class-modal-title">Расписание</h2>
+            <div style="display:flex; flex-direction:column; gap:8px; max-height:340px; overflow-y:auto;">
+                ${entries.length > 0 ? entries.map(row => `
+                    <div class="db-row-item" style="padding:10px 12px;">
+                        <span><strong>${row.className || ''}</strong> • ${row.subject || ''} ${row.time ? `(${row.time})` : ''}</span>
+                        <span style="color:#93c5fd; font-size:12px;">${row.teacher || ''}</span>
+                    </div>
+                `).join('') : '<p style="color:#94a3b8; font-size:13px;">Расписание пока не внесено администрацией.</p>'}
+            </div>
+            <div class="class-modal-actions">
+                <button type="button" class="class-btn-secondary" id="closeScheduleModalBtn">Закрыть</button>
+            </div>
+        </div>
+    `;
+
+    document.body.appendChild(overlay);
+    overlay.querySelector('#closeScheduleModalBtn').addEventListener('click', () => overlay.remove());
+    overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) overlay.remove();
+    });
+}
+
+function openColleaguesModal() {
+    document.querySelectorAll('.class-modal-overlay').forEach(el => el.remove());
+
+    const colleagues = getNewColleaguesForUser(currentProfile);
+    const overlay = document.createElement('div');
+    overlay.className = 'class-modal-overlay';
+    overlay.innerHTML = `
+        <div class="class-modal-card" style="max-width:640px;">
+            <h2 class="class-modal-title">Мои коллеги</h2>
+            <div style="display:flex; flex-direction:column; gap:8px; max-height:340px; overflow-y:auto;">
+                ${colleagues.length > 0 ? colleagues.map(person => {
+                    const roleTitle = ROLE_LABELS[person.role] || person.role || 'Сотрудник';
+                    const fullName = `${person.last_name || ''} ${person.first_name || ''}`.trim() || 'Без имени';
+                    return `
+                        <div class="db-row-item" style="padding:10px 12px;">
+                            <div>
+                                <strong>${fullName}</strong> — <span style="color:#93c5fd;">${roleTitle}</span>
+                                ${person.phone ? `<div style="font-size:12px; color:#94a3b8;">Тел: ${person.phone}</div>` : ''}
+                            </div>
+                        </div>
+                    `;
+                }).join('') : '<p style="color:#94a3b8; font-size:13px;">Новые учителя и завучи пока не добавлены администрацией.</p>'}
+            </div>
+            <div class="class-modal-actions">
+                <button type="button" class="class-btn-secondary" id="closeColleaguesModalBtn">Закрыть</button>
+            </div>
+        </div>
+    `;
+
+    document.body.appendChild(overlay);
+    overlay.querySelector('#closeColleaguesModalBtn').addEventListener('click', () => overlay.remove());
+    overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) overlay.remove();
+    });
+}
+
+function getAssignedDataForCurrentUser(profile) {
+    const user = profile || currentProfile;
+    const hrRecord = getCurrentUserHrRecord(user);
+    const loadSlots = Array.isArray(hrRecord?.loadSlots) ? hrRecord.loadSlots : [];
+    const homeroomClass = hrRecord?.homeroomClass || '';
+    const classesSet = new Set();
+    const subjectsSet = new Set();
+    let lessonHours = 0;
+
+    loadSlots.forEach(slot => {
+        const parts = String(slot).split('•').map(p => p.trim());
+        if (parts[0]) classesSet.add(parts[0]);
+        if (parts[1]) subjectsSet.add(parts[1]);
+        const hrsMatch = String(slot).match(/•\s*(\d+)\s*ч$/);
+        if (hrsMatch) lessonHours += Number(hrsMatch[1]) || 0;
+    });
+
+    if (homeroomClass) {
+        classesSet.add(homeroomClass);
+    }
+
+    const homeroomHours = homeroomClass ? 1 : 0;
+    const totalHours = (user?.role === 'staff' || hrRecord?.role === 'staff')
+        ? 0
+        : (lessonHours + homeroomHours);
+
+    return {
+        hrRecord,
+        loadSlots,
+        homeroomClass,
+        classes: Array.from(classesSet),
+        subjects: Array.from(subjectsSet),
+        lessonHours,
+        homeroomHours,
+        totalHours
+    };
+}
+
+function openMyLoadModal() {
+    document.querySelectorAll('.class-modal-overlay').forEach(el => el.remove());
+
+    const data = getAssignedDataForCurrentUser(currentProfile);
+    const isStaff = currentProfile?.role === 'staff' || data.hrRecord?.role === 'staff';
+    const roleTitle = ROLE_LABELS[data.hrRecord?.role || currentProfile?.role] || 'Сотрудник';
+
+    const hoursBySubjectMap = new Map();
+    const classesSet = new Set();
+
+    data.loadSlots.forEach(slot => {
+        const parts = String(slot).split('•').map(p => p.trim());
+        const cls = parts[0] || '';
+        const subj = parts[1] || 'Предмет';
+        const hrsMatch = String(slot).match(/•\s*(\d+)\s*ч$/);
+        const hrs = hrsMatch ? (Number(hrsMatch[1]) || 0) : 0;
+
+        if (cls) classesSet.add(cls);
+        const cur = hoursBySubjectMap.get(subj) || { hours: 0, classes: new Set() };
+        cur.hours += hrs;
+        if (cls) cur.classes.add(cls);
+        hoursBySubjectMap.set(subj, cur);
+    });
+
+    const subjectSummaryList = Array.from(hoursBySubjectMap.entries());
+    const classesList = Array.from(classesSet);
+
+    const overlay = document.createElement('div');
+    overlay.className = 'class-modal-overlay';
+    overlay.innerHTML = `
+        <div class="class-modal-card" style="max-width:680px;">
+            <h2 class="class-modal-title">Моя нагрузка</h2>
+
+            <div class="class-modal-group" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); gap:8px;">
+                <div class="db-row-item" style="flex-direction:column; align-items:flex-start; gap:3px; padding:10px 12px;">
+                    <span style="font-size:11px; color:#94a3b8;">Всего часов</span>
+                    <strong style="font-size:16px; color:#93c5fd;">${isStaff ? '0 ч' : `${data.totalHours} ч`}</strong>
+                </div>
+                <div class="db-row-item" style="flex-direction:column; align-items:flex-start; gap:3px; padding:10px 12px;">
+                    <span style="font-size:11px; color:#94a3b8;">Уроки</span>
+                    <strong style="font-size:15px;">${isStaff ? '0 ч' : `${data.lessonHours} ч`}</strong>
+                </div>
+                <div class="db-row-item" style="flex-direction:column; align-items:flex-start; gap:3px; padding:10px 12px;">
+                    <span style="font-size:11px; color:#94a3b8;">Восп. час</span>
+                    <strong style="font-size:15px;">${isStaff ? '0 ч' : `${data.homeroomHours} ч`}</strong>
+                </div>
+                <div class="db-row-item" style="flex-direction:column; align-items:flex-start; gap:3px; padding:10px 12px;">
+                    <span style="font-size:11px; color:#94a3b8;">Должность</span>
+                    <strong style="font-size:14px;">${roleTitle}</strong>
+                </div>
+            </div>
+
+            ${isStaff ? `
+                <p style="color:#94a3b8; font-size:13px; margin:12px 0 20px;">Для должности техперсонала учебная нагрузка не назначается.</p>
+            ` : `
+                <div class="class-modal-group">
+                    <label class="class-modal-label">Краткая сводка по предметам</label>
+                    ${subjectSummaryList.length > 0 ? `
+                        <div style="display:flex; flex-direction:column; gap:6px;">
+                            ${subjectSummaryList.map(([subj, info]) => `
+                                <div class="db-row-item" style="padding:8px 12px;">
+                                    <span><strong>${subj}</strong> <span style="color:#94a3b8; font-size:12px;">(${Array.from(info.classes).join(', ') || 'без класса'})</span></span>
+                                    <strong>${info.hours} ч</strong>
+                                </div>
+                            `).join('')}
+                        </div>
+                    ` : '<p style="color:#94a3b8; font-size:13px;">Предметы пока не назначены</p>'}
+                </div>
+
+                <div class="class-modal-group">
+                    <label class="class-modal-label">Уроки по классам и предметам (${data.loadSlots.length})</label>
+                    ${data.loadSlots.length > 0 ? `
+                        <div style="display:flex; flex-direction:column; gap:6px; max-height:190px; overflow-y:auto;">
+                            ${data.loadSlots.map(slot => `
+                                <div class="db-row-item" style="padding:8px 12px;"><span>${slot}</span></div>
+                            `).join('')}
+                        </div>
+                    ` : '<p style="color:#94a3b8; font-size:13px;">Учебные слоты пока не назначены отделом кадров</p>'}
+                </div>
+
+                <div class="class-modal-group">
+                    <label class="class-modal-label">Классное руководство и классы</label>
+                    <div class="db-row-item" style="padding:8px 12px;">
+                        <span>Кл. рук.: <strong>${data.homeroomClass ? `${data.homeroomClass} (+1 ч вос.часа)` : 'Не назначено'}</strong></span>
+                    </div>
+                    <div class="class-chips-wrap" style="margin-top:8px;">
+                        ${classesList.length > 0
+                            ? classesList.map(c => `<span class="db-badge">${c}</span>`).join('')
+                            : '<span style="color:#94a3b8; font-size:12px;">Классы уроков не выбраны</span>'}
+                    </div>
+                </div>
+            `}
+
+            <div class="class-modal-actions">
+                <button type="button" class="class-btn-secondary" id="closeMyLoadBtn">Закрыть</button>
+            </div>
+        </div>
+    `;
+
+    document.body.appendChild(overlay);
+    overlay.querySelector('#closeMyLoadBtn').addEventListener('click', () => overlay.remove());
+    overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) overlay.remove();
+    });
 }
 
 function openMyClassModal() {
     document.querySelectorAll('.class-modal-overlay').forEach(el => el.remove());
 
-    const config = getSchoolDatabaseConfig();
-    const currentSel = getMyClassSelection();
-    const selectedGrades = new Set(currentSel.grades || []);
-    const selectedGroups = new Set(currentSel.groups || []);
-    const selectedSubjects = new Set(currentSel.subjects || []);
+    const data = getAssignedDataForCurrentUser(currentProfile);
+    const isStaff = currentProfile?.role === 'staff' || data.hrRecord?.role === 'staff';
+    const homeroomClass = data.homeroomClass || '';
 
     const overlay = document.createElement('div');
     overlay.className = 'class-modal-overlay';
     overlay.innerHTML = `
-        <div class="class-modal-card">
+        <div class="class-modal-card" style="max-width:560px;">
             <h2 class="class-modal-title">Мой класс</h2>
 
-            <div class="class-modal-group">
-                <label class="class-modal-label">Выберите классы (1-11), которым вы преподаете</label>
-                <div class="class-chips-wrap" id="myClassGradesList">
-                    ${Array.from({ length: 11 }, (_, idx) => idx + 1).map(grade => `
-                        <button type="button" class="class-chip-btn ${selectedGrades.has(grade) ? 'active' : ''}" data-grade="${grade}">${grade} класс</button>
-                    `).join('')}
+            ${isStaff ? `
+                <p style="color:#94a3b8; font-size:13px; margin:12px 0 20px;">Раздел пуст. Настройки назначаются администрацией.</p>
+            ` : `
+                <div class="class-modal-group">
+                    <label class="class-modal-label">Классное руководство</label>
+                    ${homeroomClass ? `
+                        <div class="class-chips-wrap" style="margin-bottom:8px;">
+                            <span class="db-badge">${homeroomClass}</span>
+                        </div>
+                        <div class="db-row-item">
+                            <span>Назначен классным руководителем на <strong>${homeroomClass}</strong> (+1 ч воспитательного часа)</span>
+                        </div>
+                    ` : `
+                        <div class="db-row-item">
+                            <span style="color:#94a3b8;">Классное руководство не назначено</span>
+                        </div>
+                    `}
                 </div>
-            </div>
-
-            <div class="class-modal-group">
-                <label class="class-modal-label">Выберите группу (А-Я)</label>
-                <div class="class-chips-wrap" id="myClassGroupsList"></div>
-            </div>
-
-            <div class="class-modal-group">
-                <label class="class-modal-label">Выберите предметы</label>
-                <div class="class-chips-wrap" id="myClassSubjectsList"></div>
-            </div>
+            `}
 
             <div class="class-modal-actions">
-                <button type="button" class="class-btn-primary" id="saveMyClassBtn">Сохранить</button>
                 <button type="button" class="class-btn-secondary" id="closeMyClassBtn">Закрыть</button>
             </div>
         </div>
     `;
 
     document.body.appendChild(overlay);
-
-    const groupsWrap = overlay.querySelector('#myClassGroupsList');
-    const subjectsWrap = overlay.querySelector('#myClassSubjectsList');
-
-    function syncDependentOptions() {
-        const gradesArr = Array.from(selectedGrades).sort((a, b) => a - b);
-        const allowedLetters = getAvailableLettersForGrades(gradesArr, config);
-        const allowedSubjects = getAvailableSubjectsForGrades(gradesArr, config);
-
-        Array.from(selectedGroups).forEach(grp => {
-            if (!allowedLetters.includes(grp)) selectedGroups.delete(grp);
-        });
-        Array.from(selectedSubjects).forEach(sub => {
-            if (!allowedSubjects.includes(sub)) selectedSubjects.delete(sub);
-        });
-
-        if (gradesArr.length === 0) {
-            groupsWrap.innerHTML = `<span style="color:#94a3b8; font-size:13px;">Сначала выберите класс (1-11)</span>`;
-            subjectsWrap.innerHTML = `<span style="color:#94a3b8; font-size:13px;">Сначала выберите класс (1-11)</span>`;
-            return;
-        }
-
-        groupsWrap.innerHTML = allowedLetters.map(letter => `
-            <button type="button" class="class-chip-btn ${selectedGroups.has(letter) ? 'active' : ''}" data-group="${letter}">${letter}</button>
-        `).join('');
-
-        subjectsWrap.innerHTML = allowedSubjects.map(subj => `
-            <button type="button" class="class-chip-btn ${selectedSubjects.has(subj) ? 'active' : ''}" data-subject="${subj}">${subj}</button>
-        `).join('');
-
-        groupsWrap.querySelectorAll('[data-group]').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const grp = btn.dataset.group;
-                if (selectedGroups.has(grp)) selectedGroups.delete(grp);
-                else selectedGroups.add(grp);
-                btn.classList.toggle('active', selectedGroups.has(grp));
-            });
-        });
-
-        subjectsWrap.querySelectorAll('[data-subject]').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const sub = btn.dataset.subject;
-                if (selectedSubjects.has(sub)) selectedSubjects.delete(sub);
-                else selectedSubjects.add(sub);
-                btn.classList.toggle('active', selectedSubjects.has(sub));
-            });
-        });
-    }
-
-    overlay.querySelectorAll('[data-grade]').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const grade = Number(btn.dataset.grade);
-            if (selectedGrades.has(grade)) selectedGrades.delete(grade);
-            else selectedGrades.add(grade);
-            btn.classList.toggle('active', selectedGrades.has(grade));
-            syncDependentOptions();
-        });
-    });
-
-    syncDependentOptions();
-
-    overlay.querySelector('#saveMyClassBtn').addEventListener('click', () => {
-        saveMyClassSelection({
-            grades: Array.from(selectedGrades).sort((a, b) => a - b),
-            groups: Array.from(selectedGroups),
-            subjects: Array.from(selectedSubjects)
-        });
-        showToast('Настройки «Мой класс» сохранены');
-        overlay.remove();
-    });
-
     overlay.querySelector('#closeMyClassBtn').addEventListener('click', () => overlay.remove());
     overlay.addEventListener('click', (e) => {
         if (e.target === overlay) overlay.remove();
     });
 }
-
 const SCHOOL_EXTRA_DB_KEY = 'school_extra_database_records';
 const PREAPPROVED_STAFF_KEY = 'school_preapproved_staff_accounts';
 
@@ -568,6 +832,7 @@ function openDatabaseModal(canEdit) {
     const extraDb = getExtraSchoolDb();
     let activeTab = 'classes';
     let activeGrade = 7;
+    let activeGroup = (config.lettersByGrade[7] || [])[0] || '';
     let searchQuery = '';
 
     const screen = document.createElement('div');
@@ -631,73 +896,181 @@ function openDatabaseModal(canEdit) {
         renderStats();
         const q = searchQuery.trim().toLowerCase();
 
-        if (activeTab === 'classes') {
-            const letters = (config.lettersByGrade[activeGrade] || []).filter(l => !q || `${activeGrade}-${l}`.toLowerCase().includes(q));
-            const subjects = (config.subjectsByGrade[activeGrade] || []).filter(s => !q || s.toLowerCase().includes(q));
+     if (activeTab === 'classes') {
+            if (!config.subjectsByClass) config.subjectsByClass = {};
+            if (!config.hoursByClassSubject) config.hoursByClassSubject = {};
+            const gradeLetters = config.lettersByGrade[activeGrade] || [];
+            if (!activeGroup || !gradeLetters.includes(activeGroup)) {
+                activeGroup = gradeLetters[0] || '';
+            }
+            const classKey = activeGroup ? `${activeGrade}-${activeGroup}` : `${activeGrade}`;
+            const savedClassSubjects = Array.isArray(config.subjectsByClass[classKey])
+                ? config.subjectsByClass[classKey]
+                : (config.subjectsByGrade[activeGrade] || []);
+            const subjectsPool = Array.from(new Set([
+                ...(config.subjectsByGrade[activeGrade] || []),
+                ...savedClassSubjects
+            ]));
+            const filteredLetters = gradeLetters.filter(l => !q || `${activeGrade}-${l}`.toLowerCase().includes(q));
+            const filteredSubjects = subjectsPool.filter(s => !q || s.toLowerCase().includes(q));
+            const classHoursMap = config.hoursByClassSubject[classKey] || {};
 
             contentArea.innerHTML = `
-                <div class="db-panel-grid">
-                    <div class="db-card">
-                        <h3 class="db-card-title">Параллель и группы (А–Я)</h3>
-                        <div class="class-modal-group">
-                            <label class="class-modal-label">Выберите класс</label>
-                            <select class="class-modal-select" id="dbScreenGradeSelect">
+                <div class="db-panel-grid" style="grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:12px;">
+                    <div class="db-card" style="padding:14px;">
+                        <h3 class="db-card-title" style="margin-bottom:10px; font-size:15px;">1. Класс и 2. Группа</h3>
+                        <div class="class-modal-group" style="margin-bottom:10px;">
+                            <div class="class-chips-wrap" id="dbGradeChips" style="gap:5px;">
                                 ${Array.from({ length: 11 }, (_, idx) => idx + 1).map(g => `
-                                    <option value="${g}" ${g === activeGrade ? 'selected' : ''}>${g} класс</option>
+                                    <button type="button" class="class-chip-btn ${g === activeGrade ? 'active' : ''}" style="padding:5px 9px; font-size:12px;" data-db-grade="${g}">${g}</button>
                                 `).join('')}
-                            </select>
+                            </div>
                         </div>
-                        <div class="db-row-item">
-                            <span>Группы: <strong>${(config.lettersByGrade[activeGrade] || []).join(', ') || 'Нет'}</strong></span>
-                            ${canEdit ? `<button type="button" class="db-edit-btn" id="dbEditLettersBtn">Редактировать</button>` : ''}
+                        <div class="class-modal-group" style="margin-bottom:10px;">
+                            <div class="class-chips-wrap" id="dbGroupChips" style="gap:5px; max-height:92px; overflow-y:auto;">
+                                ${filteredLetters.map(l => `
+                                    <button type="button" class="class-chip-btn ${l === activeGroup ? 'active' : ''}" style="padding:5px 9px; font-size:12px;" data-db-group="${l}">${activeGrade}-${l}</button>
+                                `).join('') || '<span style="color:#94a3b8; font-size:12px;">Группы не найдены</span>'}
+                            </div>
                         </div>
-                        <div class="class-chips-wrap">
-                            ${letters.map(l => `<span class="db-badge">${activeGrade}-${l}</span>`).join('') || '<span style="color:#94a3b8;">Совпадений нет</span>'}
-                        </div>
+                        ${canEdit ? `
+                            <div class="db-inline-form" style="gap:6px; margin-top:8px;">
+                                <input type="text" id="dbNewGroupInput" maxlength="3" class="db-inline-input" style="max-width:95px; height:34px; padding:4px 8px; font-size:12px;" placeholder="Буква">
+                                <button type="button" class="db-edit-btn" id="dbAddGroupBtn" style="padding:6px 10px; font-size:12px;">+ Группа</button>
+                                <button type="button" class="db-edit-btn" id="dbEditLettersBtn" style="padding:6px 10px; font-size:12px;">Список</button>
+                            </div>
+                        ` : ''}
                     </div>
 
-                    <div class="db-card">
-                        <h3 class="db-card-title">Учебный план (${activeGrade} класс)</h3>
-                        <div class="db-row-item">
-                            <span>Предметов в параллели: <strong>${(config.subjectsByGrade[activeGrade] || []).length}</strong></span>
-                            ${canEdit ? `<button type="button" class="db-edit-btn" id="dbEditSubjectsBtn">Редактировать</button>` : ''}
+                    <div class="db-card" style="padding:14px;">
+                        <h3 class="db-card-title" style="margin-bottom:10px; font-size:15px;">3. Предметы и часы — ${classKey}</h3>
+                        <div style="display:flex; flex-direction:column; gap:6px; max-height:260px; overflow-y:auto; padding-right:2px;" id="dbSubjectHoursList">
+                            ${filteredSubjects.map(s => {
+                                const isChecked = savedClassSubjects.includes(s);
+                                const hrs = Number(classHoursMap[s] ?? 2);
+                                const safeSubj = s.replace(/"/g, '&quot;');
+                                return `
+                                    <div class="db-row-item" style="padding:6px 10px; gap:10px; font-size:13px;">
+                                        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; flex:1; min-width:0; margin:0; white-space:nowrap;">
+                                            <input type="checkbox" ${isChecked ? 'checked' : ''} ${canEdit ? '' : 'disabled'} data-db-subj-check="${safeSubj}">
+                                            <span>${s}</span>
+                                        </label>
+                                        <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
+                                            <input type="number" min="1" max="20" value="${hrs}" ${canEdit ? '' : 'disabled'} class="db-inline-input" style="width:54px; height:28px; padding:2px 6px; font-size:12px; text-align:center;" title="Часы" data-db-subj-hours="${safeSubj}">
+                                            <span style="font-size:12px; color:#94a3b8;">ч</span>
+                                        </div>
+                                    </div>
+                                `;
+                            }).join('') || '<span style="color:#94a3b8; font-size:12px;">Предметы не заданы</span>'}
                         </div>
-                        <div class="class-chips-wrap">
-                            ${subjects.map(s => `<span class="db-badge">${s}</span>`).join('') || '<span style="color:#94a3b8;">Предметы не найдены</span>'}
-                        </div>
+                        ${canEdit ? `
+                            <div class="db-inline-form" style="gap:6px; margin-top:8px;">
+                                <input type="text" id="dbNewSubjInput" class="db-inline-input" style="height:34px; padding:4px 8px; font-size:12px;" placeholder="Новый предмет">
+                                <input type="number" id="dbNewSubjHoursInput" min="1" max="20" value="2" class="db-inline-input" style="max-width:64px; height:34px; padding:4px 6px; font-size:12px; text-align:center;" placeholder="Часы">
+                                <button type="button" class="db-edit-btn" id="dbAddSubjBtn" style="padding:6px 10px; font-size:12px;">+ Предмет</button>
+                            </div>
+                            <div class="db-inline-form" style="margin-top:8px;">
+                                <button type="button" class="class-btn-primary" id="dbSaveClassSubjectsBtn" style="height:36px; font-size:13px;">Сохранить для ${classKey}</button>
+                            </div>
+                        ` : ''}
                     </div>
                 </div>
             `;
 
-            contentArea.querySelector('#dbScreenGradeSelect').addEventListener('change', (e) => {
-                activeGrade = Number(e.target.value);
-                renderTabContent();
+            const draftSubjects = new Set(savedClassSubjects);
+            const draftHours = { ...classHoursMap };
+
+            contentArea.querySelectorAll('[data-db-grade]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    activeGrade = Number(btn.dataset.dbGrade);
+                    const nextLetters = config.lettersByGrade[activeGrade] || [];
+                    activeGroup = nextLetters.includes(activeGroup) ? activeGroup : (nextLetters[0] || '');
+                    renderTabContent();
+                });
+            });
+
+            contentArea.querySelectorAll('[data-db-group]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    activeGroup = btn.dataset.dbGroup;
+                    renderTabContent();
+                });
             });
 
             if (canEdit) {
-                contentArea.querySelector('#dbEditLettersBtn').addEventListener('click', () => {
+                contentArea.querySelectorAll('[data-db-subj-check]').forEach(cb => {
+                    cb.addEventListener('change', () => {
+                        const subj = cb.dataset.dbSubjCheck;
+                        if (cb.checked) draftSubjects.add(subj);
+                        else draftSubjects.delete(subj);
+                    });
+                });
+
+                contentArea.querySelectorAll('[data-db-subj-hours]').forEach(inp => {
+                    inp.addEventListener('change', () => {
+                        const subj = inp.dataset.dbSubjHours;
+                        const val = Math.max(1, Number(inp.value) || 1);
+                        inp.value = val;
+                        draftHours[subj] = val;
+                    });
+                });
+
+                contentArea.querySelector('#dbAddGroupBtn')?.addEventListener('click', () => {
+                    const input = contentArea.querySelector('#dbNewGroupInput');
+                    const letter = input.value.trim().toUpperCase();
+                    if (!letter) return showToast('Введите букву группы');
+                    const current = config.lettersByGrade[activeGrade] || [];
+                    if (!current.includes(letter)) {
+                        config.lettersByGrade[activeGrade] = [...current, letter];
+                        saveSchoolDatabaseConfig(config);
+                    }
+                    activeGroup = letter;
+                    input.value = '';
+                    showToast(`Группа ${activeGrade}-${letter} добавлена`);
+                    renderTabContent();
+                });
+
+                contentArea.querySelector('#dbAddSubjBtn')?.addEventListener('click', () => {
+                    const input = contentArea.querySelector('#dbNewSubjInput');
+                    const hoursInput = contentArea.querySelector('#dbNewSubjHoursInput');
+                    const subj = input.value.trim();
+                    const hrs = Math.max(1, Number(hoursInput?.value) || 2);
+                    if (!subj) return showToast('Введите название предмета');
+                    const gradePool = config.subjectsByGrade[activeGrade] || [];
+                    if (!gradePool.includes(subj)) {
+                        config.subjectsByGrade[activeGrade] = [...gradePool, subj];
+                    }
+                    draftSubjects.add(subj);
+                    draftHours[subj] = hrs;
+                    config.subjectsByClass[classKey] = Array.from(draftSubjects);
+                    config.hoursByClassSubject[classKey] = {
+                        ...(config.hoursByClassSubject[classKey] || {}),
+                        [subj]: hrs
+                    };
+                    saveSchoolDatabaseConfig(config);
+                    input.value = '';
+                    if (hoursInput) hoursInput.value = '2';
+                    showToast(`Предмет «${subj}» (${hrs} ч) добавлен для ${classKey}`);
+                    renderTabContent();
+                });
+
+                contentArea.querySelector('#dbSaveClassSubjectsBtn')?.addEventListener('click', () => {
+                    config.subjectsByClass[classKey] = Array.from(draftSubjects);
+                    config.hoursByClassSubject[classKey] = { ...draftHours };
+                    saveSchoolDatabaseConfig(config);
+                    showToast(`Предметы и часы для ${classKey} сохранены`);
+                    renderTabContent();
+                });
+
+                contentArea.querySelector('#dbEditLettersBtn')?.addEventListener('click', () => {
                     openEditFieldModal(
                         `Группы (А-Я) — ${activeGrade} класс`,
                         (config.lettersByGrade[activeGrade] || []).join(', '),
                         (rawValue) => {
                             const parsed = rawValue.split(/[,\s]+/).map(s => s.trim().toUpperCase()).filter(Boolean);
                             config.lettersByGrade[activeGrade] = Array.from(new Set(parsed));
+                            activeGroup = config.lettersByGrade[activeGrade][0] || '';
                             saveSchoolDatabaseConfig(config);
                             showToast('Группы обновлены');
-                            renderTabContent();
-                        }
-                    );
-                });
-
-                contentArea.querySelector('#dbEditSubjectsBtn').addEventListener('click', () => {
-                    openEditFieldModal(
-                        `Предметы — ${activeGrade} класс`,
-                        (config.subjectsByGrade[activeGrade] || []).join(', '),
-                        (rawValue) => {
-                            const parsed = rawValue.split(',').map(s => s.trim()).filter(Boolean);
-                            config.subjectsByGrade[activeGrade] = Array.from(new Set(parsed));
-                            saveSchoolDatabaseConfig(config);
-                            showToast('Предметы обновлены');
                             renderTabContent();
                         }
                     );
@@ -827,7 +1200,7 @@ function openDatabaseModal(canEdit) {
                 });
             }
 
-            const getTakenSlots = (excludeId = null) => {
+           const getTakenSlots = (excludeId = null) => {
                 const taken = new Set();
                 extraDb.staffNotes.forEach(s => {
                     if (s.role === 'staff') return;
@@ -837,12 +1210,73 @@ function openDatabaseModal(canEdit) {
                 return taken;
             };
 
+            const getTakenHomeroomClasses = (excludeId = null) => {
+                const taken = new Set();
+                extraDb.staffNotes.forEach(s => {
+                    if (excludeId && s.id === excludeId) return;
+                    if (s.homeroomClass) taken.add(s.homeroomClass);
+                });
+                return taken;
+            };
+
+            const getAllAvailableHomeroomClasses = (excludeId = null) => {
+                const taken = getTakenHomeroomClasses(excludeId);
+                const all = [];
+                for (let g = 1; g <= 11; g++) {
+                    (config.lettersByGrade[g] || []).forEach(grp => {
+                        const clsName = `${g}-${grp}`;
+                        if (!taken.has(clsName)) all.push(clsName);
+                    });
+                }
+                return all;
+            };
+
+           const getSubjectsForClassSlot = (grade, group) => {
+                const classKey = `${grade}-${group}`;
+                const byClass = config.subjectsByClass && Array.isArray(config.subjectsByClass[classKey])
+                    ? config.subjectsByClass[classKey]
+                    : null;
+                if (byClass && byClass.length > 0) return byClass;
+                return config.subjectsByGrade[grade] || [];
+            };
+
+            const getHoursForClassSubject = (grade, group, subject) => {
+                const classKey = `${grade}-${group}`;
+                const map = config.hoursByClassSubject && config.hoursByClassSubject[classKey];
+                if (map && typeof map[subject] === 'number' && map[subject] > 0) {
+                    return map[subject];
+                }
+                return 2;
+            };
+
+            const calculateTotalStaffHours = (slots, homeroomClass, roleValue) => {
+                if (roleValue === 'staff') return 0;
+                let total = 0;
+                (slots || []).forEach(slot => {
+                    const match = slot.match(/•\s*(\d+)\s*ч$/);
+                    if (match) total += Number(match[1]) || 0;
+                });
+                if (homeroomClass) total += 1;
+                return total;
+            };
+
             const formatLoadSummary = (item) => {
                 if (item.role === 'staff') return 'Без учебных часов (техперсонал)';
-                if (Array.isArray(item.loadSlots) && item.loadSlots.length > 0) {
-                    return item.loadSlots.join(', ');
+                const slots = Array.isArray(item.loadSlots) ? item.loadSlots : [];
+                const parts = [];
+                if (slots.length > 0) {
+                    parts.push(slots.join(', '));
+                } else if (item.load && item.load !== 'Не назначена') {
+                    parts.push(item.load);
                 }
-                return item.load || 'Не назначена';
+                if (item.homeroomClass) {
+                    parts.push(`Кл. рук.: ${item.homeroomClass} (+1 ч вос.часа)`);
+                }
+                const totalHours = calculateTotalStaffHours(slots, item.homeroomClass, item.role);
+                if (totalHours > 0) {
+                    parts.push(`Итого: ${totalHours} ч`);
+                }
+                return parts.length > 0 ? parts.join(' • ') : 'Не назначена';
             };
 
             const openLoadPickerModal = (roleValue, initialSlots, excludeId, onConfirm) => {
@@ -852,21 +1286,43 @@ function openDatabaseModal(canEdit) {
                 const takenSlots = getTakenSlots(excludeId);
                 const selectedSlots = new Set(initialSlots || []);
                 let filterGrade = 'all';
+                const selectedFilterGroups = new Set();
+                const selectedFilterSubjects = new Set();
+                let openDropdown = null;
 
                 const pickerOverlay = document.createElement('div');
                 pickerOverlay.className = 'class-modal-overlay';
                 pickerOverlay.style.zIndex = '2760';
                 pickerOverlay.innerHTML = `
-                    <div class="class-modal-card">
+                    <div class="class-modal-card" style="max-width:680px;">
                         <h2 class="class-modal-title">Выбор нагрузки: часы, предметы, классы</h2>
                         <div class="class-modal-group">
-                            <label class="class-modal-label">Фильтр по классу (1–11)</label>
-                            <select class="class-modal-select" id="loadFilterGrade">
-                                <option value="all">Все классы (1–11)</option>
-                                ${Array.from({ length: 11 }, (_, i) => i + 1).map(g => `
-                                    <option value="${g}">${g} класс</option>
-                                `).join('')}
-                            </select>
+                            <div class="class-modal-group" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px;">
+                            <div>
+                                <label class="class-modal-label">Класс (1–11)</label>
+                                <select class="class-modal-select" id="loadFilterGrade">
+                                    <option value="all">Все классы (1–11)</option>
+                                    ${Array.from({ length: 11 }, (_, i) => i + 1).map(g => `
+                                        <option value="${g}">${g} класс</option>
+                                    `).join('')}
+                                </select>
+                            </div>
+                            <div style="position:relative;">
+                                <label class="class-modal-label">Группа</label>
+                                <button type="button" class="class-modal-select" id="loadFilterGroupBtn" style="text-align:left; cursor:pointer; display:flex; justify-content:space-between; align-items:center;">
+                                    <span id="loadFilterGroupLabel">Все группы</span>
+                                    <span>▾</span>
+                                </button>
+                                <div id="loadFilterGroupMenu" hidden style="position:absolute; top:100%; left:0; right:0; z-index:20; margin-top:4px; background:#0f172a; border:1px solid rgba(148,163,184,0.25); border-radius:10px; padding:8px; max-height:200px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; box-shadow:0 12px 28px rgba(0,0,0,0.45);"></div>
+                            </div>
+                            <div style="position:relative;">
+                                <label class="class-modal-label">Предмет</label>
+                                <button type="button" class="class-modal-select" id="loadFilterSubjectBtn" style="text-align:left; cursor:pointer; display:flex; justify-content:space-between; align-items:center;">
+                                    <span id="loadFilterSubjectLabel">Все предметы</span>
+                                    <span>▾</span>
+                                </button>
+                                <div id="loadFilterSubjectMenu" hidden style="position:absolute; top:100%; left:0; right:0; z-index:20; margin-top:4px; background:#0f172a; border:1px solid rgba(148,163,184,0.25); border-radius:10px; padding:8px; max-height:200px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; box-shadow:0 12px 28px rgba(0,0,0,0.45);"></div>
+                            </div>
                         </div>
                         <div class="class-modal-group" id="loadSlotsContainer" style="display:flex; flex-direction:column; gap:8px; max-height:320px; overflow-y:auto;"></div>
                         <div class="class-modal-actions">
@@ -879,23 +1335,105 @@ function openDatabaseModal(canEdit) {
 
                 const slotsContainer = pickerOverlay.querySelector('#loadSlotsContainer');
                 const gradeFilterEl = pickerOverlay.querySelector('#loadFilterGrade');
+                const groupBtnEl = pickerOverlay.querySelector('#loadFilterGroupBtn');
+                const groupLabelEl = pickerOverlay.querySelector('#loadFilterGroupLabel');
+                const groupMenuEl = pickerOverlay.querySelector('#loadFilterGroupMenu');
+                const subjectBtnEl = pickerOverlay.querySelector('#loadFilterSubjectBtn');
+                const subjectLabelEl = pickerOverlay.querySelector('#loadFilterSubjectLabel');
+                const subjectMenuEl = pickerOverlay.querySelector('#loadFilterSubjectMenu');
+
+                const syncDropdownVisibility = () => {
+                    groupMenuEl.hidden = openDropdown !== 'group';
+                    subjectMenuEl.hidden = openDropdown !== 'subject';
+                };
+
+                const syncFilterOptions = () => {
+                    const groupsSet = new Set();
+                    const subjectsSet = new Set();
+
+                    for (let g = 1; g <= 11; g++) {
+                        if (filterGrade !== 'all' && Number(filterGrade) !== g) continue;
+                        const groups = config.lettersByGrade[g] || [];
+                        groups.forEach(grp => {
+                            groupsSet.add(grp);
+                            if (selectedFilterGroups.size > 0 && !selectedFilterGroups.has(grp)) return;
+                            getSubjectsForClassSlot(g, grp).forEach(subj => subjectsSet.add(subj));
+                        });
+                    }
+
+                    const groupsArr = Array.from(groupsSet);
+                    Array.from(selectedFilterGroups).forEach(grp => {
+                        if (!groupsArr.includes(grp)) selectedFilterGroups.delete(grp);
+                    });
+
+                    groupLabelEl.textContent = selectedFilterGroups.size > 0
+                        ? Array.from(selectedFilterGroups).join(', ')
+                        : 'Все группы';
+
+                    groupMenuEl.innerHTML = groupsArr.length
+                        ? groupsArr.map(grp => `
+                            <label class="load-slot-item" style="padding:6px 8px; cursor:pointer; font-size:13px;">
+                                <span><input type="checkbox" ${selectedFilterGroups.has(grp) ? 'checked' : ''} data-filter-group="${grp}"> ${grp}</span>
+                            </label>
+                        `).join('')
+                        : `<span style="color:#94a3b8; font-size:12px; padding:4px;">Группы не найдены</span>`;
+
+                    const subjectsArr = Array.from(subjectsSet);
+                    Array.from(selectedFilterSubjects).forEach(subj => {
+                        if (!subjectsArr.includes(subj)) selectedFilterSubjects.delete(subj);
+                    });
+
+                    subjectLabelEl.textContent = selectedFilterSubjects.size > 0
+                        ? Array.from(selectedFilterSubjects).join(', ')
+                        : 'Все предметы';
+
+                    subjectMenuEl.innerHTML = subjectsArr.length
+                        ? subjectsArr.map(subj => `
+                            <label class="load-slot-item" style="padding:6px 8px; cursor:pointer; font-size:13px;">
+                                <span><input type="checkbox" ${selectedFilterSubjects.has(subj) ? 'checked' : ''} data-filter-subj="${subj.replace(/"/g, '&quot;')}"> ${subj}</span>
+                            </label>
+                        `).join('')
+                        : `<span style="color:#94a3b8; font-size:12px; padding:4px;">Предметы не найдены</span>`;
+
+                    groupMenuEl.querySelectorAll('input[data-filter-group]').forEach(cb => {
+                        cb.addEventListener('change', () => {
+                            if (cb.checked) selectedFilterGroups.add(cb.dataset.filterGroup);
+                            else selectedFilterGroups.delete(cb.dataset.filterGroup);
+                            renderSlots();
+                        });
+                    });
+
+                    subjectMenuEl.querySelectorAll('input[data-filter-subj]').forEach(cb => {
+                        cb.addEventListener('change', () => {
+                            if (cb.checked) selectedFilterSubjects.add(cb.dataset.filterSubj);
+                            else selectedFilterSubjects.delete(cb.dataset.filterSubj);
+                            renderSlots();
+                        });
+                    });
+
+                    syncDropdownVisibility();
+                };
 
                 const renderSlots = () => {
+                    syncFilterOptions();
                     const allSlots = [];
                     for (let g = 1; g <= 11; g++) {
                         if (filterGrade !== 'all' && Number(filterGrade) !== g) continue;
                         const groups = config.lettersByGrade[g] || [];
-                        const subjects = config.subjectsByGrade[g] || [];
                         groups.forEach(grp => {
+                            if (selectedFilterGroups.size > 0 && !selectedFilterGroups.has(grp)) return;
+                            const subjects = getSubjectsForClassSlot(g, grp);
                             subjects.forEach(subj => {
-                                const slotKey = `${g}${grp} • ${subj} • 2ч`;
+                                if (selectedFilterSubjects.size > 0 && !selectedFilterSubjects.has(subj)) return;
+                                const hrs = getHoursForClassSubject(g, grp, subj);
+                                const slotKey = `${g}-${grp} • ${subj} • ${hrs}ч`;
                                 allSlots.push(slotKey);
                             });
                         });
                     }
 
                     if (allSlots.length === 0) {
-                        slotsContainer.innerHTML = `<p style="color:#94a3b8;">Для выбранного класса слоты не заданы</p>`;
+                        slotsContainer.innerHTML = `<p style="color:#94a3b8;">По выбранным фильтрам слоты не найдены</p>`;
                         return;
                     }
 
@@ -924,6 +1462,26 @@ function openDatabaseModal(canEdit) {
                     });
                 };
 
+                groupBtnEl.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    openDropdown = openDropdown === 'group' ? null : 'group';
+                    syncDropdownVisibility();
+                });
+
+                subjectBtnEl.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    openDropdown = openDropdown === 'subject' ? null : 'subject';
+                    syncDropdownVisibility();
+                });
+
+                pickerOverlay.addEventListener('click', (e) => {
+                    if (!e.target.closest('#loadFilterGroupBtn') && !e.target.closest('#loadFilterGroupMenu') &&
+                        !e.target.closest('#loadFilterSubjectBtn') && !e.target.closest('#loadFilterSubjectMenu')) {
+                        openDropdown = null;
+                        syncDropdownVisibility();
+                    }
+                });
+
                 gradeFilterEl.addEventListener('change', () => {
                     filterGrade = gradeFilterEl.value;
                     renderSlots();
@@ -942,6 +1500,9 @@ function openDatabaseModal(canEdit) {
             };
 
             let draftNewSlots = [];
+            let draftNewHomeroom = '';
+            const availableHomeroomForNew = getAllAvailableHomeroomClasses(null);
+
             const list = extraDb.staffNotes
                 .map((item, realIdx) => ({ item, realIdx }))
                 .filter(({ item }) => {
@@ -984,6 +1545,12 @@ function openDatabaseModal(canEdit) {
                                 <option value="deputy">Завуч</option>
                                 <option value="staff">Техперсонал</option>
                             </select>
+                            <select id="staffHomeroomSelect" class="class-modal-select" style="max-width:230px; height:40px;" ${availableHomeroomForNew.length === 0 ? 'disabled' : ''}>
+                                ${availableHomeroomForNew.length > 0
+                                    ? `<option value="">Классное руководство: не выбрано</option>` + availableHomeroomForNew.map(cls => `<option value="${cls}">Кл. рук.: ${cls}</option>`).join('')
+                                    : `<option value="">Кл. рук.: все классы заняты</option>`
+                                }
+                            </select>
                             <input type="text" id="staffPassInput" class="db-inline-input" placeholder="Пароль для входа">
                             <button type="button" class="load-picker-btn" id="staffLoadPickerBtn" style="max-width:340px;">
                                 Нагрузка / классы: выбрать часы, предметы, классы
@@ -996,20 +1563,34 @@ function openDatabaseModal(canEdit) {
 
             if (canEdit) {
                 const roleSelEl = contentArea.querySelector('#staffRoleSelect');
+                const homeroomSelEl = contentArea.querySelector('#staffHomeroomSelect');
                 const loadPickerBtn = contentArea.querySelector('#staffLoadPickerBtn');
 
-                const syncNewRoleLoadState = () => {
+               const syncNewRoleLoadState = () => {
                     if (roleSelEl.value === 'staff') {
                         draftNewSlots = [];
+                        draftNewHomeroom = '';
+                        if (homeroomSelEl) {
+                            homeroomSelEl.value = '';
+                            homeroomSelEl.disabled = true;
+                        }
                         loadPickerBtn.disabled = true;
                         loadPickerBtn.textContent = 'Нагрузка / классы: недоступно для техперсонала';
                     } else {
+                        if (homeroomSelEl) {
+                            homeroomSelEl.disabled = availableHomeroomForNew.length === 0;
+                        }
                         loadPickerBtn.disabled = false;
-                        loadPickerBtn.textContent = draftNewSlots.length
-                            ? `Нагрузка / классы: ${draftNewSlots.join(', ')}`
+                        const totalHrs = calculateTotalStaffHours(draftNewSlots, draftNewHomeroom, roleSelEl.value);
+                        loadPickerBtn.textContent = draftNewSlots.length || draftNewHomeroom
+                            ? `Нагрузка: ${totalHrs} ч (${draftNewSlots.length ? draftNewSlots.join(', ') : 'без уроков'}${draftNewHomeroom ? ` • Кл. рук. ${draftNewHomeroom} +1ч` : ''})`
                             : 'Нагрузка / классы: выбрать часы, предметы, классы';
                     }
                 };
+
+                homeroomSelEl?.addEventListener('change', () => {
+                    draftNewHomeroom = homeroomSelEl.value;
+                });
 
                 roleSelEl?.addEventListener('change', syncNewRoleLoadState);
                 syncNewRoleLoadState();
@@ -1028,6 +1609,7 @@ function openDatabaseModal(canEdit) {
                     const role = roleSelEl.value;
                     const password = contentArea.querySelector('#staffPassInput').value.trim();
                     const slots = role === 'staff' ? [] : draftNewSlots;
+                    const homeroomClass = role === 'staff' ? '' : draftNewHomeroom;
 
                     if (!last_name || !first_name) return showToast('Введите фамилию и имя сотрудника');
                     if (password.length < 2) return showToast('Укажите пароль (минимум 2 символа)');
@@ -1053,9 +1635,16 @@ function openDatabaseModal(canEdit) {
                         last_name,
                         phone,
                         role,
-                        password
+                        password,
+                        homeroomClass
                     }]);
                     savePreapprovedStaff(updatedAccounts);
+
+                    const totalNewHours = calculateTotalStaffHours(slots, homeroomClass, role);
+                    const summaryParts = [];
+                    if (slots.length > 0) summaryParts.push(slots.join(', '));
+                    if (homeroomClass) summaryParts.push(`Кл. рук.: ${homeroomClass} (+1 ч вос.часа)`);
+                    if (totalNewHours > 0) summaryParts.push(`Итого: ${totalNewHours} ч`);
 
                     extraDb.staffNotes.push({
                         id: newId,
@@ -1064,11 +1653,13 @@ function openDatabaseModal(canEdit) {
                         phone,
                         role,
                         password,
+                        homeroomClass,
                         loadSlots: slots,
-                        load: role === 'staff' ? 'Без учебных часов' : (slots.join(', ') || 'Не назначена')
+                        load: role === 'staff' ? 'Без учебных часов' : (summaryParts.join(' • ') || 'Не назначена')
                     });
                     saveExtraSchoolDb(extraDb);
                     draftNewSlots = [];
+                    draftNewHomeroom = '';
                     showToast(`Аккаунт для ${last_name} ${first_name} готов ко входу`);
                     renderTabContent();
                 });
@@ -1080,6 +1671,7 @@ function openDatabaseModal(canEdit) {
                         if (!currentItem) return;
 
                         let editSlots = Array.isArray(currentItem.loadSlots) ? [...currentItem.loadSlots] : [];
+                        const availHomeroomForEdit = getAllAvailableHomeroomClasses(currentItem.id);
 
                         const editOverlay = document.createElement('div');
                         editOverlay.className = 'class-modal-overlay';
@@ -1109,6 +1701,15 @@ function openDatabaseModal(canEdit) {
                                     </select>
                                 </div>
                                 <div class="class-modal-group">
+                                    <label class="class-modal-label">Классное руководство</label>
+                                    <select class="class-modal-select" id="editStaffHomeroom" ${availHomeroomForEdit.length === 0 ? 'disabled' : ''}>
+                                        ${availHomeroomForEdit.length > 0
+                                            ? `<option value="">Не выбрано</option>` + availHomeroomForEdit.map(cls => `<option value="${cls}" ${currentItem.homeroomClass === cls ? 'selected' : ''}>${cls}</option>`).join('')
+                                            : `<option value="">Все классы заняты</option>`
+                                        }
+                                    </select>
+                                </div>
+                                <div class="class-modal-group">
                                     <label class="class-modal-label">Пароль</label>
                                     <input type="text" class="class-modal-select" id="editStaffPass" value="${(currentItem.password || '').replace(/"/g, '&quot;')}">
                                 </div>
@@ -1125,14 +1726,22 @@ function openDatabaseModal(canEdit) {
                         document.body.appendChild(editOverlay);
 
                         const editRoleSel = editOverlay.querySelector('#editStaffRole');
+                        const editHomeroomSel = editOverlay.querySelector('#editStaffHomeroom');
                         const editLoadBtn = editOverlay.querySelector('#editStaffLoadBtn');
 
                         const syncEditLoadBtn = () => {
                             if (editRoleSel.value === 'staff') {
                                 editSlots = [];
+                                if (editHomeroomSel) {
+                                    editHomeroomSel.value = '';
+                                    editHomeroomSel.disabled = true;
+                                }
                                 editLoadBtn.disabled = true;
                                 editLoadBtn.textContent = 'Недоступно для техперсонала';
                             } else {
+                                if (editHomeroomSel) {
+                                    editHomeroomSel.disabled = availHomeroomForEdit.length === 0;
+                                }
                                 editLoadBtn.disabled = false;
                                 editLoadBtn.textContent = editSlots.length ? editSlots.join(', ') : 'Выбрать часы, предметы, классы';
                             }
@@ -1153,6 +1762,7 @@ function openDatabaseModal(canEdit) {
                             const nextFirst = editOverlay.querySelector('#editStaffFirst').value.trim();
                             const nextPhone = editOverlay.querySelector('#editStaffPhone').value.trim();
                             const nextRole = editRoleSel.value;
+                            const nextHomeroom = nextRole === 'staff' ? '' : (editHomeroomSel ? editHomeroomSel.value : '');
                             const nextPass = editOverlay.querySelector('#editStaffPass').value.trim();
                             const finalSlots = nextRole === 'staff' ? [] : editSlots;
 
@@ -1183,12 +1793,17 @@ function openDatabaseModal(canEdit) {
                                         last_name: nextLast,
                                         phone: nextPhone,
                                         role: effectiveRole,
-                                        password: nextPass
+                                        password: nextPass,
+                                        homeroomClass: nextHomeroom
                                     };
                                 }
                                 return a;
                             });
                             savePreapprovedStaff(updatedHr);
+
+                            const summaryParts = [];
+                            if (finalSlots.length > 0) summaryParts.push(finalSlots.join(', '));
+                            if (nextHomeroom) summaryParts.push(`Кл. рук.: ${nextHomeroom}`);
 
                             extraDb.staffNotes[idx] = {
                                 ...currentItem,
@@ -1197,8 +1812,9 @@ function openDatabaseModal(canEdit) {
                                 phone: nextPhone,
                                 role: effectiveRole,
                                 password: nextPass,
+                                homeroomClass: nextHomeroom,
                                 loadSlots: finalSlots,
-                                load: effectiveRole === 'staff' ? 'Без учебных часов' : (finalSlots.join(', ') || 'Не назначена')
+                                load: effectiveRole === 'staff' ? 'Без учебных часов' : (summaryParts.join(' • ') || 'Не назначена')
                             };
                             extraDb.staffNotes = normalizeDirectorsList(extraDb.staffNotes);
                             persistStaffState();
@@ -1380,36 +1996,58 @@ function renderMenuByRole(role) {
     if (!tilesGrid) return;
 
     const canEditDb = role === 'director' || role === 'deputy';
+    const hasSchedule = isScheduleAvailable();
+    const hasNewColleagues = areNewColleaguesAvailable(currentProfile);
+
+    const scheduleAction = () => {
+        if (!hasSchedule) {
+            return showToast('Расписание станет доступно после внесения изменений администрацией');
+        }
+        openScheduleScreenModal();
+    };
+
+    const colleaguesAction = () => {
+        if (!hasNewColleagues) {
+            return showToast('Раздел «Мои коллеги» станет доступен после добавления новых учителей и завучей');
+        }
+        openColleaguesModal();
+    };
 
     const tilesByRole = {
         director: [
             { label: 'Список сотрудников', action: () => showToast('Раздел «Список сотрудников» скоро появится') },
+            { label: 'Список учащихся', action: () => openStudentsListModal() },
+            { label: 'Моя нагрузка', action: () => openMyLoadModal() },
             { label: 'Мой класс', action: () => openMyClassModal() },
             { label: 'Отчеты', action: () => showToast('Раздел «Отчеты» скоро появится') },
-            { label: 'Расписание', action: () => showToast('Раздел «Расписание» скоро появится') },
+            { label: 'Расписание', action: scheduleAction },
             { label: 'Замены', action: () => showToast('Раздел «Замены» скоро появится') },
             { label: 'База данных', action: () => openDatabaseModal(canEditDb) },
             { label: 'Журнал', action: () => openJournalScreen() }
         ],
         deputy: [
             { label: 'Список сотрудников', action: () => showToast('Раздел «Список сотрудников» скоро появится') },
+            { label: 'Список учащихся', action: () => openStudentsListModal() },
+            { label: 'Моя нагрузка', action: () => openMyLoadModal() },
             { label: 'Мой класс', action: () => openMyClassModal() },
-            { label: 'Расписание', action: () => showToast('Раздел «Расписание» скоро появится') },
+            { label: 'Расписание', action: scheduleAction },
             { label: 'Замены', action: () => showToast('Раздел «Замены» скоро появится') },
             { label: 'Отчеты', action: () => showToast('Раздел «Отчеты» скоро появится') },
             { label: 'База данных', action: () => openDatabaseModal(canEditDb) },
             { label: 'Журнал', action: () => openJournalScreen() }
         ],
         teacher: [
+            { label: 'Моя нагрузка', action: () => openMyLoadModal() },
             { label: 'Мой класс', action: () => openMyClassModal() },
-            { label: 'Расписание', action: () => showToast('Раздел «Расписание» скоро появится') },
-            { label: 'Мои коллеги', action: () => showToast('Раздел «Мои коллеги» скоро появится') },
+            { label: 'Расписание', action: scheduleAction },
+            { label: 'Мои коллеги', action: colleaguesAction },
             { label: 'База знаний', action: () => showToast('Раздел «База знаний» скоро появится') },
             { label: 'Журнал', action: () => openJournalScreen() }
         ],
         staff: [
+            { label: 'Моя нагрузка', action: () => openMyLoadModal() },
             { label: 'Мой класс', action: () => openMyClassModal() },
-            { label: 'Мои коллеги', action: () => showToast('Раздел «Мои коллеги» скоро появится') }
+            { label: 'Мои коллеги', action: colleaguesAction }
         ]
     };
 
@@ -1426,14 +2064,204 @@ function renderMenuByRole(role) {
     });
 }
 
+let activeJournalClass = '';
+let activeJournalSubject = '';
+
+function getJournalAssignmentsForCurrentUser(profile) {
+    const data = getAssignedDataForCurrentUser(profile);
+    const classMap = new Map();
+
+    data.loadSlots.forEach(slot => {
+        const parts = String(slot).split('•').map(p => p.trim());
+        const cls = parts[0] || '';
+        const subj = parts[1] || '';
+        const hrsMatch = String(slot).match(/•\s*(\d+)\s*ч$/);
+        const hrs = hrsMatch ? `${hrsMatch[1]} ч` : '';
+        if (!cls) return;
+        if (!classMap.has(cls)) {
+            classMap.set(cls, { className: cls, subjects: [] });
+        }
+        const entry = classMap.get(cls);
+        if (subj && !entry.subjects.some(s => s.name === subj)) {
+            entry.subjects.push({ name: subj, hoursLabel: hrs });
+        }
+    });
+
+    if (data.homeroomClass) {
+        if (!classMap.has(data.homeroomClass)) {
+            classMap.set(data.homeroomClass, { className: data.homeroomClass, subjects: [] });
+        }
+        const hrEntry = classMap.get(data.homeroomClass);
+        if (!hrEntry.subjects.some(s => s.name === 'Воспитательный час')) {
+            hrEntry.subjects.push({ name: 'Воспитательный час', hoursLabel: '1 ч' });
+        }
+    }
+
+    return Array.from(classMap.values());
+}
+
+function ensureJournalToolbarControls() {
+    const journalScreenEl = document.getElementById('journalScreen');
+    if (!journalScreenEl) return null;
+    const headerEl = journalScreenEl.querySelector('.main-menu-header');
+    if (!headerEl) return null;
+
+    let controlsWrap = headerEl.querySelector('#journalPickerControls');
+    if (!controlsWrap) {
+        controlsWrap = document.createElement('div');
+        controlsWrap.id = 'journalPickerControls';
+        controlsWrap.style.cssText = 'display:flex; align-items:center; gap:8px; flex-wrap:wrap;';
+        controlsWrap.innerHTML = `
+            <button type="button" class="db-edit-btn" id="journalChooseClassBtn">Класс: не выбран</button>
+            <button type="button" class="db-edit-btn" id="journalChooseSubjectBtn">Предмет: не выбран</button>
+        `;
+        const monthEl = headerEl.querySelector('#journalMonthTitle');
+        if (monthEl) headerEl.insertBefore(controlsWrap, monthEl);
+        else headerEl.appendChild(controlsWrap);
+    }
+
+    return {
+        classBtn: controlsWrap.querySelector('#journalChooseClassBtn'),
+        subjectBtn: controlsWrap.querySelector('#journalChooseSubjectBtn')
+    };
+}
+
+function openJournalClassModal(assignments, onSelectClass) {
+    document.querySelectorAll('.journal-picker-modal').forEach(el => el.remove());
+
+    const overlay = document.createElement('div');
+    overlay.className = 'class-modal-overlay journal-picker-modal';
+    overlay.innerHTML = `
+        <div class="class-modal-card" style="max-width:520px;">
+            <h2 class="class-modal-title">Выберите класс</h2>
+            <div style="display:flex; flex-direction:column; gap:8px; max-height:320px; overflow-y:auto;">
+                ${assignments.length > 0 ? assignments.map((item, idx) => `
+                    <button type="button" class="db-row-item" style="width:100%; cursor:pointer; text-align:left; background:rgba(30,41,59,0.9); color:#f8fafc; border:1px solid rgba(148,163,184,0.25); border-radius:10px; padding:12px 14px;" data-pick-class="${idx}">
+                        <span><strong>${item.className}</strong></span>
+                        <span style="color:#93c5fd; font-size:12px;">${item.subjects.length} предм.</span>
+                    </button>
+                `).join('') : '<p style="color:#94a3b8; font-size:13px;">Вам пока не назначены классы для ведения уроков.</p>'}
+            </div>
+            <div class="class-modal-actions">
+                <button type="button" class="class-btn-secondary" id="closeJournalClassModalBtn">Закрыть</button>
+            </div>
+        </div>
+    `;
+
+    document.body.appendChild(overlay);
+    overlay.querySelectorAll('[data-pick-class]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const picked = assignments[Number(btn.dataset.pickClass)];
+            overlay.remove();
+            if (picked && typeof onSelectClass === 'function') {
+                onSelectClass(picked);
+            }
+        });
+    });
+    overlay.querySelector('#closeJournalClassModalBtn').addEventListener('click', () => overlay.remove());
+    overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) overlay.remove();
+    });
+}
+
+function openJournalSubjectModal(classEntry, onSelectSubject) {
+    document.querySelectorAll('.journal-picker-modal').forEach(el => el.remove());
+
+    const subjects = classEntry?.subjects || [];
+    const overlay = document.createElement('div');
+    overlay.className = 'class-modal-overlay journal-picker-modal';
+    overlay.innerHTML = `
+        <div class="class-modal-card" style="max-width:520px;">
+            <h2 class="class-modal-title">Предметы — ${classEntry?.className || ''}</h2>
+            <div style="display:flex; flex-direction:column; gap:8px; max-height:320px; overflow-y:auto;">
+                ${subjects.length > 0 ? subjects.map((subj, idx) => `
+                    <button type="button" class="db-row-item" style="width:100%; cursor:pointer; text-align:left; background:rgba(30,41,59,0.9); color:#f8fafc; border:1px solid rgba(148,163,184,0.25); border-radius:10px; padding:12px 14px;" data-pick-subj="${idx}">
+                        <span><strong>${subj.name}</strong></span>
+                        <span style="color:#93c5fd; font-size:12px;">${subj.hoursLabel || ''}</span>
+                    </button>
+                `).join('') : '<p style="color:#94a3b8; font-size:13px;">Для этого класса предметы не назначены.</p>'}
+            </div>
+            <div class="class-modal-actions">
+                <button type="button" class="class-btn-secondary" id="closeJournalSubjectModalBtn">Закрыть</button>
+            </div>
+        </div>
+    `;
+
+    document.body.appendChild(overlay);
+    overlay.querySelectorAll('[data-pick-subj]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const picked = subjects[Number(btn.dataset.pickSubj)];
+            overlay.remove();
+            if (picked && typeof onSelectSubject === 'function') {
+                onSelectSubject(picked.name);
+            }
+        });
+    });
+    overlay.querySelector('#closeJournalSubjectModalBtn').addEventListener('click', () => overlay.remove());
+    overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) overlay.remove();
+    });
+}
+
 function openJournalScreen() {
     document.getElementById('mainMenuScreen').hidden = true;
     document.getElementById('journalScreen').hidden = false;
     if (journalFab) journalFab.style.display = 'none';
     localStorage.setItem(CURRENT_SCREEN_KEY, 'journal');
-    loadJournal();
-}
 
+    const assignments = getJournalAssignmentsForCurrentUser(currentProfile);
+    const controls = ensureJournalToolbarControls();
+
+    const applySelection = (clsName, subjName) => {
+        activeJournalClass = clsName || '';
+        const classObj = assignments.find(a => a.className === activeJournalClass);
+        const subjNames = (classObj?.subjects || []).map(s => s.name);
+        if (subjName && subjNames.includes(subjName)) {
+            activeJournalSubject = subjName;
+        } else {
+            activeJournalSubject = subjNames[0] || '';
+        }
+
+        if (controls?.classBtn) {
+            controls.classBtn.textContent = activeJournalClass ? `Класс: ${activeJournalClass}` : 'Класс: не выбран';
+        }
+        if (controls?.subjectBtn) {
+            controls.subjectBtn.textContent = activeJournalSubject ? `Предмет: ${activeJournalSubject}` : 'Предмет: не выбран';
+        }
+
+        loadJournal(activeJournalClass, activeJournalSubject);
+    };
+
+    if (controls?.classBtn) {
+        controls.classBtn.onclick = () => {
+            openJournalClassModal(assignments, (pickedClass) => {
+                const firstSubj = pickedClass.subjects?.[0]?.name || '';
+                applySelection(pickedClass.className, firstSubj);
+            });
+        };
+    }
+
+    if (controls?.subjectBtn) {
+        controls.subjectBtn.onclick = () => {
+            const currentClassObj = assignments.find(a => a.className === activeJournalClass) || assignments[0];
+            if (!currentClassObj) return showToast('Сначала выберите класс');
+            openJournalSubjectModal(currentClassObj, (pickedSubjName) => {
+                applySelection(currentClassObj.className, pickedSubjName);
+            });
+        };
+    }
+
+    if (assignments.length > 0) {
+        const firstClass = assignments[0];
+        applySelection(firstClass.className, firstClass.subjects?.[0]?.name || '');
+        openJournalClassModal(assignments, (pickedClass) => {
+            const firstSubj = pickedClass.subjects?.[0]?.name || '';
+            applySelection(pickedClass.className, firstSubj);
+        });
+    } else {
+        applySelection('', '');
+    }
+}
 
 /* ========================================
    6. ПЕРЕКЛЮЧЕНИЕ ВХОДА И РЕГИСТРАЦИИ
@@ -1743,95 +2571,80 @@ if (backFromJournal) {
     });
 }
 
-if (journalSubject) journalSubject.addEventListener('change', loadJournal);
-if (journalClass) journalClass.addEventListener('change', loadJournal);
-
-async function loadJournal() {
+async function loadJournal(selectedClass = '', selectedSubject = '') {
     if (!journalMonthTitle || !journalHeadRow || !journalBody) return;
 
-        journalMonthTitle.textContent = `${MONTH_NAMES[currentMonth]} ${currentYear}`;
+    journalMonthTitle.textContent = selectedClass
+        ? `${selectedClass}${selectedSubject ? ` • ${selectedSubject}` : ''} — ${MONTH_NAMES[currentMonth]} ${currentYear}`
+        : `${MONTH_NAMES[currentMonth]} ${currentYear}`;
+
     daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
-    
-    const selectedClass = journalClass.value;
-    const subject = journalSubject.value;
+    while (journalHeadRow.children.length > 1) journalHeadRow.removeChild(journalHeadRow.lastChild);
 
-    // Запоминаем выбранный класс и предмет
-    localStorage.setItem('journal_selected_class', selectedClass);
-    localStorage.setItem('journal_selected_subject', subject);
-
-    if (selectedClass === '7-Б') {
-        journalSubject.innerHTML = '<option value="Физика">Физика</option>';
-        journalSubject.value = 'Физика';
-    } else {
-        journalSubject.innerHTML = `
-            <option value="Алгебра">Алгебра</option>
-            <option value="Геометрия">Геометрия</option>
-            <option value="Физика">Физика</option>
-        `;
-        if (!['Алгебра', 'Геометрия', 'Физика'].includes(journalSubject.value)) {
-            journalSubject.value = 'Алгебра';
-        }
+    for (let day = 1; day <= daysInMonth; day++) {
+        const th = document.createElement('th');
+        th.className = 'journal-day-header';
+        th.style.cssText = 'padding:10px 8px; border-bottom:1px solid rgba(255,255,255,0.1); text-align:center;';
+        th.textContent = day;
+        journalHeadRow.appendChild(th);
     }
 
-    const finalSubject = journalSubject.value;
+    const thAbsent = document.createElement('th');
+    thAbsent.style.cssText = 'padding:12px 15px; border-bottom:1px solid rgba(255,255,255,0.1);';
+    thAbsent.textContent = 'Н (всего)';
+    journalHeadRow.appendChild(thAbsent);
 
-    // 1. Загружаем учеников
+    journalBody.innerHTML = '';
+
+    if (!selectedClass) {
+        journalBody.innerHTML = `<tr><td colspan="${daysInMonth + 2}" style="text-align:center; padding:30px; color:#94a3b8;">Выберите класс для просмотра журнала.</td></tr>`;
+        return;
+    }
+
     const { data: students, error: studentsError } = await supabaseClient
         .from('students')
         .select('*')
         .eq('class_name', selectedClass)
         .order('last_name');
-        
+
     if (studentsError) {
         console.error('Ошибка загрузки учеников:', studentsError);
+        showToast('Ошибка загрузки учеников');
         currentStudents = [];
     } else {
         currentStudents = students || [];
     }
 
-    // 2. Загружаем оценки за текущий месяц из базы (журнал)
     const startDate = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-01`;
     const endDate = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${daysInMonth}`;
-    
-    const { data: journalData, error: journalError } = await supabaseClient
+
+    let journalQuery = supabaseClient
         .from('journal')
         .select('*')
         .eq('class_name', selectedClass)
-        .eq('subject', finalSubject)
         .gte('date', startDate)
         .lte('date', endDate);
 
-    if (journalError) console.error('Ошибка загрузки оценок:', journalError);
-
-    // 3. Шапка таблицы
-    while (journalHeadRow.children.length > 1) journalHeadRow.removeChild(journalHeadRow.lastChild);
-    for (let day = 1; day <= daysInMonth; day++) {
-        const th = document.createElement('th');
-        th.className = 'journal-day-header';
-        th.textContent = day;
-        journalHeadRow.appendChild(th);
+    if (selectedSubject) {
+        journalQuery = journalQuery.eq('subject', selectedSubject);
     }
-    
-    const thAbsent = document.createElement('th');
-    thAbsent.style.padding = '12px 15px';
-    thAbsent.style.borderBottom = '1px solid rgba(255,255,255,0.1)';
-    thAbsent.textContent = 'Н (всего)';
-    journalHeadRow.appendChild(thAbsent);
 
-    // 4. Строки
-    journalBody.innerHTML = '';
+    const { data: journalData, error: journalError } = await journalQuery;
+    if (journalError) {
+        console.error('Ошибка загрузки оценок:', journalError);
+    }
 
     if (currentStudents.length === 0) {
-        journalBody.innerHTML = `<tr><td colspan="${daysInMonth + 2}" style="text-align:center; padding: 30px; color: #94a3b8;">В классе ${selectedClass} пока нет учеников.</td></tr>`;
+        journalBody.innerHTML = `<tr><td colspan="${daysInMonth + 2}" style="text-align:center; padding:30px; color:#94a3b8;">В классе ${selectedClass} пока нет учеников.</td></tr>`;
         return;
     }
 
     currentStudents.forEach(student => {
         const tr = document.createElement('tr');
-        
+
         const nameTd = document.createElement('td');
-        nameTd.innerHTML = `<strong>${student.last_name}</strong> ${student.first_name}`;
-        nameTd.style.cssText = 'position:sticky; left:0; background:#101827; z-index:5; padding:12px 15px;';
+        nameTd.innerHTML = `<strong>${student.last_name || ''}</strong> ${student.first_name || ''}`;
+        nameTd.style.cssText = 'position:sticky; left:0; background:#101827; z-index:5; padding:12px 15px; border-bottom:1px solid rgba(255,255,255,0.06);';
         tr.appendChild(nameTd);
 
         let absentCount = 0;
@@ -1839,14 +2652,10 @@ async function loadJournal() {
         for (let day = 1; day <= daysInMonth; day++) {
             const td = document.createElement('td');
             td.className = 'journal-cell';
-            
+            td.style.cssText = 'padding:10px 8px; text-align:center; border-bottom:1px solid rgba(255,255,255,0.06); cursor:pointer;';
+
             const dateStr = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-            
-            // Ищем оценку в загруженных данных из базы
-            const cellRecord = journalData?.find(j => 
-                j.student_id === student.id && j.date === dateStr
-            );
-            
+            const cellRecord = (journalData || []).find(j => j.student_id === student.id && j.date === dateStr);
             const savedValue = cellRecord ? cellRecord.value : '';
             td.textContent = savedValue;
             if (savedValue) {
@@ -1856,8 +2665,7 @@ async function loadJournal() {
 
             td.addEventListener('click', (e) => {
                 e.stopPropagation();
-                openGradeMenu(td, student.id, finalSubject, selectedClass, dateStr, () => {
-                    // Пересчитываем прогулы
+                openGradeMenu(td, student.id, selectedSubject || 'Урок', selectedClass, dateStr, () => {
                     let newCount = 0;
                     tr.querySelectorAll('.journal-cell').forEach(c => {
                         if (c.getAttribute('data-val') === 'Н') newCount++;
@@ -1865,13 +2673,14 @@ async function loadJournal() {
                     tr.querySelector('.absent-total').textContent = newCount;
                 });
             });
+
             tr.appendChild(td);
         }
 
         const absentTd = document.createElement('td');
         absentTd.className = 'absent-total';
         absentTd.textContent = absentCount;
-        absentTd.style.cssText = 'padding:12px 15px; font-weight:bold; color:#fca5a5; background:rgba(239,68,68,0.05);';
+        absentTd.style.cssText = 'padding:12px 15px; font-weight:bold; color:#fca5a5; background:rgba(239,68,68,0.05); border-bottom:1px solid rgba(255,255,255,0.06);';
         tr.appendChild(absentTd);
 
         journalBody.appendChild(tr);
@@ -1883,32 +2692,31 @@ function openGradeMenu(cell, studentId, subject, className, dateStr, onUpdate) {
 
     const menu = document.createElement('div');
     menu.className = 'grade-dropdown';
-    
+
     const grades = ['10', '9', '8', '7', '6', '5', '4', '3', '2', '1', 'Н'];
-    const colors = { '10':'yellow', '9':'yellow', '8':'green', '7':'green', '6':'pink', '5':'pink', '4':'pink', '3':'red', '2':'red', '1':'red', 'Н':'absent' };
+    const colors = { '10': 'yellow', '9': 'yellow', '8': 'green', '7': 'green', '6': 'pink', '5': 'pink', '4': 'pink', '3': 'red', '2': 'red', '1': 'red', 'Н': 'absent' };
 
     grades.forEach(g => {
         const opt = document.createElement('div');
         opt.className = `grade-option grade-${colors[g]}`;
         opt.textContent = g;
-        
+
         opt.addEventListener('click', async (e) => {
             e.stopPropagation();
-            
-            // Сохраняем в Supabase
+
             const { error } = await supabaseClient
                 .from('journal')
-                .upsert({ 
-                    student_id: studentId, 
-                    subject: subject, 
-                    class_name: className, 
-                    date: dateStr, 
-                    value: g 
+                .upsert({
+                    student_id: studentId,
+                    subject: subject,
+                    class_name: className,
+                    date: dateStr,
+                    value: g
                 }, { onConflict: 'student_id, subject, class_name, date' });
-                
+
             if (error) {
-                console.error("Ошибка сохранения:", error);
-                alert("Не удалось сохранить оценку: " + error.message);
+                console.error('Ошибка сохранения:', error);
+                showToast('Не удалось сохранить оценку: ' + error.message);
                 return;
             }
 
@@ -1920,7 +2728,6 @@ function openGradeMenu(cell, studentId, subject, className, dateStr, onUpdate) {
         menu.appendChild(opt);
     });
 
-    // Кнопка очистки (удаление из базы)
     const clearOpt = document.createElement('div');
     clearOpt.className = 'grade-option';
     clearOpt.style.color = '#94a3b8';
@@ -1928,8 +2735,7 @@ function openGradeMenu(cell, studentId, subject, className, dateStr, onUpdate) {
     clearOpt.textContent = 'Очистить';
     clearOpt.addEventListener('click', async (e) => {
         e.stopPropagation();
-        
-        // Удаляем запись из базы
+
         const { error } = await supabaseClient
             .from('journal')
             .delete()
@@ -1939,8 +2745,8 @@ function openGradeMenu(cell, studentId, subject, className, dateStr, onUpdate) {
             .eq('date', dateStr);
 
         if (error) {
-            console.error("Ошибка удаления:", error);
-            alert("Не удалось удалить оценку: " + error.message);
+            console.error('Ошибка удаления:', error);
+            showToast('Не удалось удалить оценку: ' + error.message);
             return;
         }
 
@@ -1968,80 +2774,7 @@ document.addEventListener('click', () => {
 
 if (btnManageStudents) {
     btnManageStudents.addEventListener('click', () => {
-        const modal = document.createElement('div');
-        modal.className = 'modal-students';
-        modal.innerHTML = `
-            <div class="modal-students-content">
-                <h2 style="color:white; margin-bottom:15px; font-size:18px;">Ученики</h2>
-                          <div id="studentListModal" style="max-height:300px; overflow-y:auto; margin-bottom:15px;">
-                ${currentStudents.length === 0 
-                    ? '<div style="color:#94a3b8; text-align:center; padding:10px;">Список пуст</div>' 
-                    : currentStudents.map(s => `
-                        <div class="student-item">
-                            <span>${s.last_name} ${s.first_name}</span>
-                            <button class="btn-delete-student" data-id="${s.id}">✕</button>
-                        </div>
-                    `).join('')}
-            </div>
-                
-                <h3 style="color:#94a3b8; margin-bottom:10px; font-size:14px;">Добавить нового</h3>
-                <div style="display:flex; gap:8px; flex-direction:column;">
-                    <input type="text" id="newSurname" placeholder="Фамилия" style="padding:10px; border-radius:8px; border:1px solid rgba(255,255,255,0.1); background:#0f172a; color:white;">
-                    <input type="text" id="newName" placeholder="Имя" style="padding:10px; border-radius:8px; border:1px solid rgba(255,255,255,0.1); background:#0f172a; color:white;">
-                    <button id="btnAddStudent" style="padding:10px; background:#2563eb; color:white; border:none; border-radius:8px; cursor:pointer;">Добавить в базу</button>
-                    <button id="btnCloseModal" style="padding:10px; background:transparent; color:#94a3b8; border:1px solid rgba(255,255,255,0.1); border-radius:8px; cursor:pointer; margin-top:5px;">Закрыть</button>
-                </div>
-            </div>
-        `;
-        document.body.appendChild(modal);
-
-        modal.querySelectorAll('.btn-delete-student').forEach(btn => {
-            btn.addEventListener('click', async () => {
-                const id = btn.dataset.id;
-                if (id.startsWith('s')) return alert('Тестовых учеников удалять нельзя');
-                
-                await supabaseClient.from('students').delete().eq('id', id);
-                modal.remove();
-                loadJournal();
-            });
-        });
-
-                      modal.querySelector('#btnAddStudent').addEventListener('click', async () => {
-            const last_name = modal.querySelector('#newSurname').value.trim();
-            const first_name = modal.querySelector('#newName').value.trim();
-            
-            // Берем текущий выбранный класс, если его нет — ставим 7-А по умолчанию
-            const class_name = document.getElementById('journalClass')?.value || '7-А';
-
-            if (!last_name || !first_name) {
-                return alert('Введите имя и фамилию');
-            }
-
-            // Блокируем кнопку на время запроса
-            const btn = modal.querySelector('#btnAddStudent');
-            btn.textContent = 'Добавление...';
-            btn.disabled = true;
-
-            const { data, error } = await supabaseClient
-                .from('students')
-                .insert([{ last_name, first_name, class_name: class_name }])
-                .select();
-
-            if (error) {
-                console.error('Ошибка добавления:', error);
-                alert('Ошибка базы: ' + error.message);
-                btn.textContent = 'Добавить в базу';
-                btn.disabled = false;
-                return;
-            }
-
-            // Успешно добавили
-            console.log('Ученик добавлен:', data);
-            modal.remove();
-            loadJournal(); // Перезагружаем таблицу
-        });
-
-        modal.querySelector('#btnCloseModal').addEventListener('click', () => modal.remove());
+        showToast('Раздел управления учениками очищен');
     });
 }
 
@@ -2114,21 +2847,9 @@ mainMenuScreen.hidden = true;
 if (journalScreen) journalScreen.hidden = true;
 if (profileSuggestions) profileSuggestions.hidden = true;
 
-// Восстанавливаем выбранный класс и предмет из памяти браузера
-const savedJournalClass = localStorage.getItem('journal_selected_class');
-const savedJournalSubject = localStorage.getItem('journal_selected_subject');
-
-if (savedJournalClass && journalClass) {
-    // Если класс есть в списке опций, выбираем его
-    const classOption = Array.from(journalClass.options).find(opt => opt.value === savedJournalClass);
-    if (classOption) journalClass.value = savedJournalClass;
-}
-
-if (savedJournalSubject && journalSubject) {
-    // Если предмет есть в списке опций, выбираем его
-    const subjectOption = Array.from(journalSubject.options).find(opt => opt.value === savedJournalSubject);
-    if (subjectOption) journalSubject.value = savedJournalSubject;
-}
+// Очищаем сохранённые класс и предмет журнала
+localStorage.removeItem('journal_selected_class');
+localStorage.removeItem('journal_selected_subject');
 
 setAuthMode('login');
 restoreSession();
