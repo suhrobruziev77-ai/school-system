@@ -57,10 +57,10 @@
                 Войдите в свой аккаунт или создайте новый
             </p>
 
-            <!-- ПЕРЕКЛЮЧЕНИЕ ВХОДА И РЕГИСТРАЦИИ -->
-            <div class="auth-tabs">
+            <!-- ОКНО ВХОДА -->
+            <div class="auth-tabs" hidden>
                 <button class="auth-tab active" id="loginTab" type="button">Вход</button>
-                <button class="auth-tab" id="registerTab" type="button">Регистрация</button>
+                <button class="auth-tab" id="registerTab" type="button" hidden>Регистрация</button>
             </div>
 
             <!-- ФОРМА -->
@@ -88,20 +88,7 @@
                            placeholder="+992 12 345 6789" autocomplete="tel">
                 </div>
 
-                <!-- ДОЛЖНОСТЬ -->
-                <div class="auth-field" id="roleField" hidden>
-                    <label for="authRole">Должность</label>
-                    <select id="authRole" required>
-                        <option value="" selected disabled>Выберите должность</option>
-                        <option value="director" id="directorOption">Директор</option>
-                        <option value="deputy">Завуч</option>
-                        <option value="teacher">Учитель</option>
-                        <option value="staff">Техперсонал</option>
-                    </select>
-                    <div id="directorUnavailable" hidden>
-                        Должность директора уже занята
-                    </div>
-                </div>
+                
 
                 <!-- ПАРОЛЬ -->
                 <div class="auth-field">
@@ -139,14 +126,7 @@
             </div>
 
             <!-- Сетка для плиток -->
-            <div id="tilesGrid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 20px;">
-                <button class="menu-tile" onclick="alert('Раздел в разработке')">Список сотрудников</button>
-                <button class="menu-tile" onclick="alert('Раздел в разработке')">Отчеты</button>
-                <button class="menu-tile" onclick="alert('Раздел в разработке')">Расписание</button>
-                <button class="menu-tile" onclick="alert('Раздел в разработке')">Замены</button>
-                <button class="menu-tile" onclick="alert('Раздел в разработке')">Мой класс</button>
-                <button class="menu-tile" onclick="alert('Раздел в разработке')">База знаний</button>
-            </div>
+            <div id="tilesGrid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 20px;"></div>
         </section>
 
         <!-- ЭКРАН ЖУРНАЛА -->
@@ -194,16 +174,7 @@
             </div>
         </section>
 
-        <!-- КРУГЛАЯ КНОПКА ЖУРНАЛА -->
-        <button id="journalFab" type="button" style="
-            position: fixed; bottom: 30px; right: 30px; z-index: 100;
-            width: 60px; height: 60px; border-radius: 50%;
-            background: linear-gradient(135deg, #3b82f6, #2563eb);
-            color: white; font-size: 24px; border: none; cursor: pointer;
-            box-shadow: 0 8px 25px rgba(37, 99, 235, 0.4);
-            display: none; align-items: center; justify-content: center;
-            transition: transform 0.2s;
-        " title="Журнал">📖</button>
+      
 
         <!-- ОКНО ПОДТВЕРЖДЕНИЯ СОХРАНЕНИЯ -->
         <div class="confirm-overlay" id="saveConfirmModal" hidden>
