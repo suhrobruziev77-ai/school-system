@@ -1771,7 +1771,7 @@ function openDatabaseModal(canEdit) {
                         return showToast('Аккаунт с такими фамилией и именем уже создан');
                     }
 
-                    const newId = 'hr-' + Date.now();
+                    const newId = crypto.randomUUID();
                     const updatedAccounts = getPreapprovedStaff().concat([{
                         id: newId,
                         first_name,
