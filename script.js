@@ -345,9 +345,42 @@ function openJournalScreen() {
     localStorage.setItem(CURRENT_SCREEN_KEY, 'journal');
     localStorage.removeItem(LAST_OPENED_MODAL_KEY);
 
+    const backBtn = document.getElementById('backFromJournal');
+    if (backBtn) {
+        backBtn.onclick = () => {
+            if (journal) journal.hidden = true;
+            if (mainMenu) mainMenu.hidden = false;
+            localStorage.setItem(CURRENT_SCREEN_KEY, 'menu');
+        };
+    }
+
     const assignments = getJournalAssignmentsForCurrentUser(currentProfile);
     
     const journalClassSelect = document.getElementById('journalClass');
+    const journalSubjectSelect = document.getElementById('journalSubject');
+
+    const updateSubjectsList = () => {
+        if (!journalSubjectSelect) return;
+        const selectedClass = journalClassSelect ? journalClassSelect.value : '';
+        const classObj = assignments.find(a => a.className === selectedClass);
+        
+        journalSubjectSelect.innerHTML = '';
+        if (classObj && classObj.subjects.length > 0) {
+            classObj.subjects.forEach(subj => {
+                const opt = document.createElement('option');
+                opt.value = subj.name;
+                opt.textContent = subj.name;
+                journalSubjectSelect.appendChild(opt);
+            });
+        } else {
+            const opt = document.createElement('option');
+            opt.value = '';
+            opt.textContent = 'Нет предметов';
+            journalSubjectSelect.appendChild(opt);
+        }
+        loadJournal();
+    };
+
     if (journalClassSelect) {
         journalClassSelect.innerHTML = '';
         assignments.forEach(item => {
@@ -356,27 +389,18 @@ function openJournalScreen() {
             opt.textContent = item.className;
             journalClassSelect.appendChild(opt);
         });
+        
         if (assignments.length === 0) {
             const opt = document.createElement('option');
             opt.value = '';
             opt.textContent = 'Нет назначенных классов';
             journalClassSelect.appendChild(opt);
         }
+        
+        journalClassSelect.onchange = updateSubjectsList;
     }
 
-    if (journalSubject) {
-        journalSubject.innerHTML = '';
-        const allSubjects = new Set();
-        assignments.forEach(a => a.subjects.forEach(s => allSubjects.add(s.name)));
-        allSubjects.forEach(subj => {
-            const opt = document.createElement('option');
-            opt.value = subj;
-            opt.textContent = subj;
-            journalSubject.appendChild(opt);
-        });
-    }
-
-    loadJournal();
+    updateSubjectsList();
 }
 
 async function loadJournal() {
@@ -385,10 +409,12 @@ async function loadJournal() {
     journalMonthTitle.textContent = `${MONTH_NAMES[currentMonth]} ${currentYear}`;
     daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
     
-    const selectedClass = journalClass.value;
-    if (!selectedClass) {
+    const selectedClass = journalClass ? journalClass.value : '';
+    const selectedSubject = journalSubject ? journalSubject.value : '';
+
+    if (!selectedClass || !selectedSubject) {
         journalHeadRow.innerHTML = '<th style="padding: 12px 15px; border-bottom: 1px solid rgba(255,255,255,0.1);">Ученик</th>';
-        journalBody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding: 30px; color: #94a3b8;">У вас пока нет назначенных классов. Обратитесь к администрации.</td></tr>';
+        journalBody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding: 30px; color: #94a3b8;">Выберите класс и предмет.</td></tr>';
         return;
     }
 
