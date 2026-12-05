@@ -555,7 +555,111 @@ function openStaffListModal(role) {
     renderList();
 }
 
- 
+async function openColleaguesModal() {
+    document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
+    localStorage.setItem(LAST_OPENED_MODAL_KEY, 'colleagues');
+
+    try {
+        const sbProfiles = await fetchSupabaseProfilesForHr();
+        // ...
+        if (Array.isArray(sbProfiles) && sbProfiles.length > 0) {
+            const extraDb = getExtraSchoolDb();
+            const deletedKeys = new Set(Array.isArray(extraDb?.deletedStaffKeys) ? extraDb.deletedStaffKeys : []);
+            const merged = [...(extraDb.staffNotes || [])];
+            sbProfiles.forEach(person => {
+                const fName = (person.first_name || '').trim();
+                const lName = (person.last_name || '').trim();
+                if (!fName && !lName) return;
+                const key = normalizePersonKey(fName, lName);
+                if (deletedKeys.has(key) && !isLockedDirector(person)) return;
+                const idx = merged.findIndex(m => normalizePersonKey(m.first_name, m.last_name) === key);
+                if (idx === -1) {
+                    merged.push({
+                        id: person.id || ('sync-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6)),
+                        first_name: fName,
+                        last_name: lName,
+                        phone: person.phone || '',
+                        role: person.role === 'director' ? 'deputy' : (person.role || 'teacher'),
+                        password: person.password || '',
+                        loadSlots: [],
+                        load: 'Не назначена'
+                    });
+                }
+            });
+            extraDb.staffNotes = normalizeDirectorsList(merged);
+            saveExtraSchoolDb(extraDb);
+        }
+    } catch {}
+
+    const { employees, technicalStaff } = getStaffRecordsByGroup(currentProfile);
+    let searchText = '';
+
+    const screen = document.createElement('div');
+    screen.className = 'db-screen-overlay';
+    screen.innerHTML = `
+        <div class="db-screen-header">
+            <div style="display:flex; align-items:center; gap:14px;">
+                <button type="button" class="back-button" id="closeColleaguesScreenBtn" style="margin:0;"><span>←</span> Назад</button>
+                <h1 style="margin:0; font-size:24px;">Мои коллеги</h1>
+            </div>
+            <input type="text" id="colleaguesSearchInput" class="db-inline-input" style="max-width:260px;" placeholder="Поиск по фамилии, имени, должности...">
+        </div>
+
+        <div id="colleaguesListsBody" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:16px; align-items:start;"></div>
+    `;
+
+    document.body.appendChild(screen);
+    const listContainer = screen.querySelector('#colleaguesListContainer');
+    const searchInput = screen.querySelector('#colleaguesSearchInput');
+
+    const renderList = () => {
+        const q = searchText.trim().toLowerCase();
+        const filtered = colleagues.filter(person => {
+            if (!q) return true;
+            const roleTitle = ROLE_LABELS[person.role] || person.role || '';
+            const hay = `${person.last_name || ''} ${person.first_name || ''} ${person.name || ''} ${roleTitle} ${person.phone || ''}`.toLowerCase();
+            return hay.includes(q);
+        });
+
+        const listContainer = screen.querySelector('#colleaguesListsBody');
+        const filterRows = (rows) => {
+            if (!q) return rows;
+            return rows.filter(person => {
+                const roleTitle = ROLE_LABELS[person.role] || person.role || '';
+                const hay = `${person.last_name || ''} ${person.first_name || ''} ${person.name || ''} ${person.phone || ''} ${roleTitle}`.toLowerCase();
+                return hay.includes(q);
+            });
+        };
+        const buildSectionHtml = (title, rows, emptyText) => `
+            <div class="db-card">
+                <h3 class="db-card-title">${title} (${rows.length})</h3>
+                <div style="display:flex; flex-direction:column; gap:8px;">
+                    ${rows.length
+                        ? rows.map(renderMinimalPersonCard).join('')
+                        : `<p style="color:#94a3b8; font-size:13px; margin:0;">${emptyText}</p>`
+                    }
+                </div>
+            </div>
+        `;
+        const { employees, technicalStaff } = getStaffRecordsByGroup(currentProfile);
+        const filteredEmployees = filterRows(employees);
+        const filteredTechnical = filterRows(technicalStaff);
+        listContainer.innerHTML =
+            buildSectionHtml('Список сотрудников', filteredEmployees, 'Список сотрудников пуст.') +
+            buildSectionHtml('Список техперсонала', filteredTechnical, 'Список техперсонала пуст.');
+        return;
+
+        listContainer.innerHTML = filtered.map(renderMinimalPersonCard).join('');
+    };
+
+    searchInput?.addEventListener('input', () => {
+        searchText = searchInput.value;
+        renderList();
+    });
+
+    screen.querySelector('#closeColleaguesScreenBtn')?.addEventListener('click', () => screen.remove());
+    renderList();
+}
 
 function openColleaguesModal() {
     document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
