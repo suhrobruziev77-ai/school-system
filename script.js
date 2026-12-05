@@ -392,30 +392,20 @@ async function loadJournal() {
         return;
     }
 
-    const classNumber = parseInt(selectedClass.split('-')[0], 10) || 1;
-    const isJunior = classNumber <= 4;
-
-    const { data: students, error: studentsError } = await supabaseClient
-        .from('students').select('*').eq('class_name', selectedClass).order('last_name');
-        
-    if (studentsError) currentStudents = [];
-    else currentStudents = students || [];
-
-    const startDate = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-01`;
-    const endDate = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${daysInMonth}`;
-    
-    const { data: journalData } = await supabaseClient
-        .from('journal').select('*').eq('class_name', selectedClass).gte('date', startDate).lte('date', endDate);
-
+    // 3. Генерируем шапку таблицы (только учебные дни)
     while (journalHeadRow.children.length > 1) journalHeadRow.removeChild(journalHeadRow.lastChild);
     
-    const validDays = [];
+    const validDays = []; // Массив для хранения дней, которые будут в таблице
+    
     for (let day = 1; day <= daysInMonth; day++) {
         const date = new Date(currentYear, currentMonth, day);
-        const dayOfWeek = date.getDay();
-        if (isJunior) { if (dayOfWeek === 0 || dayOfWeek === 6) continue; } 
-        else { if (dayOfWeek === 0) continue; }
+        const dayOfWeek = date.getDay(); // 0 - Воскресенье, 6 - Суббота
+
+        // Воскресенье — выходной для ВСЕХ классов
+        if (dayOfWeek === 0) continue; 
+
         validDays.push(day);
+
         const th = document.createElement('th');
         th.className = 'journal-day-header';
         th.textContent = day;
