@@ -110,45 +110,62 @@
             </form>
         </section>
 
-        <!-- ГЛАВНОЕ МЕНЮ -->
-        <section class="main-menu-screen" id="mainMenuScreen" hidden>
-            <div class="main-menu-header" style="display: flex; align-items: center; justify-content: space-between; width: 100%; margin-bottom: 30px;">
+                <!-- ЭКРАН ЖУРНАЛА -->
+        <section class="main-menu-screen" id="journalScreen" hidden style="display: flex; flex-direction: column; padding: 25px 20px;">
+            
+            <!-- Шапка журнала -->
+            <div class="main-menu-header" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; width: 100%;">
                 <div style="display: flex; align-items: center; gap: 15px;">
-                                       <!-- Кнопка профиля -->
-                    <button id="profileButton" type="button" style="width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(96, 165, 250, 0.4); background: rgba(59, 130, 246, 0.2); color: #93c5fd; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 20px;">
-                        👤
-                    </button>
-                    <h1 style="margin: 0;">Главное меню</h1>
-                </div>
-                
-                <!-- Сюда выводится имя пользователя -->
-                <span id="userNameDisplay" style="color: #60a5fa; font-weight: 500; font-size: 18px; white-space: nowrap;"></span>
-            </div>
-
-            <!-- Сетка для плиток -->
-            <div id="tilesGrid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 20px;"></div>
-        </section>
-
-       <!-- ЭКРАН ЖУРНАЛА -->
-        <section class="main-menu-screen" id="journalScreen" hidden>
-            <div class="main-menu-header" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px;">
-                <div style="display: flex; align-items: center; gap: 15px;">
-                    <button class="back-button" id="backFromJournal" type="button">
+                    <button class="back-button" id="backFromJournal" type="button" style="margin: 0;">
                         <span>←</span> Назад
                     </button>
-                    <h1 style="margin: 0;">Журнал</h1>
+                    <h1 style="margin: 0; font-size: 24px;">Журнал</h1>
                 </div>
-                <span id="journalMonthTitle" style="color: #93c5fd; font-weight: 600; font-size: 16px;"></span>
+                
+                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                    <span id="journalMonthTitle" style="color: #93c5fd; font-weight: 600; font-size: 16px;"></span>
+                    
+                    <select id="journalClass" class="class-modal-select" style="max-width: 150px; height: 40px; padding: 0 10px;">
+                        <option value="1-А">1-А</option>
+                        <option value="2-А">2-А</option>
+                        <option value="3-А">3-А</option>
+                        <option value="4-А">4-А</option>
+                        <option value="5-А">5-А</option>
+                        <option value="6-А">6-А</option>
+                        <option value="7-А">7-А</option>
+                        <option value="7-Б">7-Б</option>
+                        <option value="7-В">7-В</option>
+                        <option value="7-Г">7-Г</option>
+                        <option value="8-А">8-А</option>
+                        <option value="9-А">9-А</option>
+                        <option value="10-А">10-А</option>
+                        <option value="11-А">11-А</option>
+                    </select>
+
+                    <select id="journalSubject" class="class-modal-select" style="max-width: 150px; height: 40px; padding: 0 10px;">
+                        <option value="Алгебра">Алгебра</option>
+                        <option value="Геометрия">Геометрия</option>
+                        <option value="Физика">Физика</option>
+                    </select>
+
+                    <button id="btnManageStudents" type="button" class="class-btn-primary" style="height: 40px; padding: 0 16px; font-size: 13px;">
+                        ⚙️ Ученики
+                    </button>
+                </div>
             </div>
 
-            <div style="overflow: auto; background: rgba(255, 255, 255, 0.02); border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.05); max-height: 70vh;">
+            <!-- Таблица журнала -->
+            <div style="overflow: auto; background: rgba(255, 255, 255, 0.02); border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.05); max-height: calc(100vh - 180px);">
                 <table id="journalTable" style="width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap;">
                     <thead style="background: rgba(59, 130, 246, 0.1); color: #93c5fd; position: sticky; top: 0; z-index: 10;">
                         <tr id="journalHeadRow">
                             <th style="padding: 12px 15px; border-bottom: 1px solid rgba(255,255,255,0.1); position: sticky; left: 0; background: #101827; z-index: 12;">Ученик</th>
+                            <!-- Столбцы с датами генерируются в JS -->
                         </tr>
                     </thead>
-                    <tbody id="journalBody"></tbody>
+                    <tbody id="journalBody">
+                        <!-- Строки учеников генерируются в JS -->
+                    </tbody>
                 </table>
             </div>
         </section>
