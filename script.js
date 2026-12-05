@@ -3164,5 +3164,88 @@ function logout() {
     mainMenuScreen.hidden = true;
     journalScreen.hidden = true;
 }
+function openMyLoadModal() {
+    document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
+
+    const hrRecord = getCurrentUserHrRecord(currentProfile);
+    const loadSlots = hrRecord?.loadSlots || [];
+    const homeroomClass = hrRecord?.homeroomClass || '';
+
+    // Группируем нагрузку по классам
+    const classMap = {};
+    let totalHours = 0;
+
+    loadSlots.forEach(slot => {
+        const parts = String(slot).split('•').map(p => p.trim());
+        const cls = parts[0] || '—';
+        const subj = parts[1] || '—';
+        const hrsStr = parts[2] || '0ч';
+        const hrsNum = parseInt(hrsStr.replace(/\D/g, ''), 10) || 0;
+
+        if (!classMap[cls]) classMap[cls] = { subjects: [], hours: 0 };
+        classMap[cls].subjects.push({ name: subj, hours: hrsNum });
+        classMap[cls].hours += hrsNum;
+        totalHours += hrsNum;
+    });
+
+    const sortedClasses = Object.keys(classMap).sort((a, b) => a.localeCompare(b, 'ru', { numeric: true }));
+
+    const screen = document.createElement('div');
+    screen.className = 'db-screen-overlay';
+    screen.innerHTML = `
+        <div class="db-screen-header" style="margin-bottom: 20px;">
+            <div style="display:flex; align-items:center; gap:14px;">
+                <button type="button" class="back-button" id="closeMyLoadBtn" style="margin:0;"><span>←</span> Назад</button>
+                <h1 style="margin:0; font-size:24px;">Моя нагрузка</h1>
+            </div>
+            <div style="background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(96, 165, 250, 0.3); padding: 8px 16px; border-radius: 10px; color: #93c5fd; font-weight: 600;">
+                Всего часов: ${totalHours + (homeroomClass ? 1 : 0)} ч
+            </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px;">
+            ${homeroomClass ? `
+                <div style="background: linear-gradient(135deg, rgba(59, 130, 246, 0.15), rgba(37, 99, 235, 0.1)); border: 1px solid rgba(96, 165, 250, 0.3); border-radius: 14px; padding: 16px; grid-column: 1 / -1;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                        <strong style="color:#60a5fa; font-size:16px; display:flex; align-items:center; gap:8px;">
+                            <span>👑</span> Классное руководство
+                        </strong>
+                        <span style="color:#93c5fd; font-weight:600;">+1 ч</span>
+                    </div>
+                    <p style="margin:0; color:#cbd5e1; font-size:13px;">Вы являетесь классным руководителем <strong style="color:#f8fafc;">${homeroomClass}</strong> класса.</p>
+                </div>
+            ` : ''}
+
+            ${sortedClasses.length > 0 ? sortedClasses.map(cls => `
+                <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px; padding: 16px; display: flex; flex-direction: column;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding-bottom: 10px; margin-bottom: 12px;">
+                        <strong style="color:#f8fafc; font-size:16px;">${cls}</strong>
+                        <span style="background: rgba(59, 130, 246, 0.15); color:#60a5fa; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 600;">
+                            ${classMap[cls].hours} ч
+                        </span>
+                    </div>
+                    <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                        ${classMap[cls].subjects.map(s => `
+                            <div style="background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.05); padding: 6px 10px; border-radius: 8px; font-size: 13px; color: #cbd5e1; display: flex; align-items: center; gap: 6px;">
+                                <span>${s.name}</span>
+                                <span style="color: #93c5fd; font-size: 11px; background: rgba(59, 130, 246, 0.15); padding: 1px 5px; border-radius: 4px;">${s.hours}ч</span>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+            `).join('') : `
+                <div style="grid-column: 1 / -1; padding: 30px; text-align: center; background: rgba(255,255,255,0.02); border-radius: 14px; border: 1px dashed rgba(255,255,255,0.1);">
+                    <p style="color:#94a3b8; font-size:14px; margin:0;">У вас пока нет назначенных учебных часов. Обратитесь к администрации.</p>
+                </div>
+            `}
+        </div>
+    `;
+
+    document.body.appendChild(screen);
+
+    screen.querySelector('#closeMyLoadBtn').addEventListener('click', () => {
+        screen.remove();
+    });
+}
 setAuthMode('login');
 restoreSession();
