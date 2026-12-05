@@ -57,16 +57,10 @@
                 Войдите в свой аккаунт или создайте новый
             </p>
 
-            <!-- ОКНО ВХОДА -->
-            <div class="auth-tabs" hidden>
-                <button class="auth-tab active" id="loginTab" type="button">Вход</button>
-                <button class="auth-tab" id="registerTab" type="button" hidden>Регистрация</button>
-            </div>
-
             <!-- ФОРМА -->
             <form id="authForm" autocomplete="on">
 
-                               <!-- ФАМИЛИЯ -->
+                <!-- ФАМИЛИЯ -->
                 <div class="auth-field" id="surnameField" style="position: relative;">
                     <label for="authSurname">Фамилия</label>
                     <input type="text" id="authSurname" placeholder="Фамилия"
@@ -81,14 +75,12 @@
                            autocomplete="given-name" required>
                 </div>
 
-                <!-- НОМЕР ТЕЛЕФОНА -->
+                <!-- НОМЕР ТЕЛЕФОНА (скрыт) -->
                 <div class="auth-field" id="phoneField" hidden>
                     <label for="authPhone">Номер телефона</label>
                     <input type="tel" id="authPhone"
                            placeholder="+992 12 345 6789" autocomplete="tel">
                 </div>
-
-                
 
                 <!-- ПАРОЛЬ -->
                 <div class="auth-field">
@@ -109,6 +101,7 @@
                 </button>
             </form>
         </section>
+
         <!-- ГЛАВНОЕ МЕНЮ -->
         <section class="main-menu-screen" id="mainMenuScreen" hidden>
             <div class="main-menu-header" style="display: flex; align-items: center; justify-content: space-between; width: 100%; margin-bottom: 30px;">
@@ -128,10 +121,11 @@
                 <span id="userNameDisplay" style="color: #60a5fa; font-weight: 500; font-size: 18px; white-space: nowrap;"></span>
             </div>
 
-            <!-- Сетка для плиток (сюда будут добавляться кнопки) -->
+            <!-- Сетка для плиток -->
             <div id="tilesGrid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 20px;"></div>
         </section>
-                <!-- ЭКРАН ЖУРНАЛА -->
+
+        <!-- ЭКРАН ЖУРНАЛА -->
         <section class="main-menu-screen" id="journalScreen" hidden style="display: flex; flex-direction: column; padding: 25px 20px;">
             
             <!-- Шапка журнала -->
@@ -191,8 +185,6 @@
             </div>
         </section>
 
-      
-
         <!-- ОКНО ПОДТВЕРЖДЕНИЯ СОХРАНЕНИЯ -->
         <div class="confirm-overlay" id="saveConfirmModal" hidden>
             <div class="confirm-card">
@@ -206,7 +198,7 @@
             </div>
         </div>
 
-                <!-- ПАНЕЛЬ ПРОФИЛЯ (выезжает слева) -->
+        <!-- ПАНЕЛЬ ПРОФИЛЯ (выезжает слева) -->
         <div id="profileSidebar" style="
             position: fixed; top: 0; left: -300px; width: 280px; height: 100vh;
             background: #1e293b; border-right: 1px solid rgba(255,255,255,0.1);
@@ -239,6 +231,7 @@
             position: fixed; inset: 0; background: rgba(0,0,0,0.5);
             z-index: 2400; display: none; backdrop-filter: blur(3px);
         "></div>
+        
         <!-- УВЕДОМЛЕНИЯ -->
         <div class="custom-toast" id="customToast" role="status" aria-live="polite"></div>
 
