@@ -545,9 +545,13 @@ async function loginUser() {
         if (!error && data.user) profile = await loadUserProfile(data.user.id);
     }
 
-    if (!profile) return showToast('Неверное имя, фамилия или пароль');
+       if (!profile) return showToast('Неверное имя, фамилия или пароль');
     currentProfile = profile;
     localStorage.setItem(SESSION_NAME_KEY, profile.last_name + ' ' + profile.first_name);
+    
+    // Спрашиваем, сохранить ли профиль на устройстве
+    await promptSaveProfile(profile, password);
+
     showToast('Вход выполнен успешно');
     showMainMenu(profile);
 }
@@ -1528,10 +1532,13 @@ function openDatabaseModal(canEdit) {
                         const displayFullName = `${item.last_name || ''} ${item.first_name || ''}`.trim() || 'Без имени';
                         const isDirector = item.role === 'director' || isLockedDirector(item);
                         return `
-                            <div class="db-row-item">
+                                                       <div class="db-row-item">
                                 <div>
                                     <strong>${displayFullName}</strong> — <span style="color:#93c5fd;">${roleTitle}</span>
-                                    <div style="font-size:12px; color:#94a3b8;">${item.phone ? `Тел: ${item.phone}` : 'Телефон не указан'}</div>
+                                    <div style="font-size:12px; color:#94a3b8;">
+                                        ${item.phone ? `Тел: ${item.phone}` : 'Телефон не указан'}
+                                        ${item.password ? ` • Пароль: <strong style="color:#fca5a5;">${item.password}</strong>` : ''}
+                                    </div>
                                 </div>
                                 ${canEdit ? `
                                     <div style="display:flex; gap:8px;">
@@ -1792,6 +1799,123 @@ authScreen.hidden = true;
 mainMenuScreen.hidden = true;
 if (journalScreen) journalScreen.hidden = true;
 if (profileSuggestions) profileSuggestions.hidden = true;
+/* ========================================
+   14. СОХРАНЕНИЕ ПРОФИЛЯ
+======================================== */
 
+function getSavedProfiles() {
+    try {
+        return JSON.parse(localStorage.getItem(SAVED_PROFILES_KEY)) || [];
+    } catch {
+        return [];
+    }
+}
+
+function saveProfileToDevice(profile, pass) {
+    const profiles = getSavedProfiles();
+    const target = profile.last_name + ' ' + profile.first_name;
+    const idx = profiles.findIndex(p => p.name === target);
+    
+    const cleanProfile = {
+        name: target,
+        password: pass,
+        role: profile.role
+    };
+
+    if (idx >= 0) {
+        profiles[idx] = cleanProfile;
+    } else {
+        profiles.push(cleanProfile);
+    }
+    localStorage.setItem(SAVED_PROFILES_KEY, JSON.stringify(profiles));
+}
+
+async function promptSaveProfile(profile, password) {
+    return new Promise((resolve) => {
+        const targetName = profile.last_name + ' ' + profile.first_name;
+        const isSaved = getSavedProfiles().some(p => p.name === targetName);
+        
+        if (isSaved) {
+            // Если уже сохранен, просто обновляем пароль (если сменился)
+            saveProfileToDevice(profile, password);
+            resolve();
+            return;
+        }
+
+        const modal = document.getElementById('saveConfirmModal');
+        if (!modal) { resolve(); return; }
+
+        modal.hidden = false;
+
+        const btnYes = document.getElementById('confirmSaveYes');
+        const btnNo = document.getElementById('confirmSaveNo');
+
+        const close = () => {
+            modal.hidden = true;
+            btnYes.onclick = null;
+            btnNo.onclick = null;
+            resolve();
+        };
+
+        btnYes.onclick = () => {
+            saveProfileToDevice(profile, password);
+            showToast('Профиль сохранен на этом устройстве');
+            close();
+        };
+
+        btnNo.onclick = close;
+    });
+}
+
+// Автозаполнение при вводе фамилии
+document.getElementById('authSurname')?.addEventListener('input', () => {
+    const surnameVal = document.getElementById('authSurname').value.trim().toLowerCase();
+    const nameVal = document.getElementById('authName').value.trim().toLowerCase();
+    const query = (surnameVal + ' ' + nameVal).trim();
+    
+    const container = document.getElementById('profileSuggestions');
+    if (!container) return;
+
+    if (!query) {
+        container.hidden = true;
+        return;
+    }
+
+    const profiles = getSavedProfiles();
+    const matches = profiles.filter(p => p.name.toLowerCase().includes(query));
+
+    if (matches.length === 0) {
+        container.hidden = true;
+        return;
+    }
+
+    container.innerHTML = matches.map(p => `
+        <button type="button" class="profile-suggestion" data-name="${p.name}" data-pass="${p.password}">
+            👤 ${p.name}
+        </button>
+    `).join('');
+    container.hidden = false;
+
+    container.querySelectorAll('.profile-suggestion').forEach(btn => {
+        btn.onclick = (e) => {
+            e.preventDefault();
+            const fullName = btn.dataset.name;
+            const parts = fullName.split(' ');
+            document.getElementById('authSurname').value = parts[0] || '';
+            document.getElementById('authName').value = parts.slice(1).join(' ') || '';
+            document.getElementById('authPassword').value = btn.dataset.pass;
+            container.hidden = true;
+            document.getElementById('authPassword').focus();
+        };
+    });
+});
+
+// Скрыть подсказки при клике вне
+document.addEventListener('click', (e) => {
+    if (!e.target.closest('#surnameField')) {
+        const container = document.getElementById('profileSuggestions');
+        if (container) container.hidden = true;
+    }
+});
 setAuthMode('login');
 restoreSession();
