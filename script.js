@@ -915,53 +915,8 @@ function openDatabaseModal(canEdit) {
     
     const config = getSchoolDatabaseConfig();
     let extraDb = getExtraSchoolDb();
-        let activeTab = 'classes';
-    let activeGrade = 7;
-    let activeGroup = (config.lettersByGrade[7] || [])[0] || '';
-    let searchQuery = '';
 
-    // --- СИНХРОНИЗАЦИЯ С SUPABASE ---
-    (async () => {
-        try {
-            const { data: sbProfiles } = await supabaseClient.from('profiles').select('*');
-            if (sbProfiles && sbProfiles.length > 0) {
-                let changed = false;
-                sbProfiles.forEach(p => {
-                    const fName = (p.first_name || '').trim();
-                    const lName = (p.last_name || '').trim();
-                    if (!fName || !lName) return;
-                    
-                    const key = normalizePersonKey(fName, lName);
-                    const exists = extraDb.staffNotes.some(s => normalizePersonKey(s.first_name, s.last_name) === key);
-                    
-                    if (!exists) {
-                        extraDb.staffNotes.push({
-                            id: p.id || ('sync-' + Date.now()),
-                            first_name: fName,
-                            last_name: lName,
-                            phone: p.phone || '',
-                            role: p.role || 'teacher',
-                            password: p.password || '',
-                            homeroomClass: '',
-                            loadSlots: [],
-                            load: 'Не назначена'
-                        });
-                        changed = true;
-                    }
-                });
-                
-                if (changed) {
-                    saveExtraSchoolDb(extraDb);
-                    // Перерисовываем вкладку, если мы на ней находимся
-                    if (activeTab === 'staff') renderTabContent();
-                }
-            }
-        } catch (e) {
-            console.error('Ошибка синхронизации:', e);
-        }
-    })();
-    // --------------------------------
-
+    // --- МОДАЛЬНОЕ ОКНО ВЫБОРА НАГРУЗКИ ---
     const openLoadPickerModal = (roleValue, initialSlots, excludeId, onConfirm) => {
         if (roleValue === 'staff') return showToast('Для техперсонала выбор учебных часов и классов недоступен');
         
@@ -1145,6 +1100,11 @@ function openDatabaseModal(canEdit) {
         pickerOverlay.querySelector('#cancelLoadBtn').addEventListener('click', () => pickerOverlay.remove());
         pickerOverlay.addEventListener('click', (e) => { if (e.target === pickerOverlay) pickerOverlay.remove(); });
     };
+
+    let activeTab = 'classes';
+    let activeGrade = 7;
+    let activeGroup = (config.lettersByGrade[7] || [])[0] || '';
+    let searchQuery = '';
 
     const screen = document.createElement('div');
     screen.className = 'db-screen-overlay';
@@ -1400,7 +1360,7 @@ function openDatabaseModal(canEdit) {
             });
 
             contentArea.innerHTML = `
-                                <div class="db-card">
+                <div class="db-card">
                     <h3 class="db-card-title" style="display:flex; justify-content:space-between; align-items:center;">
                         Отдел кадров: добавить/редактировать/удалить
                         ${canEdit ? `<button type="button" class="db-edit-btn" id="syncStaffBtn" style="font-size:12px; padding:6px 12px;">🔄 Синхронизировать с Supabase</button>` : ''}
@@ -1411,7 +1371,7 @@ function openDatabaseModal(canEdit) {
                         const isDirector = item.role === 'director' || isLockedDirector(item);
                         const cleanPhone = item.phone ? item.phone.replace(/[^+\d]/g, '') : '';
                         return `
-                                                       <div class="db-row-item">
+                            <div class="db-row-item">
                                 <div>
                                     <strong>${displayFullName}</strong> — <span style="color:#93c5fd;">${roleTitle}</span>
                                     <div style="font-size:12px; color:#94a3b8;">
@@ -1433,7 +1393,7 @@ function openDatabaseModal(canEdit) {
                     ${canEdit ? `
                         <div style="margin-top: 20px; padding-top: 15px; border-top: 1px dashed rgba(255,255,255,0.1);">
                             <h4 style="color:#f8fafc; margin-bottom:10px; font-size:14px;">Добавить нового сотрудника</h4>
-                                                                                   <div class="db-inline-form" style="flex-wrap: wrap; gap: 10px;">
+                            <div class="db-inline-form" style="flex-wrap: wrap; gap: 10px;">
                                 <input type="text" id="newStaffLast" class="db-inline-input" placeholder="Фамилия" style="flex: 1; min-width: 120px;">
                                 <input type="text" id="newStaffFirst" class="db-inline-input" placeholder="Имя" style="flex: 1; min-width: 120px;">
                                 <input type="text" id="newStaffPhone" class="db-inline-input" placeholder="Телефон" style="flex: 1; min-width: 120px;">
@@ -1468,7 +1428,7 @@ function openDatabaseModal(canEdit) {
                 </div>
             `;
 
-                        if (canEdit) {
+            if (canEdit) {
                 // --- СИНХРОНИЗАЦИЯ ---
                 contentArea.querySelector('#syncStaffBtn')?.addEventListener('click', async () => {
                     const btn = contentArea.querySelector('#syncStaffBtn');
@@ -1518,9 +1478,8 @@ function openDatabaseModal(canEdit) {
                         btn.disabled = false;
                     }
                 });
-                // ----------------------
 
-                                // --- РЕДАКТИРОВАНИЕ СОТРУДНИКА ---
+                // --- РЕДАКТИРОВАНИЕ СОТРУДНИКА ---
                 contentArea.querySelectorAll('[data-edit-staff]').forEach(btn => {
                     btn.addEventListener('click', () => {
                         const idx = Number(btn.dataset.editStaff);
@@ -1635,9 +1594,9 @@ function openDatabaseModal(canEdit) {
                         editOverlay.addEventListener('click', (e) => { if (e.target === editOverlay) editOverlay.remove(); });
                     });
                 });
-                // ----------------------------------
 
                 contentArea.querySelectorAll('[data-del-staff]').forEach(btn => {
+                    btn.addEventListener('click', () => {
                         const i = Number(btn.dataset.delStaff);
                         const target = extraDb.staffNotes[i];
                         if (!target) return;
@@ -1660,7 +1619,7 @@ function openDatabaseModal(canEdit) {
                     });
                 });
 
-                                contentArea.querySelector('#btnPickLoad')?.addEventListener('click', () => {
+                contentArea.querySelector('#btnPickLoad')?.addEventListener('click', () => {
                     openLoadPickerModal('teacher', [], null, (pickedSlots) => {
                         contentArea.querySelector('#newStaffLoadSlots').value = JSON.stringify(pickedSlots);
                         showToast(`Выбрано слотов: ${pickedSlots.length}`);
@@ -1673,7 +1632,6 @@ function openDatabaseModal(canEdit) {
                     contentArea.querySelector('#newHomeroomGroup').style.display = isStaff ? 'none' : 'block';
                     contentArea.querySelector('#newLoadGroup').style.display = isStaff ? 'none' : 'block';
                 });
-                // --------------------------------------
 
                 contentArea.querySelector('#btnAddStaff')?.addEventListener('click', async () => {
                     const last_name = contentArea.querySelector('#newStaffLast').value.trim();
@@ -1692,10 +1650,9 @@ function openDatabaseModal(canEdit) {
                     const isDuplicate = getPreapprovedStaff().some(a => normalizePersonKey(a.first_name, a.last_name) === newKey);
                     if (isDuplicate) return showToast('Сотрудник с таким именем и фамилией уже существует');
 
+                    const homeroomClass = contentArea.querySelector('#newStaffHomeroom').value;
                     const newId = 'hr-' + Date.now();
                     
-                                       const homeroomClass = contentArea.querySelector('#newStaffHomeroom').value;
-
                     extraDb.staffNotes.push({
                         id: newId,
                         first_name,
@@ -1716,7 +1673,7 @@ function openDatabaseModal(canEdit) {
                         phone,
                         role,
                         password,
-                        homeroomClass: ''
+                        homeroomClass: homeroomClass
                     }]);
                     savePreapprovedStaff(updatedAccounts);
 
@@ -1814,7 +1771,6 @@ function openDatabaseModal(canEdit) {
     });
     renderTabContent();
 }
-
 /* ========================================
    12. ПАНЕЛЬ ПРОФИЛЯ И СОХРАНЕНИЕ
 ======================================== */
