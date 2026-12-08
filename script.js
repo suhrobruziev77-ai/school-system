@@ -1231,6 +1231,12 @@ async function openMyClassModal() {
     `;
     document.body.appendChild(screen);
 
+    // --- ИСПРАВЛЕНИЕ КНОПКИ НАЗАД ---
+    screen.querySelector('#closeMyClassBtn').onclick = () => {
+        screen.remove();
+    };
+    // ---------------------------------
+
     const listBody = screen.querySelector('#myClassStudentsBody');
     const statsRow = screen.querySelector('#myClassStats');
 
@@ -1242,7 +1248,7 @@ async function openMyClassModal() {
         .order('last_name');
 
     if (error) {
-        listBody.innerHTML = '<p style="color:red;">Ошибка загрузки</p>';
+        listBody.innerHTML = `<p style="color:#fca5a5;">Ошибка загрузки: ${error.message}</p>`;
         return;
     }
 
@@ -1256,7 +1262,7 @@ async function openMyClassModal() {
     `;
 
     if (!students || students.length === 0) {
-        listBody.innerHTML = `<p style="color:#94a3b8;">В классе ${homeroomClass} пока нет учеников.</p>`;
+        listBody.innerHTML = `<p style="color:#94a3b8;">В классе ${homeroomClass} пока нет учеников. (Проверьте, что класс ученика совпадает с "${homeroomClass}")</p>`;
         return;
     }
 
@@ -1276,8 +1282,6 @@ async function openMyClassModal() {
             </div>
         </div>
     `).join('');
-
-    screen.querySelector('#closeMyClassBtn').onclick = () => screen.remove();
 }
 /* ========================================
    13. БАЗА ДАННЫХ
