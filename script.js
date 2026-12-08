@@ -1404,8 +1404,11 @@ function openDatabaseModal(canEdit) {
             });
 
             contentArea.innerHTML = `
-                <div class="db-card">
-                    <h3 class="db-card-title">Отдел кадров: добавить/редактировать/удалить</h3>
+                                <div class="db-card">
+                    <h3 class="db-card-title" style="display:flex; justify-content:space-between; align-items:center;">
+                        Отдел кадров: добавить/редактировать/удалить
+                        ${canEdit ? `<button type="button" class="db-edit-btn" id="syncStaffBtn" style="font-size:12px; padding:6px 12px;">🔄 Синхронизировать с Supabase</button>` : ''}
+                    </h3>
                     ${list.map((item, realIdx) => {
                         const roleTitle = ROLE_LABELS[item.role] || item.role || 'Сотрудник';
                         const displayFullName = `${item.last_name || ''} ${item.first_name || ''}`.trim() || 'Без имени';
@@ -1451,7 +1454,58 @@ function openDatabaseModal(canEdit) {
                 </div>
             `;
 
-            if (canEdit) {
+                        if (canEdit) {
+                // --- СИНХРОНИЗАЦИЯ ---
+                contentArea.querySelector('#syncStaffBtn')?.addEventListener('click', async () => {
+                    const btn = contentArea.querySelector('#syncStaffBtn');
+                    btn.textContent = 'Загрузка...';
+                    btn.disabled = true;
+
+                    const { data: sbProfiles, error } = await supabaseClient.from('profiles').select('*');
+                    
+                    if (error) {
+                        showToast('Ошибка загрузки: ' + error.message);
+                        btn.textContent = '🔄 Синхронизировать с Supabase';
+                        btn.disabled = false;
+                        return;
+                    }
+
+                    let addedCount = 0;
+                    if (sbProfiles) {
+                        sbProfiles.forEach(p => {
+                            const fName = (p.first_name || '').trim();
+                            const lName = (p.last_name || '').trim();
+                            if (!fName || !lName) return;
+                            
+                            const key = normalizePersonKey(fName, lName);
+                            const exists = extraDb.staffNotes.some(s => normalizePersonKey(s.first_name, s.last_name) === key);
+                            
+                            if (!exists) {
+                                extraDb.staffNotes.push({
+                                    id: p.id || ('sync-' + Date.now()),
+                                    first_name: fName,
+                                    last_name: lName,
+                                    phone: p.phone || '',
+                                    role: p.role || 'teacher',
+                                    password: p.password || '',
+                                    homeroomClass: '',
+                                    loadSlots: [],
+                                    load: 'Не назначена'
+                                });
+                                addedCount++;
+                            }
+                        });
+                        saveExtraSchoolDb(extraDb);
+                        showToast(`Добавлено профилей: ${addedCount}`);
+                        renderTabContent();
+                    } else {
+                        showToast('В Supabase пока нет профилей');
+                        btn.textContent = '🔄 Синхронизировать с Supabase';
+                        btn.disabled = false;
+                    }
+                });
+                // ----------------------
+
                 contentArea.querySelectorAll('[data-del-staff]').forEach(btn => {
                     btn.addEventListener('click', () => {
                         const i = Number(btn.dataset.delStaff);
