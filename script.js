@@ -1101,8 +1101,15 @@ function openAddStudentModal(grade, group, onSave) {
 
         const className = group ? `${grade}-${group}` : `${grade}`;
 
+                // Если дата не выбрана, отправляем null, а не пустую строку
+        const finalBirthdate = birthdate ? birthdate : null;
+
         const { error } = await supabaseClient.from('students').insert([{
-            last_name, first_name, phone, birthdate, class_name: className
+            last_name, 
+            first_name, 
+            phone: phone || null, 
+            birthdate: finalBirthdate, 
+            class_name: className
         }]);
 
         if (error) {
