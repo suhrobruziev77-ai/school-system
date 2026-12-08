@@ -1027,11 +1027,10 @@ async function openStudentsListModal() {
                         Телефон: ${s.phone ? `<a href="tel:${s.phone.replace(/[^+\d]/g, '')}" style="color:#60a5fa;">${s.phone}</a>` : 'Нет'}
                         ${s.birthdate ? ` • Дата рожд.: ${s.birthdate}` : ''}
                     </div>
-                    <div style="margin-top:8px; display:flex; flex-wrap:wrap; gap:4px;">
-                        ${subjects.map(subj => `<span style="font-size:11px; background:rgba(59,130,246,0.15); color:#93c5fd; padding:2px 6px; border-radius:4px;">${subj}</span>`).join('')}
-                    </div>
+                    
                 </div>
-                <div style="display:flex; gap:8px;">
+                                <div style="display:flex; gap:8px;">
+                    <button type="button" class="db-edit-btn" onclick="editStudent('${s.id}', '${s.last_name}', '${s.first_name}', '${s.phone || ''}', '${s.birthdate || ''}', '${className}')">✏️ Изменить</button>
                     <button type="button" class="db-danger-btn" onclick="deleteStudentFromDb('${s.id}', '${className}')">Удалить</button>
                 </div>
             </div>
@@ -1067,21 +1066,18 @@ function openAddStudentModal(grade, group, onSave) {
     modal.innerHTML = `
         <div class="class-modal-card">
             <h2 class="class-modal-title">Добавить ученика</h2>
+            
+            <!-- Списки для автодополнения -->
+            <datalist id="surnameList"></datalist>
+            <datalist id="nameList"></datalist>
+
             <div class="class-modal-group">
                 <label class="class-modal-label">Фамилия</label>
-                <input type="text" class="class-modal-select" id="newStudLast">
+                <input type="text" class="class-modal-select" id="newStudLast" list="surnameList">
             </div>
             <div class="class-modal-group">
                 <label class="class-modal-label">Имя</label>
-                <input type="text" class="class-modal-select" id="newStudFirst">
-            </div>
-            <div class="class-modal-group">
-                <label class="class-modal-label">Телефон</label>
-                <input type="text" class="class-modal-select" id="newStudPhone">
-            </div>
-            <div class="class-modal-group">
-                <label class="class-modal-label">Дата рождения</label>
-                <input type="date" class="class-modal-select" id="newStudDate">
+                <input type="text" class="class-modal-select" id="newStudFirst" list="nameList">
             </div>
             <div class="class-modal-actions">
                 <button type="button" class="class-btn-primary" id="saveStudBtn">Сохранить</button>
@@ -1120,9 +1116,79 @@ function openAddStudentModal(grade, group, onSave) {
             if (onSave) onSave();
         }
     };
+    // --- ЗАПОЛНЕНИЕ ПОДСКАЗОК ---
+    (async () => {
+        const { data: allStudents } = await supabaseClient.from('students').select('last_name, first_name');
+        if (allStudents) {
+            const surnames = [...new Set(allStudents.map(s => s.last_name))].filter(Boolean).sort();
+            const names = [...new Set(allStudents.map(s => s.first_name))].filter(Boolean).sort();
+
+            const sList = modal.querySelector('#surnameList');
+            const nList = modal.querySelector('#nameList');
+            
+            sList.innerHTML = surnames.map(s => `<option value="${s}">`).join('');
+            nList.innerHTML = names.map(n => `<option value="${n}">`).join('');
+        }
+    })();
+    // ----------------------------
+
+    modal.querySelector('#cancelStudBtn').onclick = () => modal.remove();
     modal.querySelector('#cancelStudBtn').onclick = () => modal.remove();
 }
+function editStudent(id, oldLast, oldFirst, oldPhone, oldDate, className) {
+    const modal = document.createElement('div');
+    modal.className = 'class-modal-overlay';
+    modal.innerHTML = `
+        <div class="class-modal-card">
+            <h2 class="class-modal-title">Редактировать ученика</h2>
+            <div class="class-modal-group">
+                <label class="class-modal-label">Фамилия</label>
+                <input type="text" class="class-modal-select" id="editStudLast" value="${oldLast}">
+            </div>
+            <div class="class-modal-group">
+                <label class="class-modal-label">Имя</label>
+                <input type="text" class="class-modal-select" id="editStudFirst" value="${oldFirst}">
+            </div>
+            <div class="class-modal-group">
+                <label class="class-modal-label">Телефон</label>
+                <input type="text" class="class-modal-select" id="editStudPhone" value="${oldPhone}">
+            </div>
+            <div class="class-modal-group">
+                <label class="class-modal-label">Дата рождения</label>
+                <input type="date" class="class-modal-select" id="editStudDate" value="${oldDate}">
+            </div>
+            <div class="class-modal-actions">
+                <button type="button" class="class-btn-primary" id="saveEditStudBtn">Сохранить</button>
+                <button type="button" class="class-btn-secondary" id="cancelEditStudBtn">Отмена</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(modal);
 
+    modal.querySelector('#saveEditStudBtn').onclick = async () => {
+        const last_name = modal.querySelector('#editStudLast').value.trim();
+        const first_name = modal.querySelector('#editStudFirst').value.trim();
+        const phone = modal.querySelector('#editStudPhone').value.trim();
+        const birthdate = modal.querySelector('#editStudDate').value;
+
+        if (!last_name || !first_name) return showToast('Введите фамилию и имя');
+
+        const { error } = await supabaseClient.from('students').update({
+            last_name, first_name, phone: phone || null, birthdate: birthdate || null
+        }).eq('id', id);
+
+        if (error) {
+            showToast('Ошибка: ' + error.message);
+        } else {
+            showToast('Ученик обновлен');
+            modal.remove();
+            const closeBtn = document.getElementById('closeStudentsScreenBtn');
+            if (closeBtn) closeBtn.click();
+            openStudentsListModal();
+        }
+    };
+    modal.querySelector('#cancelEditStudBtn').onclick = () => modal.remove();
+}
 async function deleteStudentFromDb(id, className) {
     showCustomConfirm('Удалить ученика из списка?', async () => {
         await supabaseClient.from('students').delete().eq('id', id);
