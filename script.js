@@ -635,7 +635,7 @@ function renderMenuByRole(role) {
             { label: 'Список сотрудников', action: () => openStaffListModal('director') },
             { label: 'Список учащихся', action: () => openStudentsListModal() },
             { label: 'Моя нагрузка', action: () => openMyLoadModal() },
-            { label: 'Мой класс', action: () => showToast('Раздел «Мой класс» скоро появится') },
+            { label: 'Мой класс', action: () => openMyClassModal() },
             { label: 'Отчеты', action: () => showToast('Раздел «Отчеты» скоро появится') },
             { label: 'Расписание', action: scheduleAction },
             { label: 'Замены', action: () => showToast('Раздел «Замены» скоро появится') },
@@ -646,7 +646,7 @@ function renderMenuByRole(role) {
             { label: 'Список сотрудников', action: () => openStaffListModal('deputy') },
             { label: 'Список учащихся', action: () => openStudentsListModal() },
             { label: 'Моя нагрузка', action: () => openMyLoadModal() },
-            { label: 'Мой класс', action: () => showToast('Раздел «Мой класс» скоро появится') },
+            { label: 'Мой класс', action: () => openMyClassModal() },
             { label: 'Расписание', action: scheduleAction },
             { label: 'Замены', action: () => showToast('Раздел «Замены» скоро появится') },
             { label: 'Отчеты', action: () => showToast('Раздел «Отчеты» скоро появится') },
@@ -655,7 +655,7 @@ function renderMenuByRole(role) {
         ],
         teacher: [
             { label: 'Моя нагрузка', action: () => openMyLoadModal() },
-            { label: 'Мой класс', action: () => showToast('Раздел «Мой класс» скоро появится') },
+            { label: 'Мой класс', action: () => openMyClassModal() },
             { label: 'Расписание', action: scheduleAction },
             { label: 'Мои коллеги', action: colleaguesAction },
             { label: 'База знаний', action: () => showToast('Раздел «База знаний» скоро появится') },
@@ -663,7 +663,7 @@ function renderMenuByRole(role) {
         ],
         staff: [
             { label: 'Моя нагрузка', action: () => openMyLoadModal() },
-            { label: 'Мой класс', action: () => showToast('Раздел «Мой класс» скоро появится') },
+            { label: 'Мой класс', action: () => openMyClassModal() },
             { label: 'Мои коллеги', action: colleaguesAction }
         ]
     };
@@ -1198,7 +1198,87 @@ async function deleteStudentFromDb(id, className) {
         openStudentsListModal();
     });
 }
+async function openMyClassModal() {
+    document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
 
+    // Получаем запись сотрудника из базы, чтобы узнать его класс
+    const hrRecord = getCurrentUserHrRecord(currentProfile);
+    const homeroomClass = hrRecord?.homeroomClass || '';
+
+    if (!homeroomClass) {
+        showToast('Вы не являетесь классным руководителем');
+        return;
+    }
+
+    const screen = document.createElement('div');
+    screen.className = 'db-screen-overlay';
+    screen.innerHTML = `
+        <div class="db-screen-header">
+            <div style="display:flex; align-items:center; gap:14px;">
+                <button type="button" class="back-button" id="closeMyClassBtn" style="margin:0;"><span>←</span> Назад</button>
+                <h1 style="margin:0; font-size:24px;">Мой класс — ${homeroomClass}</h1>
+            </div>
+        </div>
+
+        <div class="db-stats-row" id="myClassStats"></div>
+
+        <div class="db-card">
+            <h3 class="db-card-title">Список учеников</h3>
+            <div id="myClassStudentsBody" style="display:flex; flex-direction:column; gap:8px;">
+                <p style="color:#94a3b8;">Загрузка...</p>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(screen);
+
+    const listBody = screen.querySelector('#myClassStudentsBody');
+    const statsRow = screen.querySelector('#myClassStats');
+
+    // Загружаем учеников этого класса
+    const { data: students, error } = await supabaseClient
+        .from('students')
+        .select('*')
+        .eq('class_name', homeroomClass)
+        .order('last_name');
+
+    if (error) {
+        listBody.innerHTML = '<p style="color:red;">Ошибка загрузки</p>';
+        return;
+    }
+
+    // Статистика
+    const total = students?.length || 0;
+    const noPhone = students?.filter(s => !s.phone).length || 0;
+
+    statsRow.innerHTML = `
+        <div class="db-stat-box"><div class="db-stat-value">${total}</div><div class="db-stat-label">Всего учеников</div></div>
+        <div class="db-stat-box"><div class="db-stat-value">${noPhone}</div><div class="db-stat-label">Без телефона</div></div>
+    `;
+
+    if (!students || students.length === 0) {
+        listBody.innerHTML = `<p style="color:#94a3b8;">В классе ${homeroomClass} пока нет учеников.</p>`;
+        return;
+    }
+
+    listBody.innerHTML = students.map(s => `
+        <div class="db-row-item" style="padding:15px;">
+            <div>
+                <strong style="font-size:15px;">${s.last_name} ${s.first_name}</strong>
+                <div style="font-size:12px; color:#94a3b8; margin-top:4px;">
+                    Телефон: ${s.phone ? `<a href="tel:${s.phone.replace(/[^+\d]/g, '')}" style="color:#60a5fa; text-decoration:none; border-bottom:1px dashed #60a5fa;">${s.phone}</a>` : '<span style="color:#fca5a5;">Нет номера</span>'}
+                </div>
+                <div style="font-size:12px; color:#94a3b8; margin-top:2px;">
+                    Дата рождения: ${s.birthdate ? s.birthdate : '—'}
+                </div>
+            </div>
+            <div style="display:flex; gap:8px;">
+                <button type="button" class="db-edit-btn" onclick="editStudent('${s.id}', '${s.last_name}', '${s.first_name}', '${s.phone || ''}', '${s.birthdate || ''}', '${homeroomClass}')">✏️ Изменить</button>
+            </div>
+        </div>
+    `).join('');
+
+    screen.querySelector('#closeMyClassBtn').onclick = () => screen.remove();
+}
 /* ========================================
    13. БАЗА ДАННЫХ
 ======================================== */
