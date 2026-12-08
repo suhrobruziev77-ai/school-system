@@ -1302,16 +1302,15 @@ function renderTabContent() {
         id = "dbSubjectHoursList" > $ {
             filteredSubjects.map(s => {
                 const isChecked = savedClassSubjects.includes(s);
-                const hrs = Number(classHoursMap[s] ?? 2);
-                const safeSubj = s.replace(/"/g, '&quot;');
+                                const hrs = Number(classHoursMap[s] ?? 2);
                 return `
                                     <div class="db-row-item" style="padding:6px 10px; gap:10px; font-size:13px;">
                                         <label style="display:flex; align-items:center; gap:8px; cursor:pointer; flex:1; min-width:0; margin:0; white-space:nowrap;">
-                                            <input type="checkbox" ${isChecked ? 'checked' : ''} ${canEdit ? '' : 'disabled'} data-db-subj-check="${safeSubj}">
+                                            <input type="checkbox" ${isChecked ? 'checked' : ''} ${canEdit ? '' : 'disabled'} data-db-subj-check="${s}">
                                             <span>${s}</span>
                                         </label>
                                         <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
-                                            <input type="number" min="1" max="20" value="${hrs}" ${canEdit ? '' : 'disabled'} class="db-inline-input" style="width:54px; height:28px; padding:2px 6px; font-size:12px; text-align:center;" title="Часы" data-db-subj-hours="${safeSubj}">
+                                            <input type="number" min="1" max="20" value="${hrs}" ${canEdit ? '' : 'disabled'} class="db-inline-input" style="width:54px; height:28px; padding:2px 6px; font-size:12px; text-align:center;" title="Часы" data-db-subj-hours="${s}">
                                             <span style="font-size:12px; color:#94a3b8;">ч</span>
                                         </div>
                                     </div>
