@@ -928,7 +928,7 @@ function openStaffListModal(role) {
 }
 
 /* ========================================
-   12. СПИСОК УЧАЩИХСЯ
+   12. СПИСОК УЧАЩИХСЯ И МОЙ КЛАСС
 ======================================== */
 
 async function openStudentsListModal() {
@@ -1017,8 +1017,6 @@ async function openStudentsListModal() {
             return;
         }
 
-        const subjects = config.subjectsByClass[className] || config.subjectsByGrade[activeGrade] || [];
-
         listBody.innerHTML = students.map(s => `
             <div class="db-row-item" style="padding:15px;">
                 <div>
@@ -1027,9 +1025,8 @@ async function openStudentsListModal() {
                         Телефон: ${s.phone ? `<a href="tel:${s.phone.replace(/[^+\d]/g, '')}" style="color:#60a5fa;">${s.phone}</a>` : 'Нет'}
                         ${s.birthdate ? ` • Дата рожд.: ${s.birthdate}` : ''}
                     </div>
-                    
                 </div>
-                                <div style="display:flex; gap:8px;">
+                <div style="display:flex; gap:8px;">
                     <button type="button" class="db-edit-btn" onclick="editStudent('${s.id}', '${s.last_name}', '${s.first_name}', '${s.phone || ''}', '${s.birthdate || ''}', '${className}')">✏️ Изменить</button>
                     <button type="button" class="db-danger-btn" onclick="deleteStudentFromDb('${s.id}', '${className}')">Удалить</button>
                 </div>
@@ -1060,6 +1057,85 @@ async function openStudentsListModal() {
     updateGroups();
 }
 
+async function openMyClassModal() {
+    document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
+
+    const hrRecord = getCurrentUserHrRecord(currentProfile);
+    const homeroomClass = hrRecord?.homeroomClass || '';
+
+    if (!homeroomClass) {
+        showToast('Вы не являетесь классным руководителем');
+        return;
+    }
+
+    const screen = document.createElement('div');
+    screen.className = 'db-screen-overlay';
+    screen.innerHTML = `
+        <div class="db-screen-header">
+            <div style="display:flex; align-items:center; gap:14px;">
+                <button type="button" class="back-button" id="closeMyClassBtn" style="margin:0;"><span>←</span> Назад</button>
+                <h1 style="margin:0; font-size:24px;">Мой класс — ${homeroomClass}</h1>
+            </div>
+        </div>
+
+        <div class="db-stats-row" id="myClassStats"></div>
+
+        <div class="db-card">
+            <h3 class="db-card-title">Список учеников</h3>
+            <div id="myClassStudentsBody" style="display:flex; flex-direction:column; gap:8px;">
+                <p style="color:#94a3b8;">Загрузка...</p>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(screen);
+
+    screen.querySelector('#closeMyClassBtn').onclick = () => screen.remove();
+
+    const listBody = screen.querySelector('#myClassStudentsBody');
+    const statsRow = screen.querySelector('#myClassStats');
+
+    const { data: students, error } = await supabaseClient
+        .from('students')
+        .select('*')
+        .eq('class_name', homeroomClass)
+        .order('last_name');
+
+    if (error) {
+        listBody.innerHTML = `<p style="color:#fca5a5;">Ошибка загрузки: ${error.message}</p>`;
+        return;
+    }
+
+    const total = students?.length || 0;
+    const noPhone = students?.filter(s => !s.phone).length || 0;
+
+    statsRow.innerHTML = `
+        <div class="db-stat-box"><div class="db-stat-value">${total}</div><div class="db-stat-label">Всего учеников</div></div>
+        <div class="db-stat-box"><div class="db-stat-value">${noPhone}</div><div class="db-stat-label">Без телефона</div></div>
+    `;
+
+    if (!students || students.length === 0) {
+        listBody.innerHTML = `<p style="color:#94a3b8;">В классе ${homeroomClass} пока нет учеников.</p>`;
+        return;
+    }
+
+    listBody.innerHTML = students.map(s => `
+        <div class="db-row-item" style="padding:15px;">
+            <div>
+                <strong style="font-size:15px;">${s.last_name} ${s.first_name}</strong>
+                <div style="font-size:12px; color:#94a3b8; margin-top:4px;">
+                    Телефон: ${s.phone ? `<a href="tel:${s.phone.replace(/[^+\d]/g, '')}" style="color:#60a5fa; text-decoration:none; border-bottom:1px dashed #60a5fa;">${s.phone}</a>` : '<span style="color:#fca5a5;">Нет номера</span>'}
+                </div>
+                <div style="font-size:12px; color:#94a3b8; margin-top:2px;">
+                    Дата рождения: ${s.birthdate ? s.birthdate : '—'}
+                </div>
+            </div>
+            <div style="display:flex; gap:8px;">
+                <button type="button" class="db-edit-btn" onclick="editStudent('${s.id}', '${s.last_name}', '${s.first_name}', '${s.phone || ''}', '${s.birthdate || ''}', '${homeroomClass}')">✏️ Изменить</button>
+            </div>
+        </div>
+    `).join('');
+}
+
 function openAddStudentModal(grade, group, onSave) {
     const modal = document.createElement('div');
     modal.className = 'class-modal-overlay';
@@ -1067,7 +1143,6 @@ function openAddStudentModal(grade, group, onSave) {
         <div class="class-modal-card">
             <h2 class="class-modal-title">Добавить ученика</h2>
             
-            <!-- Списки для автодополнения -->
             <datalist id="surnameList"></datalist>
             <datalist id="nameList"></datalist>
 
@@ -1095,76 +1170,17 @@ function openAddStudentModal(grade, group, onSave) {
     `;
     document.body.appendChild(modal);
 
-    // --- ЗАПОЛНЕНИЕ ПОДСКАЗОК ---
     (async () => {
         const { data: allStudents } = await supabaseClient.from('students').select('last_name, first_name');
         if (allStudents) {
             const surnames = [...new Set(allStudents.map(s => s.last_name))].filter(Boolean).sort();
             const names = [...new Set(allStudents.map(s => s.first_name))].filter(Boolean).sort();
-
             const sList = modal.querySelector('#surnameList');
             const nList = modal.querySelector('#nameList');
-            
             if (sList) sList.innerHTML = surnames.map(s => `<option value="${s}">`).join('');
             if (nList) nList.innerHTML = names.map(n => `<option value="${n}">`).join('');
         }
     })();
-    // ----------------------------
-
-    // --- СОХРАНЕНИЕ ---
-    modal.querySelector('#saveStudBtn').onclick = async () => {
-        const last_name = modal.querySelector('#newStudLast').value.trim();
-        const first_name = modal.querySelector('#newStudFirst').value.trim();
-        const phone = modal.querySelector('#newStudPhone').value.trim();
-        const birthdate = modal.querySelector('#newStudDate').value;
-
-        if (!last_name || !first_name) {
-            return showToast('Введите фамилию и имя');
-        }
-
-        const className = group ? `${grade}-${group}` : `${grade}`;
-        const finalBirthdate = birthdate ? birthdate : null;
-
-        const { error } = await supabaseClient.from('students').insert([{
-            last_name, 
-            first_name, 
-            phone: phone || null, 
-            birthdate: finalBirthdate, 
-            class_name: className
-        }]);
-
-        if (error) {
-            showToast('Ошибка: ' + error.message);
-        } else {
-            showToast('Ученик добавлен');
-            modal.remove();
-            if (onSave) onSave();
-        }
-    };
-
-    // --- ОТМЕНА ---
-    modal.querySelector('#cancelStudBtn').onclick = () => modal.remove();
-}
-            
-            <!-- Списки для автодополнения -->
-            <datalist id="surnameList"></datalist>
-            <datalist id="nameList"></datalist>
-
-            <div class="class-modal-group">
-                <label class="class-modal-label">Фамилия</label>
-                <input type="text" class="class-modal-select" id="newStudLast" list="surnameList">
-            </div>
-            <div class="class-modal-group">
-                <label class="class-modal-label">Имя</label>
-                <input type="text" class="class-modal-select" id="newStudFirst" list="nameList">
-            </div>
-            <div class="class-modal-actions">
-                <button type="button" class="class-btn-primary" id="saveStudBtn">Сохранить</button>
-                <button type="button" class="class-btn-secondary" id="cancelStudBtn">Отмена</button>
-            </div>
-        </div>
-    `;
-    document.body.appendChild(modal);
 
     modal.querySelector('#saveStudBtn').onclick = async () => {
         const last_name = modal.querySelector('#newStudLast').value.trim();
@@ -1175,8 +1191,6 @@ function openAddStudentModal(grade, group, onSave) {
         if (!last_name || !first_name) return showToast('Введите фамилию и имя');
 
         const className = group ? `${grade}-${group}` : `${grade}`;
-
-                // Если дата не выбрана, отправляем null, а не пустую строку
         const finalBirthdate = birthdate ? birthdate : null;
 
         const { error } = await supabaseClient.from('students').insert([{
@@ -1195,25 +1209,10 @@ function openAddStudentModal(grade, group, onSave) {
             if (onSave) onSave();
         }
     };
-    // --- ЗАПОЛНЕНИЕ ПОДСКАЗОК ---
-    (async () => {
-        const { data: allStudents } = await supabaseClient.from('students').select('last_name, first_name');
-        if (allStudents) {
-            const surnames = [...new Set(allStudents.map(s => s.last_name))].filter(Boolean).sort();
-            const names = [...new Set(allStudents.map(s => s.first_name))].filter(Boolean).sort();
 
-            const sList = modal.querySelector('#surnameList');
-            const nList = modal.querySelector('#nameList');
-            
-            sList.innerHTML = surnames.map(s => `<option value="${s}">`).join('');
-            nList.innerHTML = names.map(n => `<option value="${n}">`).join('');
-        }
-    })();
-    // ----------------------------
-
-    modal.querySelector('#cancelStudBtn').onclick = () => modal.remove();
     modal.querySelector('#cancelStudBtn').onclick = () => modal.remove();
 }
+
 function editStudent(id, oldLast, oldFirst, oldPhone, oldDate, className) {
     const modal = document.createElement('div');
     modal.className = 'class-modal-overlay';
@@ -1263,11 +1262,13 @@ function editStudent(id, oldLast, oldFirst, oldPhone, oldDate, className) {
             modal.remove();
             const closeBtn = document.getElementById('closeStudentsScreenBtn');
             if (closeBtn) closeBtn.click();
-            openStudentsListModal();
+            const closeMyClassBtn = document.getElementById('closeMyClassBtn');
+            if (closeMyClassBtn) closeMyClassBtn.click();
         }
     };
     modal.querySelector('#cancelEditStudBtn').onclick = () => modal.remove();
 }
+
 async function deleteStudentFromDb(id, className) {
     showCustomConfirm('Удалить ученика из списка?', async () => {
         await supabaseClient.from('students').delete().eq('id', id);
@@ -1277,91 +1278,7 @@ async function deleteStudentFromDb(id, className) {
         openStudentsListModal();
     });
 }
-async function openMyClassModal() {
-    document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
 
-    // Получаем запись сотрудника из базы, чтобы узнать его класс
-    const hrRecord = getCurrentUserHrRecord(currentProfile);
-    const homeroomClass = hrRecord?.homeroomClass || '';
-
-    if (!homeroomClass) {
-        showToast('Вы не являетесь классным руководителем');
-        return;
-    }
-
-    const screen = document.createElement('div');
-    screen.className = 'db-screen-overlay';
-    screen.innerHTML = `
-        <div class="db-screen-header">
-            <div style="display:flex; align-items:center; gap:14px;">
-                <button type="button" class="back-button" id="closeMyClassBtn" style="margin:0;"><span>←</span> Назад</button>
-                <h1 style="margin:0; font-size:24px;">Мой класс — ${homeroomClass}</h1>
-            </div>
-        </div>
-
-        <div class="db-stats-row" id="myClassStats"></div>
-
-        <div class="db-card">
-            <h3 class="db-card-title">Список учеников</h3>
-            <div id="myClassStudentsBody" style="display:flex; flex-direction:column; gap:8px;">
-                <p style="color:#94a3b8;">Загрузка...</p>
-            </div>
-        </div>
-    `;
-    document.body.appendChild(screen);
-
-    // --- ИСПРАВЛЕНИЕ КНОПКИ НАЗАД ---
-    screen.querySelector('#closeMyClassBtn').onclick = () => {
-        screen.remove();
-    };
-    // ---------------------------------
-
-    const listBody = screen.querySelector('#myClassStudentsBody');
-    const statsRow = screen.querySelector('#myClassStats');
-
-    // Загружаем учеников этого класса
-    const { data: students, error } = await supabaseClient
-        .from('students')
-        .select('*')
-        .eq('class_name', homeroomClass)
-        .order('last_name');
-
-    if (error) {
-        listBody.innerHTML = `<p style="color:#fca5a5;">Ошибка загрузки: ${error.message}</p>`;
-        return;
-    }
-
-    // Статистика
-    const total = students?.length || 0;
-    const noPhone = students?.filter(s => !s.phone).length || 0;
-
-    statsRow.innerHTML = `
-        <div class="db-stat-box"><div class="db-stat-value">${total}</div><div class="db-stat-label">Всего учеников</div></div>
-        <div class="db-stat-box"><div class="db-stat-value">${noPhone}</div><div class="db-stat-label">Без телефона</div></div>
-    `;
-
-    if (!students || students.length === 0) {
-        listBody.innerHTML = `<p style="color:#94a3b8;">В классе ${homeroomClass} пока нет учеников. (Проверьте, что класс ученика совпадает с "${homeroomClass}")</p>`;
-        return;
-    }
-
-    listBody.innerHTML = students.map(s => `
-        <div class="db-row-item" style="padding:15px;">
-            <div>
-                <strong style="font-size:15px;">${s.last_name} ${s.first_name}</strong>
-                <div style="font-size:12px; color:#94a3b8; margin-top:4px;">
-                    Телефон: ${s.phone ? `<a href="tel:${s.phone.replace(/[^+\d]/g, '')}" style="color:#60a5fa; text-decoration:none; border-bottom:1px dashed #60a5fa;">${s.phone}</a>` : '<span style="color:#fca5a5;">Нет номера</span>'}
-                </div>
-                <div style="font-size:12px; color:#94a3b8; margin-top:2px;">
-                    Дата рождения: ${s.birthdate ? s.birthdate : '—'}
-                </div>
-            </div>
-            <div style="display:flex; gap:8px;">
-                <button type="button" class="db-edit-btn" onclick="editStudent('${s.id}', '${s.last_name}', '${s.first_name}', '${s.phone || ''}', '${s.birthdate || ''}', '${homeroomClass}')">✏️ Изменить</button>
-            </div>
-        </div>
-    `).join('');
-}
 /* ========================================
    13. БАЗА ДАННЫХ
 ======================================== */
@@ -1944,7 +1861,6 @@ function openDatabaseModal(canEdit) {
                     }
                 });
 
-                // --- РЕДАКТИРОВАНИЕ СОТРУДНИКА ---
                 contentArea.querySelectorAll('[data-edit-staff]').forEach(btn => {
                     btn.addEventListener('click', () => {
                         const idx = Number(btn.dataset.editStaff);
@@ -2060,7 +1976,6 @@ function openDatabaseModal(canEdit) {
                     });
                 });
 
-                // --- УДАЛЕНИЕ СОТРУДНИКА ---
                 contentArea.querySelectorAll('[data-del-staff]').forEach(btn => {
                     btn.addEventListener('click', () => {
                         const i = Number(btn.dataset.delStaff);
@@ -2092,7 +2007,6 @@ function openDatabaseModal(canEdit) {
                     });
                 });
 
-                // --- СКРЫТИЕ ПОЛЕЙ ДЛЯ ТЕХПЕРСОНАЛА ---
                 contentArea.querySelector('#newStaffRole')?.addEventListener('change', (e) => {
                     const isStaff = e.target.value === 'staff';
                     contentArea.querySelector('#newHomeroomGroup').style.display = isStaff ? 'none' : 'block';
