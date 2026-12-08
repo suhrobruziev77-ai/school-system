@@ -1688,7 +1688,6 @@ function openDatabaseModal(canEdit) {
                     showToast(`Аккаунт для ${last_name} ${first_name} создан`);
                     renderTabContent();
                 });
-            }
             return;
         }
 
