@@ -123,11 +123,43 @@ function showMainMenu(profile = null) {
     
     if (nameDisplay) nameDisplay.textContent = fullName;
     if (sideNameDisplay) sideNameDisplay.textContent = fullName;
-
+getExtraSchoolDb
     renderMenuByRole(user ? user.role : null);
     localStorage.setItem(CURRENT_SCREEN_KEY, 'menu');
 }
-
+    renderMenuByRole(user ? user.role : null);
+    
+    // --- ДОБАВЛЯЕМ ДОСКУ ОБЪЯВЛЕНИЙ ---
+    const mainMenu = document.getElementById('mainMenuScreen');
+    const oldBoard = document.getElementById('newsBoard');
+    if (oldBoard) oldBoard.remove(); // Удаляем старую, если есть
+    
+    const extraDb = getExtraSchoolDb();
+    const newsList = extraDb.news || [];
+    
+    if (newsList.length > 0) {
+        const board = document.createElement('div');
+        board.id = 'newsBoard';
+        board.style.cssText = 'margin-top: 40px; background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(96, 165, 250, 0.2); border-radius: 16px; padding: 20px;';
+        board.innerHTML = `
+            <h3 style="color: #93c5fd; margin-bottom: 15px; font-size: 18px; display: flex; align-items: center; gap: 10px;">
+                <span>📢</span> Доска объявлений
+            </h3>
+            <div style="display: flex; flex-direction: column; gap: 12px;">
+                ${newsList.map(news => `
+                    <div style="background: rgba(15, 23, 42, 0.5); border-left: 4px solid #3b82f6; border-radius: 8px; padding: 12px 16px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                            <strong style="color: #f8fafc; font-size: 15px;">${news.title}</strong>
+                            <span style="color: #64748b; font-size: 11px;">${news.date}</span>
+                        </div>
+                        <p style="margin: 0; color: #cbd5e1; font-size: 13px; line-height: 1.5;">${news.text}</p>
+                    </div>
+                `).join('')}
+            </div>
+        `;
+        mainMenu.appendChild(board);
+    }
+    // ----------------------------------
 /* ========================================
    6. БАЗА ДАННЫХ (КОНФИГУРАЦИЯ)
 ======================================== */
@@ -239,10 +271,11 @@ function getExtraSchoolDb() {
             rooms: Array.isArray(parsed?.rooms) ? parsed.rooms : ['Каб. 101', 'Каб. 204', 'Лаб. физики №3'],
             staffNotes: Array.isArray(parsed?.staffNotes) ? parsed.staffNotes : [],
             regulations: Array.isArray(parsed?.regulations) ? parsed.regulations : ['Регламент ведения электронного журнала', 'Правила формирования параллелей и предметов'],
-            deletedStaffKeys: Array.isArray(parsed?.deletedStaffKeys) ? parsed.deletedStaffKeys : []
+            deletedStaffKeys: Array.isArray(parsed?.deletedStaffKeys) ? parsed.deletedStaffKeys : [],
+            news: Array.isArray(parsed?.news) ? parsed.news : [] // <--- ДОБАВИЛИ ЭТО
         };
     } catch {
-        return { rooms: ['Каб. 101', 'Каб. 204', 'Лаб. физики №3'], staffNotes: [], regulations: ['Регламент ведения электронного журнала'], deletedStaffKeys: [] };
+        return { rooms: ['Каб. 101', 'Каб. 204', 'Лаб. физики №3'], staffNotes: [], regulations: ['Регламент ведения электронного журнала'], deletedStaffKeys: [], news: [] };
     }
 }
 
@@ -309,10 +342,10 @@ function renderMinimalPersonCard(person) {
     const fullName = `${person.last_name || ''} ${person.first_name || ''}`.trim() || person.name || 'Без имени';
     const phone = (person.phone || '').trim();
     const telHref = phone ? `tel:${phone.replace(/[^+\d]/g, '')}` : '';
-    return `
+        return `
         <div class="db-row-item" style="padding:12px 14px; display:grid; grid-template-columns:1.4fr 1fr 1fr; align-items:center; gap:12px;">
             <strong style="font-size:14px; color:#f8fafc;">${fullName}</strong>
-            <div>${phone && telHref ? `<a href="${telHref}" style="color:#60a5fa; text-decoration:none; font-size:13px; font-weight:500;">${phone}</a>` : `<span style="color:#94a3b8; font-size:12px;">Телефон не указан</span>`}</div>
+            <div>${phone && telHref ? `<a href="${telHref}" style="color:#60a5fa; text-decoration:none; border-bottom:1px dashed #60a5fa; font-size:13px; font-weight:500;">${phone}</a>` : `<span style="color:#94a3b8; font-size:12px;">Телефон не указан</span>`}</div>
             <span style="font-size:13px; color:#93c5fd; text-align:right;">${roleTitle}</span>
         </div>
     `;
@@ -1099,11 +1132,11 @@ function openDatabaseModal(canEdit) {
 
         <div class="db-stats-row" id="dbStatsRow"></div>
 
-        <div class="db-tabs">
+                <div class="db-tabs">
             <button type="button" class="db-tab-btn active" data-tab="classes">Классы, группы и предметы</button>
             <button type="button" class="db-tab-btn" data-tab="rooms">Кабинеты и фонд</button>
             <button type="button" class="db-tab-btn" data-tab="staff">Отдел кадров: доб/редак/уд</button>
-            <button type="button" class="db-tab-btn" data-tab="regulations">Регламенты и экспорт</button>
+            <button type="button" class="db-tab-btn" data-tab="news">Новости и объявления</button>
         </div>
 
         <div id="dbContentArea"></div>
@@ -1535,8 +1568,8 @@ function openDatabaseModal(canEdit) {
                                                        <div class="db-row-item">
                                 <div>
                                     <strong>${displayFullName}</strong> — <span style="color:#93c5fd;">${roleTitle}</span>
-                                    <div style="font-size:12px; color:#94a3b8;">
-                                        ${item.phone ? `Тел: ${item.phone}` : 'Телефон не указан'}
+                                                                        <div style="font-size:12px; color:#94a3b8;">
+                                        ${item.phone ? `Тел: <a href="tel:${item.phone.replace(/[^+\d]/g, '')}" style="color:#60a5fa; text-decoration:none; border-bottom:1px dashed #60a5fa;">${item.phone}</a>` : 'Телефон не указан'}
                                         ${item.password ? ` • Пароль: <strong style="color:#fca5a5;">${item.password}</strong>` : ''}
                                     </div>
                                 </div>
@@ -1664,87 +1697,65 @@ function openDatabaseModal(canEdit) {
             return;
         }
 
-        if (activeTab === 'regulations') {
+               if (activeTab === 'news') {
+            const extraDb = getExtraSchoolDb();
+            const newsList = extraDb.news || [];
+
             contentArea.innerHTML = `
-                <div class="db-panel-grid">
-                    <div class="db-card">
-                        <h3 class="db-card-title">Регламенты и нормативы</h3>
-                        ${extraDb.regulations.map((reg, idx) => `
-                            <div class="db-row-item">
-                                <span>${reg}</span>
-                                ${canEdit ? `<button type="button" class="db-danger-btn" data-del-reg="${idx}">Удалить</button>` : ''}
+                <div class="db-card">
+                    <h3 class="db-card-title">Новости и объявления</h3>
+                    <div style="display:flex; flex-direction:column; gap:10px; margin-bottom:20px;">
+                        ${newsList.length ? newsList.map((news, idx) => `
+                            <div class="db-row-item" style="flex-direction:column; align-items:flex-start; gap:6px;">
+                                <div style="display:flex; justify-content:space-between; width:100%;">
+                                    <strong style="color:#60a5fa; font-size:15px;">${news.title}</strong>
+                                    <span style="color:#64748b; font-size:11px;">${news.date}</span>
+                                </div>
+                                <p style="margin:0; color:#cbd5e1; font-size:13px; line-height:1.5;">${news.text}</p>
+                                ${canEdit ? `<button type="button" class="db-danger-btn" style="align-self:flex-end; margin-top:5px;" data-del-news="${idx}">Удалить</button>` : ''}
                             </div>
-                        `).join('')}
-                        ${canEdit ? `
-                            <div class="db-inline-form">
-                                <input type="text" id="newRegInput" class="db-inline-input" placeholder="Новый регламент или правило">
-                                <button type="button" class="class-btn-primary" id="addRegBtn" style="flex:0 0 auto; padding:0 18px;">Добавить</button>
-                            </div>
-                        ` : ''}
+                        `).join('') : '<p style="color:#94a3b8;">Объявлений пока нет.</p>'}
                     </div>
 
-                    <div class="db-card">
-                        <h3 class="db-card-title">Резервная копия и сброс</h3>
-                        <p style="color:#94a3b8; font-size:13px; margin-bottom:14px;">Экспорт конфигурации классов, предметов и справочников в JSON.</p>
-                        <div class="db-inline-form">
-                            <button type="button" class="class-btn-primary" id="exportDbJsonBtn">Скачать JSON</button>
+                    ${canEdit ? `
+                        <div style="border-top:1px dashed rgba(255,255,255,0.1); padding-top:15px;">
+                            <h4 style="color:#f8fafc; margin-bottom:10px; font-size:14px;">Добавить новость</h4>
+                            <input type="text" id="newsTitleInput" class="db-inline-input" placeholder="Заголовок (например: Родительское собрание)" style="width:100%; margin-bottom:10px;">
+                            <textarea id="newsTextInput" class="db-inline-input" style="width:100%; min-height:80px; padding:10px; margin-bottom:10px;" placeholder="Текст объявления..."></textarea>
+                            <button type="button" class="class-btn-primary" id="btnAddNews" style="height:40px; width:100%;">Опубликовать</button>
                         </div>
-                    </div>
+                    ` : ''}
                 </div>
             `;
+
             if (canEdit) {
-                contentArea.querySelector('#addRegBtn')?.addEventListener('click', () => {
-                    const val = contentArea.querySelector('#newRegInput').value.trim();
-                    if (!val) return showToast('Введите текст регламента');
-                    extraDb.regulations.push(val);
+                contentArea.querySelector('#btnAddNews')?.addEventListener('click', () => {
+                    const title = contentArea.querySelector('#newsTitleInput').value.trim();
+                    const text = contentArea.querySelector('#newsTextInput').value.trim();
+                    if (!title || !text) return showToast('Заполните заголовок и текст');
+
+                    const today = new Date().toLocaleDateString('ru-RU');
+                    
+                    if (!extraDb.news) extraDb.news = [];
+                    extraDb.news.unshift({ title, text, date: today });
                     saveExtraSchoolDb(extraDb);
-                    showToast('Регламент сохранён');
+                    
+                    showToast('Новость опубликована');
                     renderTabContent();
                 });
-                contentArea.querySelectorAll('[data-del-reg]').forEach(btn => {
+
+                contentArea.querySelectorAll('[data-del-news]').forEach(btn => {
                     btn.addEventListener('click', () => {
-                        const i = Number(btn.dataset.delReg);
-                        extraDb.regulations.splice(i, 1);
+                        const i = Number(btn.dataset.delNews);
+                        extraDb.news.splice(i, 1);
                         saveExtraSchoolDb(extraDb);
-                        showToast('Регламент удалён');
+                        showToast('Новость удалена');
                         renderTabContent();
                     });
                 });
             }
-
-            contentArea.querySelector('#exportDbJsonBtn')?.addEventListener('click', () => {
-                const payload = JSON.stringify({ config, extraDb }, null, 2);
-                const blob = new Blob([payload], { type: 'application/json' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = 'school-database.json';
-                a.click();
-                URL.revokeObjectURL(url);
-                showToast('Файл базы данных выгружен');
-            });
+            return;
         }
-    }
-
-    screen.querySelectorAll('.db-tab-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            activeTab = btn.dataset.tab;
-            screen.querySelectorAll('.db-tab-btn').forEach(b => b.classList.toggle('active', b === btn));
-            renderTabContent();
-        });
-    });
-
-    searchInput.addEventListener('input', () => {
-        searchQuery = searchInput.value;
-        renderTabContent();
-    });
-
-    screen.querySelector('#closeDbScreenBtn').addEventListener('click', () => {
-        localStorage.removeItem('school_last_opened_modal');
-        screen.remove();
-    });
-    renderTabContent();
-}
 
 /* ========================================
    12. ПАНЕЛЬ ПРОФИЛЯ
