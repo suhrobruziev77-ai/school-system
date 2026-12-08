@@ -919,10 +919,52 @@ function openDatabaseModal(canEdit) {
     
     const config = getSchoolDatabaseConfig();
     let extraDb = getExtraSchoolDb();
-    let activeTab = 'classes';
+        let activeTab = 'classes';
     let activeGrade = 7;
     let activeGroup = (config.lettersByGrade[7] || [])[0] || '';
     let searchQuery = '';
+
+    // --- СИНХРОНИЗАЦИЯ С SUPABASE ---
+    (async () => {
+        try {
+            const { data: sbProfiles } = await supabaseClient.from('profiles').select('*');
+            if (sbProfiles && sbProfiles.length > 0) {
+                let changed = false;
+                sbProfiles.forEach(p => {
+                    const fName = (p.first_name || '').trim();
+                    const lName = (p.last_name || '').trim();
+                    if (!fName || !lName) return;
+                    
+                    const key = normalizePersonKey(fName, lName);
+                    const exists = extraDb.staffNotes.some(s => normalizePersonKey(s.first_name, s.last_name) === key);
+                    
+                    if (!exists) {
+                        extraDb.staffNotes.push({
+                            id: p.id || ('sync-' + Date.now()),
+                            first_name: fName,
+                            last_name: lName,
+                            phone: p.phone || '',
+                            role: p.role || 'teacher',
+                            password: p.password || '',
+                            homeroomClass: '',
+                            loadSlots: [],
+                            load: 'Не назначена'
+                        });
+                        changed = true;
+                    }
+                });
+                
+                if (changed) {
+                    saveExtraSchoolDb(extraDb);
+                    // Перерисовываем вкладку, если мы на ней находимся
+                    if (activeTab === 'staff') renderTabContent();
+                }
+            }
+        } catch (e) {
+            console.error('Ошибка синхронизации:', e);
+        }
+    })();
+    // --------------------------------
 
     const openLoadPickerModal = (roleValue, initialSlots, excludeId, onConfirm) => {
         if (roleValue === 'staff') return showToast('Для техперсонала выбор учебных часов и классов недоступен');
