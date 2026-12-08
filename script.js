@@ -373,11 +373,7 @@ function getJournalAssignmentsForCurrentUser(profile) {
         const entry = classMap.get(cls);
         if (subj && !entry.subjects.some(s => s.name === subj)) entry.subjects.push({ name: subj, hoursLabel: hrs });
     });
-    if (data.homeroomClass) {
-        if (!classMap.has(data.homeroomClass)) classMap.set(data.homeroomClass, { className: data.homeroomClass, subjects: [] });
-        const hrEntry = classMap.get(data.homeroomClass);
-        if (!hrEntry.subjects.some(s => s.name === 'Воспитательный час')) hrEntry.subjects.push({ name: 'Воспитательный час', hoursLabel: '1 ч' });
-    }
+        // Классное руководство теперь просто отображается в карточке, без добавления в список предметов
     return Array.from(classMap.values());
 }
 
@@ -1435,7 +1431,7 @@ function openDatabaseModal(canEdit) {
                     ${canEdit ? `
                         <div style="margin-top: 20px; padding-top: 15px; border-top: 1px dashed rgba(255,255,255,0.1);">
                             <h4 style="color:#f8fafc; margin-bottom:10px; font-size:14px;">Добавить нового сотрудника</h4>
-                            <div class="db-inline-form" style="flex-wrap: wrap; gap: 10px;">
+                                                       <div class="db-inline-form" style="flex-wrap: wrap; gap: 10px;">
                                 <input type="text" id="newStaffLast" class="db-inline-input" placeholder="Фамилия" style="flex: 1; min-width: 120px;">
                                 <input type="text" id="newStaffFirst" class="db-inline-input" placeholder="Имя" style="flex: 1; min-width: 120px;">
                                 <input type="text" id="newStaffPhone" class="db-inline-input" placeholder="Телефон" style="flex: 1; min-width: 120px;">
@@ -1443,6 +1439,14 @@ function openDatabaseModal(canEdit) {
                                     <option value="teacher">Учитель</option>
                                     <option value="deputy">Завуч</option>
                                     <option value="staff">Техперсонал</option>
+                                </select>
+                                <select id="newStaffHomeroom" class="class-modal-select" style="flex: 1; min-width: 120px; height: 40px;">
+                                    <option value="">Кл. руководство: Нет</option>
+                                    ${(config.lettersByGrade[7] || []).map(l => `<option value="7-${l}">7-${l}</option>`).join('')}
+                                    ${(config.lettersByGrade[8] || []).map(l => `<option value="8-${l}">8-${l}</option>`).join('')}
+                                    ${(config.lettersByGrade[9] || []).map(l => `<option value="9-${l}">9-${l}</option>`).join('')}
+                                    ${(config.lettersByGrade[10] || []).map(l => `<option value="10-${l}">10-${l}</option>`).join('')}
+                                    ${(config.lettersByGrade[11] || []).map(l => `<option value="11-${l}">11-${l}</option>`).join('')}
                                 </select>
                                 <input type="text" id="newStaffPass" class="db-inline-input" placeholder="Пароль" style="flex: 1; min-width: 100px;">
                                 <input type="hidden" id="newStaffLoadSlots" value="">
@@ -1556,6 +1560,8 @@ function openDatabaseModal(canEdit) {
 
                     const newId = 'hr-' + Date.now();
                     
+                                       const homeroomClass = contentArea.querySelector('#newStaffHomeroom').value;
+
                     extraDb.staffNotes.push({
                         id: newId,
                         first_name,
@@ -1563,7 +1569,7 @@ function openDatabaseModal(canEdit) {
                         phone,
                         role,
                         password,
-                        homeroomClass: '',
+                        homeroomClass: homeroomClass,
                         loadSlots: slots,
                         load: role === 'staff' ? 'Без учебных часов' : (slots.length ? slots.join(', ') : 'Не назначена')
                     });
