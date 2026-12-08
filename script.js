@@ -1287,14 +1287,13 @@ function renderTabContent() {
     const isActive = (l === activeGroup) ? "active" : "";
    return '<button type="button" class="class-chip-btn ' + isActive + '" style="padding:5px 9px; font-size:12px;" data-db-group="' + l + '">' + activeGrade + '-' + l + '</button>';
 }).join('') || '<span style="color:#94a3b8; font-size:12px;">Группы не найдены</span>'
-        } < /div> < /div>
-        $ {
-            canEdit ? `
+                                </div>
+                        ${canEdit ? `
                             <div class="db-inline-form" style="gap:6px; margin-top:8px;">
                                 <input type="text" id="dbNewGroupInput" maxlength="3" class="db-inline-input" style="max-width:95px; height:34px; padding:4px 8px; font-size:12px;" placeholder="Буква">
                                 <button type="button" class="db-edit-btn" id="dbAddGroupBtn" style="padding:6px 10px; font-size:12px;">+ Группа</button>
                             </div>
-                        ` : ''
+                        ` : ''}
         } < /div> < div class = "db-card"
         style = "padding:14px;" > < h3 class = "db-card-title"
         style = "margin-bottom:10px; font-size:15px;" > 3. Предметы и часы— $ {
