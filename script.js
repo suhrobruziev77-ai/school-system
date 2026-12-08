@@ -1411,16 +1411,18 @@ function openDatabaseModal(canEdit) {
                         const isDirector = item.role === 'director' || isLockedDirector(item);
                         const cleanPhone = item.phone ? item.phone.replace(/[^+\d]/g, '') : '';
                         return `
-                            <div class="db-row-item">
+                                                       <div class="db-row-item">
                                 <div>
                                     <strong>${displayFullName}</strong> — <span style="color:#93c5fd;">${roleTitle}</span>
                                     <div style="font-size:12px; color:#94a3b8;">
                                         ${item.phone ? `Тел: <a href="tel:${cleanPhone}" style="color:#60a5fa; text-decoration:none; border-bottom:1px dashed #60a5fa;">${item.phone}</a>` : 'Телефон не указан'}
                                         ${item.password ? ` • Пароль: <strong style="color:#fca5a5;">${item.password}</strong>` : ''}
+                                        ${item.homeroomClass ? ` • Кл. рук.: <strong style="color:#60a5fa;">${item.homeroomClass}</strong>` : ''}
                                     </div>
                                 </div>
                                 ${canEdit ? `
                                     <div style="display:flex; gap:8px;">
+                                        ${isDirector ? '' : `<button type="button" class="db-edit-btn" data-edit-staff="${realIdx}">✏️ Изменить</button>`}
                                         ${isDirector ? '' : `<button type="button" class="db-danger-btn" data-del-staff="${realIdx}">Удалить</button>`}
                                     </div>
                                 ` : ''}
@@ -1431,7 +1433,7 @@ function openDatabaseModal(canEdit) {
                     ${canEdit ? `
                         <div style="margin-top: 20px; padding-top: 15px; border-top: 1px dashed rgba(255,255,255,0.1);">
                             <h4 style="color:#f8fafc; margin-bottom:10px; font-size:14px;">Добавить нового сотрудника</h4>
-                                                       <div class="db-inline-form" style="flex-wrap: wrap; gap: 10px;">
+                                                                                   <div class="db-inline-form" style="flex-wrap: wrap; gap: 10px;">
                                 <input type="text" id="newStaffLast" class="db-inline-input" placeholder="Фамилия" style="flex: 1; min-width: 120px;">
                                 <input type="text" id="newStaffFirst" class="db-inline-input" placeholder="Имя" style="flex: 1; min-width: 120px;">
                                 <input type="text" id="newStaffPhone" class="db-inline-input" placeholder="Телефон" style="flex: 1; min-width: 120px;">
@@ -1440,17 +1442,25 @@ function openDatabaseModal(canEdit) {
                                     <option value="deputy">Завуч</option>
                                     <option value="staff">Техперсонал</option>
                                 </select>
-                                <select id="newStaffHomeroom" class="class-modal-select" style="flex: 1; min-width: 120px; height: 40px;">
-                                    <option value="">Кл. руководство: Нет</option>
-                                    ${(config.lettersByGrade[7] || []).map(l => `<option value="7-${l}">7-${l}</option>`).join('')}
-                                    ${(config.lettersByGrade[8] || []).map(l => `<option value="8-${l}">8-${l}</option>`).join('')}
-                                    ${(config.lettersByGrade[9] || []).map(l => `<option value="9-${l}">9-${l}</option>`).join('')}
-                                    ${(config.lettersByGrade[10] || []).map(l => `<option value="10-${l}">10-${l}</option>`).join('')}
-                                    ${(config.lettersByGrade[11] || []).map(l => `<option value="11-${l}">11-${l}</option>`).join('')}
-                                </select>
+                                
+                                <div id="newHomeroomGroup" style="flex: 1; min-width: 120px;">
+                                    <select id="newStaffHomeroom" class="class-modal-select" style="width: 100%; height: 40px;">
+                                        <option value="">Кл. руководство: Нет</option>
+                                        ${(config.lettersByGrade[7] || []).map(l => `<option value="7-${l}">7-${l}</option>`).join('')}
+                                        ${(config.lettersByGrade[8] || []).map(l => `<option value="8-${l}">8-${l}</option>`).join('')}
+                                        ${(config.lettersByGrade[9] || []).map(l => `<option value="9-${l}">9-${l}</option>`).join('')}
+                                        ${(config.lettersByGrade[10] || []).map(l => `<option value="10-${l}">10-${l}</option>`).join('')}
+                                        ${(config.lettersByGrade[11] || []).map(l => `<option value="11-${l}">11-${l}</option>`).join('')}
+                                    </select>
+                                </div>
+
                                 <input type="text" id="newStaffPass" class="db-inline-input" placeholder="Пароль" style="flex: 1; min-width: 100px;">
                                 <input type="hidden" id="newStaffLoadSlots" value="">
-                                <button type="button" class="db-edit-btn" id="btnPickLoad" style="height: 40px; padding: 0 15px;">Выбрать нагрузку</button>
+                                
+                                <div id="newLoadGroup" style="flex: 1; min-width: 120px;">
+                                    <button type="button" class="db-edit-btn" id="btnPickLoad" style="width: 100%; height: 40px; padding: 0 15px;">Выбрать нагрузку</button>
+                                </div>
+                                
                                 <button type="button" class="class-btn-primary" id="btnAddStaff" style="padding: 0 20px; height: 40px;">Добавить</button>
                             </div>
                         </div>
@@ -1510,8 +1520,124 @@ function openDatabaseModal(canEdit) {
                 });
                 // ----------------------
 
-                contentArea.querySelectorAll('[data-del-staff]').forEach(btn => {
+                                // --- РЕДАКТИРОВАНИЕ СОТРУДНИКА ---
+                contentArea.querySelectorAll('[data-edit-staff]').forEach(btn => {
                     btn.addEventListener('click', () => {
+                        const idx = Number(btn.dataset.editStaff);
+                        const currentItem = extraDb.staffNotes[idx];
+                        if (!currentItem) return;
+
+                        const isDirector = currentItem.role === 'director' || isLockedDirector(currentItem);
+                        if (isDirector) return showToast('Профиль директора редактировать нельзя');
+
+                        const editOverlay = document.createElement('div');
+                        editOverlay.className = 'class-modal-overlay';
+                        editOverlay.style.zIndex = '2750';
+                        editOverlay.innerHTML = `
+                            <div class="class-modal-card">
+                                <h2 class="class-modal-title">Редактировать сотрудника</h2>
+                                <div class="class-modal-group">
+                                    <label class="class-modal-label">Фамилия</label>
+                                    <input type="text" class="class-modal-select" id="editStaffLast" value="${(currentItem.last_name || '').replace(/"/g, '&quot;')}">
+                                </div>
+                                <div class="class-modal-group">
+                                    <label class="class-modal-label">Имя</label>
+                                    <input type="text" class="class-modal-select" id="editStaffFirst" value="${(currentItem.first_name || '').replace(/"/g, '&quot;')}">
+                                </div>
+                                <div class="class-modal-group">
+                                    <label class="class-modal-label">Телефон</label>
+                                    <input type="text" class="class-modal-select" id="editStaffPhone" value="${(currentItem.phone || '').replace(/"/g, '&quot;')}">
+                                </div>
+                                <div class="class-modal-group">
+                                    <label class="class-modal-label">Должность</label>
+                                    <select class="class-modal-select" id="editStaffRole">
+                                        <option value="teacher" ${currentItem.role === 'teacher' ? 'selected' : ''}>Учитель</option>
+                                        <option value="deputy" ${currentItem.role === 'deputy' ? 'selected' : ''}>Завуч</option>
+                                        <option value="staff" ${currentItem.role === 'staff' ? 'selected' : ''}>Техперсонал</option>
+                                    </select>
+                                </div>
+                                <div class="class-modal-group" id="editHomeroomGroup">
+                                    <label class="class-modal-label">Классное руководство</label>
+                                    <select class="class-modal-select" id="editStaffHomeroom">
+                                        <option value="">Нет</option>
+                                        ${(config.lettersByGrade[7] || []).map(l => `<option value="7-${l}" ${currentItem.homeroomClass === '7-'+l ? 'selected' : ''}>7-${l}</option>`).join('')}
+                                        ${(config.lettersByGrade[8] || []).map(l => `<option value="8-${l}" ${currentItem.homeroomClass === '8-'+l ? 'selected' : ''}>8-${l}</option>`).join('')}
+                                        ${(config.lettersByGrade[9] || []).map(l => `<option value="9-${l}" ${currentItem.homeroomClass === '9-'+l ? 'selected' : ''}>9-${l}</option>`).join('')}
+                                        ${(config.lettersByGrade[10] || []).map(l => `<option value="10-${l}" ${currentItem.homeroomClass === '10-'+l ? 'selected' : ''}>10-${l}</option>`).join('')}
+                                        ${(config.lettersByGrade[11] || []).map(l => `<option value="11-${l}" ${currentItem.homeroomClass === '11-'+l ? 'selected' : ''}>11-${l}</option>`).join('')}
+                                    </select>
+                                </div>
+                                <div class="class-modal-group">
+                                    <label class="class-modal-label">Пароль</label>
+                                    <input type="text" class="class-modal-select" id="editStaffPass" value="${(currentItem.password || '').replace(/"/g, '&quot;')}">
+                                </div>
+                                <div class="class-modal-group" id="editLoadGroup">
+                                    <label class="class-modal-label">Нагрузка / классы</label>
+                                    <button type="button" class="load-picker-btn" id="editStaffLoadBtn">${currentItem.loadSlots?.length ? currentItem.loadSlots.join(', ') : 'Выбрать нагрузку'}</button>
+                                </div>
+                                <div class="class-modal-actions">
+                                    <button type="button" class="class-btn-primary" id="saveStaffEditBtn">Сохранить</button>
+                                    <button type="button" class="class-btn-secondary" id="cancelStaffEditBtn">Отмена</button>
+                                </div>
+                            </div>
+                        `;
+                        document.body.appendChild(editOverlay);
+
+                        const roleSel = editOverlay.querySelector('#editStaffRole');
+                        const homeroomGroup = editOverlay.querySelector('#editHomeroomGroup');
+                        const loadGroup = editOverlay.querySelector('#editLoadGroup');
+                        const loadBtn = editOverlay.querySelector('#editStaffLoadBtn');
+
+                        const toggleStaffFields = () => {
+                            const isStaff = roleSel.value === 'staff';
+                            homeroomGroup.style.display = isStaff ? 'none' : 'block';
+                            loadGroup.style.display = isStaff ? 'none' : 'block';
+                        };
+                        roleSel.addEventListener('change', toggleStaffFields);
+                        toggleStaffFields();
+
+                        let newSlots = currentItem.loadSlots || [];
+                        loadBtn.addEventListener('click', () => {
+                            openLoadPickerModal(roleSel.value, newSlots, currentItem.id, (picked) => {
+                                newSlots = picked;
+                                loadBtn.textContent = picked.length ? picked.join(', ') : 'Выбрать нагрузку';
+                            });
+                        });
+
+                        editOverlay.querySelector('#saveStaffEditBtn').addEventListener('click', () => {
+                            const nextLast = editOverlay.querySelector('#editStaffLast').value.trim();
+                            const nextFirst = editOverlay.querySelector('#editStaffFirst').value.trim();
+                            const nextPhone = editOverlay.querySelector('#editStaffPhone').value.trim();
+                            const nextRole = roleSel.value;
+                            const nextHomeroom = nextRole === 'staff' ? '' : editOverlay.querySelector('#editStaffHomeroom').value;
+                            const nextPass = editOverlay.querySelector('#editStaffPass').value.trim();
+
+                            if (!nextLast || !nextFirst) return showToast('Введите фамилию и имя');
+                            if (nextPass.length < 2) return showToast('Пароль должен быть не короче 2 символов');
+
+                            extraDb.staffNotes[idx] = {
+                                ...currentItem,
+                                first_name: nextFirst,
+                                last_name: nextLast,
+                                phone: nextPhone,
+                                role: nextRole,
+                                homeroomClass: nextHomeroom,
+                                password: nextPass,
+                                loadSlots: nextRole === 'staff' ? [] : newSlots
+                            };
+                            saveExtraSchoolDb(extraDb);
+                            editOverlay.remove();
+                            showToast('Данные обновлены');
+                            renderTabContent();
+                        });
+
+                        editOverlay.querySelector('#cancelStaffEditBtn').addEventListener('click', () => editOverlay.remove());
+                        editOverlay.addEventListener('click', (e) => { if (e.target === editOverlay) editOverlay.remove(); });
+                    });
+                });
+                // ----------------------------------
+
+                contentArea.querySelectorAll('[data-del-staff]').forEach(btn => {
                         const i = Number(btn.dataset.delStaff);
                         const target = extraDb.staffNotes[i];
                         if (!target) return;
@@ -1534,12 +1660,20 @@ function openDatabaseModal(canEdit) {
                     });
                 });
 
-                contentArea.querySelector('#btnPickLoad')?.addEventListener('click', () => {
+                                contentArea.querySelector('#btnPickLoad')?.addEventListener('click', () => {
                     openLoadPickerModal('teacher', [], null, (pickedSlots) => {
                         contentArea.querySelector('#newStaffLoadSlots').value = JSON.stringify(pickedSlots);
                         showToast(`Выбрано слотов: ${pickedSlots.length}`);
                     });
                 });
+
+                // --- СКРЫТИЕ ПОЛЕЙ ДЛЯ ТЕХПЕРСОНАЛА ---
+                contentArea.querySelector('#newStaffRole')?.addEventListener('change', (e) => {
+                    const isStaff = e.target.value === 'staff';
+                    contentArea.querySelector('#newHomeroomGroup').style.display = isStaff ? 'none' : 'block';
+                    contentArea.querySelector('#newLoadGroup').style.display = isStaff ? 'none' : 'block';
+                });
+                // --------------------------------------
 
                 contentArea.querySelector('#btnAddStaff')?.addEventListener('click', async () => {
                     const last_name = contentArea.querySelector('#newStaffLast').value.trim();
