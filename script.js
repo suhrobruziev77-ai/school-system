@@ -123,16 +123,13 @@ function showMainMenu(profile = null) {
     
     if (nameDisplay) nameDisplay.textContent = fullName;
     if (sideNameDisplay) sideNameDisplay.textContent = fullName;
-getExtraSchoolDb
+
     renderMenuByRole(user ? user.role : null);
     localStorage.setItem(CURRENT_SCREEN_KEY, 'menu');
-}
-    renderMenuByRole(user ? user.role : null);
-    
-    // --- ДОБАВЛЯЕМ ДОСКУ ОБЪЯВЛЕНИЙ ---
-    const mainMenu = document.getElementById('mainMenuScreen');
+
+    // Доска объявлений
     const oldBoard = document.getElementById('newsBoard');
-    if (oldBoard) oldBoard.remove(); // Удаляем старую, если есть
+    if (oldBoard) oldBoard.remove();
     
     const extraDb = getExtraSchoolDb();
     const newsList = extraDb.news || [];
@@ -157,9 +154,10 @@ getExtraSchoolDb
                 `).join('')}
             </div>
         `;
-        mainMenu.appendChild(board);
+        mainMenuScreen.appendChild(board);
     }
-    // ----------------------------------
+}
+
 /* ========================================
    6. БАЗА ДАННЫХ (КОНФИГУРАЦИЯ)
 ======================================== */
@@ -272,7 +270,7 @@ function getExtraSchoolDb() {
             staffNotes: Array.isArray(parsed?.staffNotes) ? parsed.staffNotes : [],
             regulations: Array.isArray(parsed?.regulations) ? parsed.regulations : ['Регламент ведения электронного журнала', 'Правила формирования параллелей и предметов'],
             deletedStaffKeys: Array.isArray(parsed?.deletedStaffKeys) ? parsed.deletedStaffKeys : [],
-            news: Array.isArray(parsed?.news) ? parsed.news : [] // <--- ДОБАВИЛИ ЭТО
+            news: Array.isArray(parsed?.news) ? parsed.news : []
         };
     } catch {
         return { rooms: ['Каб. 101', 'Каб. 204', 'Лаб. физики №3'], staffNotes: [], regulations: ['Регламент ведения электронного журнала'], deletedStaffKeys: [], news: [] };
@@ -342,7 +340,7 @@ function renderMinimalPersonCard(person) {
     const fullName = `${person.last_name || ''} ${person.first_name || ''}`.trim() || person.name || 'Без имени';
     const phone = (person.phone || '').trim();
     const telHref = phone ? `tel:${phone.replace(/[^+\d]/g, '')}` : '';
-        return `
+    return `
         <div class="db-row-item" style="padding:12px 14px; display:grid; grid-template-columns:1.4fr 1fr 1fr; align-items:center; gap:12px;">
             <strong style="font-size:14px; color:#f8fafc;">${fullName}</strong>
             <div>${phone && telHref ? `<a href="${telHref}" style="color:#60a5fa; text-decoration:none; border-bottom:1px dashed #60a5fa; font-size:13px; font-weight:500;">${phone}</a>` : `<span style="color:#94a3b8; font-size:12px;">Телефон не указан</span>`}</div>
@@ -578,11 +576,11 @@ async function loginUser() {
         if (!error && data.user) profile = await loadUserProfile(data.user.id);
     }
 
-       if (!profile) return showToast('Неверное имя, фамилия или пароль');
+    if (!profile) return showToast('Неверное имя, фамилия или пароль');
     currentProfile = profile;
     localStorage.setItem(SESSION_NAME_KEY, profile.last_name + ' ' + profile.first_name);
     
-    // Спрашиваем, сохранить ли профиль на устройстве
+    // Сохранение профиля
     await promptSaveProfile(profile, password);
 
     showToast('Вход выполнен успешно');
@@ -614,13 +612,8 @@ function renderMenuByRole(role) {
     if (!tilesGrid) return;
     
     const canEditDb = role === 'director' || role === 'deputy';
-    const hasSchedule = false; // Пока расписания нет, но кнопка будет
-    const hasNewColleagues = true;
 
-    const scheduleAction = () => {
-        if (!hasSchedule) return showToast('Расписание станет доступно после внесения изменений администрацией');
-    };
-
+    const scheduleAction = () => showToast('Расписание станет доступно после внесения изменений администрацией');
     const colleaguesAction = () => openColleaguesModal();
 
     const tilesByRole = {
@@ -853,6 +846,7 @@ function openColleaguesModal() {
     screen.querySelector('#closeColleaguesScreenBtn')?.addEventListener('click', () => screen.remove());
     renderList();
 }
+
 function openStaffListModal(role) {
     document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
     const isDirector = role === 'director';
@@ -925,12 +919,13 @@ function openDatabaseModal(canEdit) {
     
     const config = getSchoolDatabaseConfig();
     let extraDb = getExtraSchoolDb();
+    let activeTab = 'classes';
+    let activeGrade = 7;
+    let activeGroup = (config.lettersByGrade[7] || [])[0] || '';
+    let searchQuery = '';
 
-    // --- МОДАЛЬНОЕ ОКНО ВЫБОРА НАГРУЗКИ (вынесено наверх) ---
     const openLoadPickerModal = (roleValue, initialSlots, excludeId, onConfirm) => {
-        if (roleValue === 'staff') {
-            return showToast('Для техперсонала выбор учебных часов и классов недоступен');
-        }
+        if (roleValue === 'staff') return showToast('Для техперсонала выбор учебных часов и классов недоступен');
         
         const takenSlots = new Set();
         extraDb.staffNotes.forEach(s => {
@@ -1112,12 +1107,6 @@ function openDatabaseModal(canEdit) {
         pickerOverlay.querySelector('#cancelLoadBtn').addEventListener('click', () => pickerOverlay.remove());
         pickerOverlay.addEventListener('click', (e) => { if (e.target === pickerOverlay) pickerOverlay.remove(); });
     };
-       // --- КОНЕЦ ФУНКЦИИ ВЫБОРА НАГРУЗКИ ---
-
-    let activeTab = 'classes';
-    let activeGrade = 7;
-    let activeGroup = (config.lettersByGrade[7] || [])[0] || '';
-    let searchQuery = '';
 
     const screen = document.createElement('div');
     screen.className = 'db-screen-overlay';
@@ -1132,7 +1121,7 @@ function openDatabaseModal(canEdit) {
 
         <div class="db-stats-row" id="dbStatsRow"></div>
 
-                <div class="db-tabs">
+        <div class="db-tabs">
             <button type="button" class="db-tab-btn active" data-tab="classes">Классы, группы и предметы</button>
             <button type="button" class="db-tab-btn" data-tab="rooms">Кабинеты и фонд</button>
             <button type="button" class="db-tab-btn" data-tab="staff">Отдел кадров: доб/редак/уд</button>
@@ -1259,192 +1248,7 @@ function openDatabaseModal(canEdit) {
                         else draftSubjects.delete(subj);
                     });
                 });
-                // --- МОДАЛЬНОЕ ОКНО ВЫБОРА НАГРУЗКИ ---
-                const openLoadPickerModal = (roleValue, initialSlots, excludeId, onConfirm) => {
-                    if (roleValue === 'staff') {
-                        return showToast('Для техперсонала выбор учебных часов и классов недоступен');
-                    }
-                    
-                    const takenSlots = new Set();
-                    extraDb.staffNotes.forEach(s => {
-                        if (s.role === 'staff') return;
-                        if (excludeId && s.id === excludeId) return;
-                        (s.loadSlots || []).forEach(slot => takenSlots.add(slot));
-                    });
 
-                    const selectedSlots = new Set(initialSlots || []);
-                    let filterGrade = 'all';
-                    const selectedFilterGroups = new Set();
-                    const selectedFilterSubjects = new Set();
-                    let openDropdown = null;
-
-                    const pickerOverlay = document.createElement('div');
-                    pickerOverlay.className = 'class-modal-overlay';
-                    pickerOverlay.style.zIndex = '2760';
-                    pickerOverlay.innerHTML = `
-                        <div class="class-modal-card" style="max-width:680px;">
-                            <h2 class="class-modal-title">Выбор нагрузки: часы, предметы, классы</h2>
-                            <div class="class-modal-group">
-                                <div class="class-modal-group" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px;">
-                                <div>
-                                    <label class="class-modal-label">Класс (1–11)</label>
-                                    <select class="class-modal-select" id="loadFilterGrade">
-                                        <option value="all">Все классы (1–11)</option>
-                                        ${Array.from({ length: 11 }, (_, i) => i + 1).map(g => `<option value="${g}">${g} класс</option>`).join('')}
-                                    </select>
-                                </div>
-                                <div style="position:relative;">
-                                    <label class="class-modal-label">Группа</label>
-                                    <button type="button" class="class-modal-select" id="loadFilterGroupBtn" style="text-align:left; cursor:pointer; display:flex; justify-content:space-between; align-items:center;">
-                                        <span id="loadFilterGroupLabel">Все группы</span>
-                                        <span>▾</span>
-                                    </button>
-                                    <div id="loadFilterGroupMenu" hidden style="position:absolute; top:100%; left:0; right:0; z-index:20; margin-top:4px; background:#0f172a; border:1px solid rgba(148,163,184,0.25); border-radius:10px; padding:8px; max-height:200px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; box-shadow:0 12px 28px rgba(0,0,0,0.45);"></div>
-                                </div>
-                                <div style="position:relative;">
-                                    <label class="class-modal-label">Предмет</label>
-                                    <button type="button" class="class-modal-select" id="loadFilterSubjectBtn" style="text-align:left; cursor:pointer; display:flex; justify-content:space-between; align-items:center;">
-                                        <span id="loadFilterSubjectLabel">Все предметы</span>
-                                        <span>▾</span>
-                                    </button>
-                                    <div id="loadFilterSubjectMenu" hidden style="position:absolute; top:100%; left:0; right:0; z-index:20; margin-top:4px; background:#0f172a; border:1px solid rgba(148,163,184,0.25); border-radius:10px; padding:8px; max-height:200px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; box-shadow:0 12px 28px rgba(0,0,0,0.45);"></div>
-                                </div>
-                            </div>
-                            <div class="class-modal-group" id="loadSlotsContainer" style="display:flex; flex-direction:column; gap:8px; max-height:320px; overflow-y:auto;"></div>
-                            <div class="class-modal-actions">
-                                <button type="button" class="class-btn-primary" id="confirmLoadBtn">Применить нагрузку</button>
-                                <button type="button" class="class-btn-secondary" id="cancelLoadBtn">Отмена</button>
-                            </div>
-                        </div>
-                    `;
-                    document.body.appendChild(pickerOverlay);
-
-                    const slotsContainer = pickerOverlay.querySelector('#loadSlotsContainer');
-                    const gradeFilterEl = pickerOverlay.querySelector('#loadFilterGrade');
-                    const groupBtnEl = pickerOverlay.querySelector('#loadFilterGroupBtn');
-                    const groupLabelEl = pickerOverlay.querySelector('#loadFilterGroupLabel');
-                    const groupMenuEl = pickerOverlay.querySelector('#loadFilterGroupMenu');
-                    const subjectBtnEl = pickerOverlay.querySelector('#loadFilterSubjectBtn');
-                    const subjectLabelEl = pickerOverlay.querySelector('#loadFilterSubjectLabel');
-                    const subjectMenuEl = pickerOverlay.querySelector('#loadFilterSubjectMenu');
-
-                    const syncDropdownVisibility = () => {
-                        groupMenuEl.hidden = openDropdown !== 'group';
-                        subjectMenuEl.hidden = openDropdown !== 'subject';
-                    };
-
-                    const getSubjectsForClassSlot = (grade, group) => {
-                        const classKey = `${grade}-${group}`;
-                        const byClass = config.subjectsByClass && Array.isArray(config.subjectsByClass[classKey]) ? config.subjectsByClass[classKey] : null;
-                        if (byClass && byClass.length > 0) return byClass;
-                        return config.subjectsByGrade[grade] || [];
-                    };
-
-                    const getHoursForClassSubject = (grade, group, subject) => {
-                        const classKey = `${grade}-${group}`;
-                        const map = config.hoursByClassSubject && config.hoursByClassSubject[classKey];
-                        if (map && typeof map[subject] === 'number' && map[subject] > 0) return map[subject];
-                        return 2;
-                    };
-
-                    const syncFilterOptions = () => {
-                        const groupsSet = new Set();
-                        const subjectsSet = new Set();
-
-                        for (let g = 1; g <= 11; g++) {
-                            if (filterGrade !== 'all' && Number(filterGrade) !== g) continue;
-                            const groups = config.lettersByGrade[g] || [];
-                            groups.forEach(grp => {
-                                groupsSet.add(grp);
-                                if (selectedFilterGroups.size > 0 && !selectedFilterGroups.has(grp)) return;
-                                getSubjectsForClassSlot(g, grp).forEach(subj => subjectsSet.add(subj));
-                            });
-                        }
-
-                        const groupsArr = Array.from(groupsSet);
-                        Array.from(selectedFilterGroups).forEach(grp => { if (!groupsArr.includes(grp)) selectedFilterGroups.delete(grp); });
-                        groupLabelEl.textContent = selectedFilterGroups.size > 0 ? Array.from(selectedFilterGroups).join(', ') : 'Все группы';
-                        groupMenuEl.innerHTML = groupsArr.length ? groupsArr.map(grp => `<label class="load-slot-item" style="padding:6px 8px; cursor:pointer; font-size:13px;"><span><input type="checkbox" ${selectedFilterGroups.has(grp) ? 'checked' : ''} data-filter-group="${grp}"> ${grp}</span></label>`).join('') : `<span style="color:#94a3b8; font-size:12px; padding:4px;">Группы не найдены</span>`;
-
-                        const subjectsArr = Array.from(subjectsSet);
-                        Array.from(selectedFilterSubjects).forEach(subj => { if (!subjectsArr.includes(subj)) selectedFilterSubjects.delete(subj); });
-                        subjectLabelEl.textContent = selectedFilterSubjects.size > 0 ? Array.from(selectedFilterSubjects).join(', ') : 'Все предметы';
-                        subjectMenuEl.innerHTML = subjectsArr.length ? subjectsArr.map(subj => `<label class="load-slot-item" style="padding:6px 8px; cursor:pointer; font-size:13px;"><span><input type="checkbox" ${selectedFilterSubjects.has(subj) ? 'checked' : ''} data-filter-subj="${subj.replace(/"/g, '&quot;')}"> ${subj}</span></label>`).join('') : `<span style="color:#94a3b8; font-size:12px; padding:4px;">Предметы не найдены</span>`;
-
-                        groupMenuEl.querySelectorAll('input[data-filter-group]').forEach(cb => {
-                            cb.addEventListener('change', () => {
-                                if (cb.checked) selectedFilterGroups.add(cb.dataset.filterGroup);
-                                else selectedFilterGroups.delete(cb.dataset.filterGroup);
-                                renderSlots();
-                            });
-                        });
-
-                        subjectMenuEl.querySelectorAll('input[data-filter-subj]').forEach(cb => {
-                            cb.addEventListener('change', () => {
-                                if (cb.checked) selectedFilterSubjects.add(cb.dataset.filterSubj);
-                                else selectedFilterSubjects.delete(cb.dataset.filterSubj);
-                                renderSlots();
-                            });
-                        });
-                        syncDropdownVisibility();
-                    };
-
-                    const renderSlots = () => {
-                        syncFilterOptions();
-                        const allSlots = [];
-                        for (let g = 1; g <= 11; g++) {
-                            if (filterGrade !== 'all' && Number(filterGrade) !== g) continue;
-                            const groups = config.lettersByGrade[g] || [];
-                            groups.forEach(grp => {
-                                if (selectedFilterGroups.size > 0 && !selectedFilterGroups.has(grp)) return;
-                                getSubjectsForClassSlot(g, grp).forEach(subj => {
-                                    if (selectedFilterSubjects.size > 0 && !selectedFilterSubjects.has(subj)) return;
-                                    const hrs = getHoursForClassSubject(g, grp, subj);
-                                    allSlots.push(`${g}-${grp} • ${subj} • ${hrs}ч`);
-                                });
-                            });
-                        }
-
-                        if (allSlots.length === 0) {
-                            slotsContainer.innerHTML = `<p style="color:#94a3b8;">По выбранным фильтрам слоты не найдены</p>`;
-                            return;
-                        }
-
-                        slotsContainer.innerHTML = allSlots.map(slot => {
-                            const isTaken = takenSlots.has(slot);
-                            const isChecked = selectedSlots.has(slot);
-                            return `
-                                <label class="load-slot-item ${isTaken ? 'taken' : ''}">
-                                    <span><input type="checkbox" ${isChecked ? 'checked' : ''} ${isTaken ? 'disabled' : ''} data-slot="${slot.replace(/"/g, '&quot;')}"> ${slot}</span>
-                                    <span style="font-size:11px; color:${isTaken ? '#f87171' : '#60a5fa'};">${isTaken ? 'Занято' : 'Вакантно'}</span>
-                                </label>
-                            `;
-                        }).join('');
-
-                        slotsContainer.querySelectorAll('input[type="checkbox"][data-slot]').forEach(cb => {
-                            cb.addEventListener('change', () => {
-                                const s = cb.dataset.slot;
-                                if (cb.checked) selectedSlots.add(s);
-                                else selectedSlots.delete(s);
-                            });
-                        });
-                    };
-
-                    groupBtnEl.addEventListener('click', (e) => { e.stopPropagation(); openDropdown = openDropdown === 'group' ? null : 'group'; syncDropdownVisibility(); });
-                    subjectBtnEl.addEventListener('click', (e) => { e.stopPropagation(); openDropdown = openDropdown === 'subject' ? null : 'subject'; syncDropdownVisibility(); });
-                    pickerOverlay.addEventListener('click', (e) => {
-                        if (!e.target.closest('#loadFilterGroupBtn') && !e.target.closest('#loadFilterGroupMenu') && !e.target.closest('#loadFilterSubjectBtn') && !e.target.closest('#loadFilterSubjectMenu')) {
-                            openDropdown = null;
-                            syncDropdownVisibility();
-                        }
-                    });
-                    gradeFilterEl.addEventListener('change', () => { filterGrade = gradeFilterEl.value; renderSlots(); });
-                    renderSlots();
-
-                    pickerOverlay.querySelector('#confirmLoadBtn').addEventListener('click', () => { onConfirm(Array.from(selectedSlots)); pickerOverlay.remove(); });
-                    pickerOverlay.querySelector('#cancelLoadBtn').addEventListener('click', () => pickerOverlay.remove());
-                    pickerOverlay.addEventListener('click', (e) => { if (e.target === pickerOverlay) pickerOverlay.remove(); });
-                };
                 contentArea.querySelectorAll('[data-db-subj-hours]').forEach(inp => {
                     inp.addEventListener('change', () => {
                         const subj = inp.dataset.dbSubjHours;
@@ -1557,19 +1361,20 @@ function openDatabaseModal(canEdit) {
                 return !q || full.toLowerCase().includes(q);
             });
 
-                       contentArea.innerHTML = `
+            contentArea.innerHTML = `
                 <div class="db-card">
                     <h3 class="db-card-title">Отдел кадров: добавить/редактировать/удалить</h3>
                     ${list.map((item, realIdx) => {
                         const roleTitle = ROLE_LABELS[item.role] || item.role || 'Сотрудник';
                         const displayFullName = `${item.last_name || ''} ${item.first_name || ''}`.trim() || 'Без имени';
                         const isDirector = item.role === 'director' || isLockedDirector(item);
+                        const cleanPhone = item.phone ? item.phone.replace(/[^+\d]/g, '') : '';
                         return `
-                                                       <div class="db-row-item">
+                            <div class="db-row-item">
                                 <div>
                                     <strong>${displayFullName}</strong> — <span style="color:#93c5fd;">${roleTitle}</span>
-                                                                        <div style="font-size:12px; color:#94a3b8;">
-                                        ${item.phone ? `Тел: <a href="tel:${item.phone.replace(/[^+\d]/g, '')}" style="color:#60a5fa; text-decoration:none; border-bottom:1px dashed #60a5fa;">${item.phone}</a>` : 'Телефон не указан'}
+                                    <div style="font-size:12px; color:#94a3b8;">
+                                        ${item.phone ? `Тел: <a href="tel:${cleanPhone}" style="color:#60a5fa; text-decoration:none; border-bottom:1px dashed #60a5fa;">${item.phone}</a>` : 'Телефон не указан'}
                                         ${item.password ? ` • Пароль: <strong style="color:#fca5a5;">${item.password}</strong>` : ''}
                                     </div>
                                 </div>
@@ -1585,7 +1390,7 @@ function openDatabaseModal(canEdit) {
                     ${canEdit ? `
                         <div style="margin-top: 20px; padding-top: 15px; border-top: 1px dashed rgba(255,255,255,0.1);">
                             <h4 style="color:#f8fafc; margin-bottom:10px; font-size:14px;">Добавить нового сотрудника</h4>
-                                                        <div class="db-inline-form" style="flex-wrap: wrap; gap: 10px;">
+                            <div class="db-inline-form" style="flex-wrap: wrap; gap: 10px;">
                                 <input type="text" id="newStaffLast" class="db-inline-input" placeholder="Фамилия" style="flex: 1; min-width: 120px;">
                                 <input type="text" id="newStaffFirst" class="db-inline-input" placeholder="Имя" style="flex: 1; min-width: 120px;">
                                 <input type="text" id="newStaffPhone" class="db-inline-input" placeholder="Телефон" style="flex: 1; min-width: 120px;">
@@ -1604,7 +1409,7 @@ function openDatabaseModal(canEdit) {
                 </div>
             `;
 
-                       if (canEdit) {
+            if (canEdit) {
                 contentArea.querySelectorAll('[data-del-staff]').forEach(btn => {
                     btn.addEventListener('click', () => {
                         const i = Number(btn.dataset.delStaff);
@@ -1629,7 +1434,6 @@ function openDatabaseModal(canEdit) {
                     });
                 });
 
-                                // --- ВЫБОР НАГРУЗКИ ДЛЯ НОВОГО СОТРУДНИКА ---
                 contentArea.querySelector('#btnPickLoad')?.addEventListener('click', () => {
                     openLoadPickerModal('teacher', [], null, (pickedSlots) => {
                         contentArea.querySelector('#newStaffLoadSlots').value = JSON.stringify(pickedSlots);
@@ -1637,7 +1441,6 @@ function openDatabaseModal(canEdit) {
                     });
                 });
 
-                // --- ДОБАВЛЕНИЕ НОВОГО СОТРУДНИКА ---
                 contentArea.querySelector('#btnAddStaff')?.addEventListener('click', async () => {
                     const last_name = contentArea.querySelector('#newStaffLast').value.trim();
                     const first_name = contentArea.querySelector('#newStaffFirst').value.trim();
@@ -1697,10 +1500,8 @@ function openDatabaseModal(canEdit) {
             return;
         }
 
-               if (activeTab === 'news') {
-            const extraDb = getExtraSchoolDb();
+        if (activeTab === 'news') {
             const newsList = extraDb.news || [];
-
             contentArea.innerHTML = `
                 <div class="db-card">
                     <h3 class="db-card-title">Новости и объявления</h3>
@@ -1756,9 +1557,30 @@ function openDatabaseModal(canEdit) {
             }
             return;
         }
+    }
+
+    screen.querySelectorAll('.db-tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            activeTab = btn.dataset.tab;
+            screen.querySelectorAll('.db-tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+            renderTabContent();
+        });
+    });
+
+    searchInput.addEventListener('input', () => {
+        searchQuery = searchInput.value;
+        renderTabContent();
+    });
+
+    screen.querySelector('#closeDbScreenBtn').addEventListener('click', () => {
+        localStorage.removeItem('school_last_opened_modal');
+        screen.remove();
+    });
+    renderTabContent();
+}
 
 /* ========================================
-   12. ПАНЕЛЬ ПРОФИЛЯ
+   12. ПАНЕЛЬ ПРОФИЛЯ И СОХРАНЕНИЕ
 ======================================== */
 
 const profileBtn = document.getElementById('settingsButton'); 
@@ -1801,43 +1623,17 @@ if (logoutBtn) {
     };
 }
 
-/* ========================================
-   13. НАЧАЛЬНОЕ СОСТОЯНИЕ
-======================================== */
-
-welcomeScreen.hidden = false;
-authScreen.hidden = true;
-mainMenuScreen.hidden = true;
-if (journalScreen) journalScreen.hidden = true;
-if (profileSuggestions) profileSuggestions.hidden = true;
-/* ========================================
-   14. СОХРАНЕНИЕ ПРОФИЛЯ
-======================================== */
-
 function getSavedProfiles() {
-    try {
-        return JSON.parse(localStorage.getItem(SAVED_PROFILES_KEY)) || [];
-    } catch {
-        return [];
-    }
+    try { return JSON.parse(localStorage.getItem(SAVED_PROFILES_KEY)) || []; } catch { return []; }
 }
 
 function saveProfileToDevice(profile, pass) {
     const profiles = getSavedProfiles();
     const target = profile.last_name + ' ' + profile.first_name;
     const idx = profiles.findIndex(p => p.name === target);
-    
-    const cleanProfile = {
-        name: target,
-        password: pass,
-        role: profile.role
-    };
-
-    if (idx >= 0) {
-        profiles[idx] = cleanProfile;
-    } else {
-        profiles.push(cleanProfile);
-    }
+    const cleanProfile = { name: target, password: pass, role: profile.role };
+    if (idx >= 0) profiles[idx] = cleanProfile;
+    else profiles.push(cleanProfile);
     localStorage.setItem(SAVED_PROFILES_KEY, JSON.stringify(profiles));
 }
 
@@ -1845,17 +1641,10 @@ async function promptSaveProfile(profile, password) {
     return new Promise((resolve) => {
         const targetName = profile.last_name + ' ' + profile.first_name;
         const isSaved = getSavedProfiles().some(p => p.name === targetName);
-        
-        if (isSaved) {
-            // Если уже сохранен, просто обновляем пароль (если сменился)
-            saveProfileToDevice(profile, password);
-            resolve();
-            return;
-        }
+        if (isSaved) { saveProfileToDevice(profile, password); resolve(); return; }
 
         const modal = document.getElementById('saveConfirmModal');
         if (!modal) { resolve(); return; }
-
         modal.hidden = false;
 
         const btnYes = document.getElementById('confirmSaveYes');
@@ -1873,32 +1662,23 @@ async function promptSaveProfile(profile, password) {
             showToast('Профиль сохранен на этом устройстве');
             close();
         };
-
         btnNo.onclick = close;
     });
 }
 
-// Автозаполнение при вводе фамилии
 document.getElementById('authSurname')?.addEventListener('input', () => {
     const surnameVal = document.getElementById('authSurname').value.trim().toLowerCase();
     const nameVal = document.getElementById('authName').value.trim().toLowerCase();
     const query = (surnameVal + ' ' + nameVal).trim();
-    
     const container = document.getElementById('profileSuggestions');
     if (!container) return;
 
-    if (!query) {
-        container.hidden = true;
-        return;
-    }
+    if (!query) { container.hidden = true; return; }
 
     const profiles = getSavedProfiles();
     const matches = profiles.filter(p => p.name.toLowerCase().includes(query));
 
-    if (matches.length === 0) {
-        container.hidden = true;
-        return;
-    }
+    if (matches.length === 0) { container.hidden = true; return; }
 
     container.innerHTML = matches.map(p => `
         <button type="button" class="profile-suggestion" data-name="${p.name}" data-pass="${p.password}">
@@ -1921,12 +1701,22 @@ document.getElementById('authSurname')?.addEventListener('input', () => {
     });
 });
 
-// Скрыть подсказки при клике вне
 document.addEventListener('click', (e) => {
     if (!e.target.closest('#surnameField')) {
         const container = document.getElementById('profileSuggestions');
         if (container) container.hidden = true;
     }
 });
+
+/* ========================================
+   13. НАЧАЛЬНОЕ СОСТОЯНИЕ
+======================================== */
+
+welcomeScreen.hidden = false;
+authScreen.hidden = true;
+mainMenuScreen.hidden = true;
+if (journalScreen) journalScreen.hidden = true;
+if (profileSuggestions) profileSuggestions.hidden = true;
+
 setAuthMode('login');
 restoreSession();
