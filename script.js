@@ -1302,8 +1302,7 @@ function renderTabContent() {
         id = "dbSubjectHoursList" > $ {
             filteredSubjects.map(s => {
                 const isChecked = savedClassSubjects.includes(s);
-                                const hrs = Number(classHoursMap[s] ?? 2);
-                return `
+                                                const hrs = Number(classHoursMap[s] ?? 2);
                                     <div class="db-row-item" style="padding:6px 10px; gap:10px; font-size:13px;">
                                         <label style="display:flex; align-items:center; gap:8px; cursor:pointer; flex:1; min-width:0; margin:0; white-space:nowrap;">
                                             <input type="checkbox" ${isChecked ? 'checked' : ''} ${canEdit ? '' : 'disabled'} data-db-subj-check="${s}">
