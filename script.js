@@ -77,7 +77,7 @@ function showToast(message) {
         toastEl.classList.remove('show');
     }, 3500);
 }
-
+ 
 /* ========================================
    4. СОЗДАНИЕ ВНУТРЕННЕГО EMAIL
 ======================================== */
@@ -615,7 +615,7 @@ function renderMenuByRole(role) {
     const tilesByRole = {
         director: [
             { label: 'Список сотрудников', action: () => openStaffListModal('director') },
-            { label: 'Список учащихся', action: () => showToast('Раздел «Список учащихся» скоро появится') },
+            { label: 'Список учащихся', action: () => openStudentsListModal() },
             { label: 'Моя нагрузка', action: () => openMyLoadModal() },
             { label: 'Мой класс', action: () => showToast('Раздел «Мой класс» скоро появится') },
             { label: 'Отчеты', action: () => showToast('Раздел «Отчеты» скоро появится') },
@@ -626,7 +626,7 @@ function renderMenuByRole(role) {
         ],
         deputy: [
             { label: 'Список сотрудников', action: () => openStaffListModal('deputy') },
-            { label: 'Список учащихся', action: () => showToast('Раздел «Список учащихся» скоро появится') },
+            { label: 'Список учащихся', action: () => openStudentsListModal() },
             { label: 'Моя нагрузка', action: () => openMyLoadModal() },
             { label: 'Мой класс', action: () => showToast('Раздел «Мой класс» скоро появится') },
             { label: 'Расписание', action: scheduleAction },
@@ -1602,7 +1602,7 @@ function openDatabaseModal(canEdit) {
                         if (!target) return;
                         if (target.role === 'director') return showToast('Профиль директора удалить нельзя');
                         
-                        if (confirm(`Удалить запись сотрудника ${target.last_name || ''} ${target.first_name || ''}?`)) {
+                                                showCustomConfirm(`Удалить запись сотрудника ${target.last_name || ''} ${target.first_name || ''}?`, () => {
                             const targetKey = normalizePersonKey(target.first_name, target.last_name);
                             if (targetKey && targetKey !== '|') deletedStaffKeys.add(targetKey);
                             
@@ -1806,7 +1806,7 @@ if (logoutBtn) {
         await supabaseClient.auth.signOut();
         if (profileSidebar) profileSidebar.classList.remove('open');
         if (profileOverlay) profileOverlay.classList.remove('open');
-        welcomeScreen.hidden = false;
+        welcomeScreen.hidden = false;ц
         authScreen.hidden = true;
         mainMenuScreen.hidden = true;
         journalScreen.hidden = true;
@@ -1899,7 +1899,46 @@ document.addEventListener('click', (e) => {
         if (container) container.hidden = true;
     }
 });
+/* ========================================
+   СВОИ ОКНА ПОДТВЕРЖДЕНИЯ
+======================================== */
 
+function showCustomConfirm(message, onConfirm) {
+    const modal = document.createElement('div');
+    modal.className = 'confirm-overlay';
+    modal.style.zIndex = '2800';
+    modal.innerHTML = `
+        <div class="confirm-card">
+            <div class="confirm-icon">!</div>
+            <h2>Подтверждение</h2>
+            <p>${message}</p>
+            <div class="confirm-buttons">
+                <button type="button" class="btn btn-danger" id="customConfirmYes">Удалить</button>
+                <button type="button" class="btn btn-logout" id="customConfirmNo">Отмена</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(modal);
+
+    modal.querySelector('#customConfirmYes').onclick = () => {
+        modal.remove();
+        onConfirm();
+    };
+    modal.querySelector('#customConfirmNo').onclick = () => modal.remove();
+}
+
+/* ========================================
+   НАЧАЛЬНОЕ СОСТОЯНИЕ
+======================================== */
+
+welcomeScreen.hidden = false;
+authScreen.hidden = true;
+mainMenuScreen.hidden = true;
+if (journalScreen) journalScreen.hidden = true;
+if (profileSuggestions) profileSuggestions.hidden = true;
+
+setAuthMode('login');
+restoreSession();
 /* ========================================
    13. НАЧАЛЬНОЕ СОСТОЯНИЕ
 ======================================== */
@@ -1909,6 +1948,209 @@ authScreen.hidden = true;
 mainMenuScreen.hidden = true;
 if (journalScreen) journalScreen.hidden = true;
 if (profileSuggestions) profileSuggestions.hidden = true;
+/* ========================================
+   14. СПИСОК УЧАЩИХСЯ
+======================================== */
 
+async function openStudentsListModal() {
+    document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
+    
+    const config = getSchoolDatabaseConfig();
+    let activeGrade = 7;
+    let activeGroup = (config.lettersByGrade[7] || [])[0] || '';
+    
+    const screen = document.createElement('div');
+    screen.className = 'db-screen-overlay';
+    screen.innerHTML = `
+        <div class="db-screen-header">
+            <div style="display:flex; align-items:center; gap:14px;">
+                <button type="button" class="back-button" id="closeStudentsScreenBtn" style="margin:0;"><span>←</span> Назад</button>
+                <h1 style="margin:0; font-size:24px;">Список учащихся</h1>
+            </div>
+            <div style="display:flex; gap:10px;">
+                <select id="studentGradeSelect" class="class-modal-select" style="width:100px; height:40px;">
+                    ${Array.from({ length: 11 }, (_, i) => i + 1).map(g => `<option value="${g}">${g} класс</option>`).join('')}
+                </select>
+                <select id="studentGroupSelect" class="class-modal-select" style="width:100px; height:40px;"></select>
+            </div>
+        </div>
+
+        <div class="db-stats-row" id="studentStatsRow"></div>
+
+        <div class="db-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
+                <h3 class="db-card-title" style="margin:0;">Учащиеся</h3>
+                <button type="button" class="class-btn-primary" id="btnAddStudent" style="height:36px; padding:0 16px;">+ Добавить ученика</button>
+            </div>
+            <div id="studentsListBody" style="display:flex; flex-direction:column; gap:8px;"></div>
+        </div>
+    `;
+    document.body.appendChild(screen);
+
+    const gradeSel = screen.querySelector('#studentGradeSelect');
+    const groupSel = screen.querySelector('#studentGroupSelect');
+    const listBody = screen.querySelector('#studentsListBody');
+    const statsRow = screen.querySelector('#studentStatsRow');
+
+    const updateGroups = () => {
+        const letters = config.lettersByGrade[activeGrade] || [];
+        groupSel.innerHTML = letters.map(l => `<option value="${l}" ${l === activeGroup ? 'selected' : ''}>${activeGrade}-${l}</option>`).join('');
+        if (letters.length > 0) {
+            activeGroup = groupSel.value || letters[0];
+        } else {
+            activeGroup = '';
+        }
+        renderStudents();
+    };
+
+    async function renderStudents() {
+        const className = activeGroup ? `${activeGrade}-${activeGroup}` : '';
+        
+        // Обновляем статистику
+        const { data: allStudents } = await supabaseClient.from('students').select('id, class_name');
+        const total = allStudents?.length || 0;
+        const inClass = allStudents?.filter(s => s.class_name === className).length || 0;
+
+        statsRow.innerHTML = `
+            <div class="db-stat-box"><div class="db-stat-value">${total}</div><div class="db-stat-label">Всего в школе</div></div>
+            <div class="db-stat-box"><div class="db-stat-value">${inClass}</div><div class="db-stat-label">В классе ${className || '—'}</div></div>
+        `;
+
+        if (!className) {
+            listBody.innerHTML = '<p style="color:#94a3b8;">Выберите класс.</p>';
+            return;
+        }
+
+        listBody.innerHTML = '<p style="color:#94a3b8;">Загрузка...</p>';
+
+        // Загружаем учеников
+        const { data: students, error } = await supabaseClient
+            .from('students')
+            .select('*')
+            .eq('class_name', className)
+            .order('last_name');
+
+        if (error) {
+            listBody.innerHTML = '<p style="color:red;">Ошибка загрузки</p>';
+            return;
+        }
+
+        if (!students || students.length === 0) {
+            listBody.innerHTML = `<p style="color:#94a3b8;">В классе ${className} пока нет учеников.</p>`;
+            return;
+        }
+
+        // Предметы для этого класса
+        const subjects = config.subjectsByClass[className] || config.subjectsByGrade[activeGrade] || [];
+
+        listBody.innerHTML = students.map(s => `
+            <div class="db-row-item" style="padding:15px;">
+                <div>
+                    <strong style="font-size:15px;">${s.last_name} ${s.first_name}</strong>
+                    <div style="font-size:12px; color:#94a3b8; margin-top:4px;">
+                        Телефон: ${s.phone ? `<a href="tel:${s.phone.replace(/[^+\d]/g, '')}" style="color:#60a5fa;">${s.phone}</a>` : 'Нет'}
+                        ${s.birthdate ? ` • Дата рожд.: ${s.birthdate}` : ''}
+                    </div>
+                    <div style="margin-top:8px; display:flex; flex-wrap:wrap; gap:4px;">
+                        ${subjects.map(subj => `<span style="font-size:11px; background:rgba(59,130,246,0.15); color:#93c5fd; padding:2px 6px; border-radius:4px;">${subj}</span>`).join('')}
+                    </div>
+                </div>
+                <div style="display:flex; gap:8px;">
+                    <button type="button" class="db-danger-btn" onclick="deleteStudentFromDb('${s.id}', '${className}')">Удалить</button>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    gradeSel.addEventListener('change', (e) => {
+        activeGrade = Number(e.target.value);
+        const letters = config.lettersByGrade[activeGrade] || [];
+        activeGroup = letters[0] || '';
+        updateGroups();
+    });
+
+    groupSel.addEventListener('change', (e) => {
+        activeGroup = e.target.value;
+        renderStudents();
+    });
+
+    screen.querySelector('#btnAddStudent')?.addEventListener('click', () => {
+        openAddStudentModal(activeGrade, activeGroup, updateGroups);
+    });
+
+    screen.querySelector('#closeStudentsScreenBtn').onclick = () => screen.remove();
+
+    // Инициализация
+    const initLetters = config.lettersByGrade[7] || [];
+    activeGroup = initLetters[0] || '';
+    updateGroups();
+}
+
+// Окно добавления ученика
+function openAddStudentModal(grade, group, onSave) {
+    const modal = document.createElement('div');
+    modal.className = 'class-modal-overlay';
+    modal.innerHTML = `
+        <div class="class-modal-card">
+            <h2 class="class-modal-title">Добавить ученика</h2>
+            <div class="class-modal-group">
+                <label class="class-modal-label">Фамилия</label>
+                <input type="text" class="class-modal-select" id="newStudLast">
+            </div>
+            <div class="class-modal-group">
+                <label class="class-modal-label">Имя</label>
+                <input type="text" class="class-modal-select" id="newStudFirst">
+            </div>
+            <div class="class-modal-group">
+                <label class="class-modal-label">Телефон</label>
+                <input type="text" class="class-modal-select" id="newStudPhone">
+            </div>
+            <div class="class-modal-group">
+                <label class="class-modal-label">Дата рождения</label>
+                <input type="date" class="class-modal-select" id="newStudDate">
+            </div>
+            <div class="class-modal-actions">
+                <button type="button" class="class-btn-primary" id="saveStudBtn">Сохранить</button>
+                <button type="button" class="class-btn-secondary" id="cancelStudBtn">Отмена</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(modal);
+
+    modal.querySelector('#saveStudBtn').onclick = async () => {
+        const last_name = modal.querySelector('#newStudLast').value.trim();
+        const first_name = modal.querySelector('#newStudFirst').value.trim();
+        const phone = modal.querySelector('#newStudPhone').value.trim();
+        const birthdate = modal.querySelector('#newStudDate').value;
+
+        if (!last_name || !first_name) return showToast('Введите фамилию и имя');
+
+        const className = group ? `${grade}-${group}` : `${grade}`;
+
+        const { error } = await supabaseClient.from('students').insert([{
+            last_name, first_name, phone, birthdate, class_name: className
+        }]);
+
+        if (error) {
+            showToast('Ошибка: ' + error.message);
+        } else {
+            showToast('Ученик добавлен');
+            modal.remove();
+            if (onSave) onSave();
+        }
+    };
+    modal.querySelector('#cancelStudBtn').onclick = () => modal.remove();
+}
+
+async function deleteStudentFromDb(id, className) {
+    showCustomConfirm('Удалить ученика из списка?', async () => {
+        await supabaseClient.from('students').delete().eq('id', id);
+        showToast('Ученик удален');
+        // Перерисовываем (перезагружаем модалку)
+        const closeBtn = document.getElementById('closeStudentsScreenBtn');
+        if (closeBtn) closeBtn.click();
+        openStudentsListModal();
+    });
+}
 setAuthMode('login');
 restoreSession();
