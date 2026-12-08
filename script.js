@@ -2006,7 +2006,6 @@ async function openStudentsListModal() {
     async function renderStudents() {
         const className = activeGroup ? `${activeGrade}-${activeGroup}` : '';
         
-        // Обновляем статистику
         const { data: allStudents } = await supabaseClient.from('students').select('id, class_name');
         const total = allStudents?.length || 0;
         const inClass = allStudents?.filter(s => s.class_name === className).length || 0;
@@ -2023,7 +2022,6 @@ async function openStudentsListModal() {
 
         listBody.innerHTML = '<p style="color:#94a3b8;">Загрузка...</p>';
 
-        // Загружаем учеников
         const { data: students, error } = await supabaseClient
             .from('students')
             .select('*')
@@ -2040,7 +2038,6 @@ async function openStudentsListModal() {
             return;
         }
 
-        // Предметы для этого класса
         const subjects = config.subjectsByClass[className] || config.subjectsByGrade[activeGrade] || [];
 
         listBody.innerHTML = students.map(s => `
@@ -2080,12 +2077,10 @@ async function openStudentsListModal() {
 
     screen.querySelector('#closeStudentsScreenBtn').onclick = () => screen.remove();
 
-    // Инициализация
     const initLetters = config.lettersByGrade[7] || [];
     activeGroup = initLetters[0] || '';
     updateGroups();
 }
-
 // Окно добавления ученика
 function openAddStudentModal(grade, group, onSave) {
     const modal = document.createElement('div');
