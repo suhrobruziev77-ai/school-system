@@ -1283,7 +1283,10 @@ function renderTabContent() {
         style = "margin-bottom:10px;" > < div class = "class-chips-wrap"
         id = "dbGroupChips"
         style = "gap:5px; max-height:92px; overflow-y:auto;" > $ {
-           filteredLetters.map(l => `<button type="button" class="class-chip-btn ${l === activeGroup ? 'active' : ''}" style="padding:5px 9px; font-size:12px;" data-db-group='${l}'>${activeGrade}-${l}</button>`).join('') || '<span style="color:#94a3b8; font-size:12px;">Группы не найдены</span>'
+           filteredLetters.map(l => {
+    const isActive = (l === activeGroup) ? "active" : "";
+    return `<button type="button" class="class-chip-btn ${isActive}" style="padding:5px 9px; font-size:12px;" data-db-group="${l}">${activeGrade}-${l}</button>`;
+}).join('') || '<span style="color:#94a3b8; font-size:12px;">Группы не найдены</span>'
         } < /div> < /div>
         $ {
             canEdit ? `
