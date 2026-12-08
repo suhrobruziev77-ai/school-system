@@ -1079,6 +1079,85 @@ function openAddStudentModal(grade, group, onSave) {
                 <label class="class-modal-label">Имя</label>
                 <input type="text" class="class-modal-select" id="newStudFirst" list="nameList">
             </div>
+            <div class="class-modal-group">
+                <label class="class-modal-label">Телефон</label>
+                <input type="text" class="class-modal-select" id="newStudPhone">
+            </div>
+            <div class="class-modal-group">
+                <label class="class-modal-label">Дата рождения</label>
+                <input type="date" class="class-modal-select" id="newStudDate">
+            </div>
+            <div class="class-modal-actions">
+                <button type="button" class="class-btn-primary" id="saveStudBtn">Сохранить</button>
+                <button type="button" class="class-btn-secondary" id="cancelStudBtn">Отмена</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(modal);
+
+    // --- ЗАПОЛНЕНИЕ ПОДСКАЗОК ---
+    (async () => {
+        const { data: allStudents } = await supabaseClient.from('students').select('last_name, first_name');
+        if (allStudents) {
+            const surnames = [...new Set(allStudents.map(s => s.last_name))].filter(Boolean).sort();
+            const names = [...new Set(allStudents.map(s => s.first_name))].filter(Boolean).sort();
+
+            const sList = modal.querySelector('#surnameList');
+            const nList = modal.querySelector('#nameList');
+            
+            if (sList) sList.innerHTML = surnames.map(s => `<option value="${s}">`).join('');
+            if (nList) nList.innerHTML = names.map(n => `<option value="${n}">`).join('');
+        }
+    })();
+    // ----------------------------
+
+    // --- СОХРАНЕНИЕ ---
+    modal.querySelector('#saveStudBtn').onclick = async () => {
+        const last_name = modal.querySelector('#newStudLast').value.trim();
+        const first_name = modal.querySelector('#newStudFirst').value.trim();
+        const phone = modal.querySelector('#newStudPhone').value.trim();
+        const birthdate = modal.querySelector('#newStudDate').value;
+
+        if (!last_name || !first_name) {
+            return showToast('Введите фамилию и имя');
+        }
+
+        const className = group ? `${grade}-${group}` : `${grade}`;
+        const finalBirthdate = birthdate ? birthdate : null;
+
+        const { error } = await supabaseClient.from('students').insert([{
+            last_name, 
+            first_name, 
+            phone: phone || null, 
+            birthdate: finalBirthdate, 
+            class_name: className
+        }]);
+
+        if (error) {
+            showToast('Ошибка: ' + error.message);
+        } else {
+            showToast('Ученик добавлен');
+            modal.remove();
+            if (onSave) onSave();
+        }
+    };
+
+    // --- ОТМЕНА ---
+    modal.querySelector('#cancelStudBtn').onclick = () => modal.remove();
+}
+            
+            <!-- Списки для автодополнения -->
+            <datalist id="surnameList"></datalist>
+            <datalist id="nameList"></datalist>
+
+            <div class="class-modal-group">
+                <label class="class-modal-label">Фамилия</label>
+                <input type="text" class="class-modal-select" id="newStudLast" list="surnameList">
+            </div>
+            <div class="class-modal-group">
+                <label class="class-modal-label">Имя</label>
+                <input type="text" class="class-modal-select" id="newStudFirst" list="nameList">
+            </div>
             <div class="class-modal-actions">
                 <button type="button" class="class-btn-primary" id="saveStudBtn">Сохранить</button>
                 <button type="button" class="class-btn-secondary" id="cancelStudBtn">Отмена</button>
