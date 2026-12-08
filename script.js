@@ -1615,7 +1615,6 @@ function openDatabaseModal(canEdit) {
                             persistStaffState();
                             showToast('Запись удалена');
                             renderTabContent();
-                        }
                     });
                 });
 
