@@ -888,12 +888,28 @@ async function restoreSession() {
     const savedScreen = localStorage.getItem(CURRENT_SCREEN_KEY);
     if (loadingScreen) loadingScreen.style.display = 'none';
     
-    if (savedScreen === 'journal') {
+        if (savedScreen === 'journal') {
         welcomeScreen.hidden = true;
         authScreen.hidden = true;
         mainMenuScreen.hidden = true;
         journalScreen.hidden = false;
         openJournalScreen();
+    } else if (savedScreen === 'admin_journal') {
+        const savedAdmin = localStorage.getItem('school_admin_journal');
+        if (savedAdmin) {
+            try {
+                const { className, subject } = JSON.parse(savedAdmin);
+                welcomeScreen.hidden = true;
+                authScreen.hidden = true;
+                mainMenuScreen.hidden = true;
+                journalScreen.hidden = true;
+                openAdminJournal(className, subject);
+            } catch {
+                showMainMenu(currentProfile);
+            }
+        } else {
+            showMainMenu(currentProfile);
+        }
     } else {
         showMainMenu(currentProfile);
     }
@@ -1609,6 +1625,10 @@ async function deleteStudentFromDb(id, className) {
 ======================================== */
 async function openAdminJournal(className, subject) {
     document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
+    
+    // Сохраняем, что мы в журнале
+    localStorage.setItem('school_admin_journal', JSON.stringify({ className, subject }));
+    localStorage.setItem(CURRENT_SCREEN_KEY, 'admin_journal');
 
     const screen = document.createElement('div');
     screen.className = 'db-screen-overlay';
@@ -1625,7 +1645,11 @@ async function openAdminJournal(className, subject) {
         </div>
     `;
     document.body.appendChild(screen);
-    screen.querySelector('#closeAdminJournalBtn').onclick = () => screen.remove();
+    screen.querySelector('#closeAdminJournalBtn').onclick = () => {
+        screen.remove();
+        // Возвращаемся в «Базу данных»
+        openDatabaseModal(true);
+    };
 
     const container = screen.querySelector('#adminJournalBody');
 
@@ -1670,30 +1694,21 @@ async function openAdminJournal(className, subject) {
     html += '</tbody></table>';
     container.innerHTML = html;
 
-    // Обработчик клика (директор может менять любой день)
+       // Обработчик клика (директор может менять любой день)
     container.querySelectorAll('.admin-journal-cell').forEach(cell => {
-        cell.addEventListener('click', () => {
+        cell.addEventListener('click', (e) => {
+            e.stopPropagation();
             const studentId = cell.dataset.student;
             const subj = cell.dataset.subject;
             const cls = cell.dataset.class;
             const dateStr = cell.dataset.date;
 
-            const cycle = ['', '5', '4', '3', '2', '1', 'Н'];
-            const current = cell.textContent.trim();
-            const next = cycle[(cycle.indexOf(current) + 1) % cycle.length];
-
-            cell.textContent = next;
-            const color = next === 'Н' ? '#ef4444' : (next ? '#22c55e' : '#94a3b8');
-            cell.style.color = color;
-
-            if (next === '') {
-                supabaseClient.from('journal').delete()
-                    .eq('student_id', studentId).eq('subject', subj).eq('class_name', cls).eq('date', dateStr);
-            } else {
-                supabaseClient.from('journal').upsert({
-                    student_id: studentId, subject: subj, class_name: cls, date: dateStr, value: next
-                }, { onConflict: 'student_id, subject, class_name, date' });
-            }
+            openGradeMenu(cell, studentId, subj, cls, dateStr, () => {
+                // Просто обновляем цвет клетки после изменения
+                const val = cell.textContent.trim();
+                const color = val === 'Н' ? '#ef4444' : (val ? '#22c55e' : '#94a3b8');
+                cell.style.color = color;
+            });
         });
     });
 }
@@ -2632,8 +2647,10 @@ function openDatabaseModal(canEdit) {
         renderTabContent();
     });
 
-    screen.querySelector('#closeDbScreenBtn').addEventListener('click', () => {
+        screen.querySelector('#closeDbScreenBtn').addEventListener('click', () => {
         localStorage.removeItem('school_last_opened_modal');
+        localStorage.removeItem('school_admin_journal');
+        localStorage.setItem(CURRENT_SCREEN_KEY, 'menu');
         screen.remove();
     });
     renderTabContent();
