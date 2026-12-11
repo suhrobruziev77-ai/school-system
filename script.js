@@ -572,26 +572,45 @@ async function loginUser() {
     if (!firstName || !lastName || !password) return showToast('Заполни имя, фамилию и пароль');
 
     let profile = null;
-    const extraDb = getExtraSchoolDb();
-    const preapproved = getPreapprovedStaff();
-    const targetKey = normalizePersonKey(firstName, lastName);
     
-    const matched = [...preapproved, ...(extraDb?.staffNotes || [])].find(acc => {
-        if (!acc || !acc.password) return false;
-        if (String(acc.password).trim() !== password.trim()) return false;
-        const accKey = normalizePersonKey(acc.first_name, acc.last_name);
-        return accKey === targetKey || normalizePersonKey(acc.last_name, acc.first_name) === targetKey;
-    });
+    // 1. Сначала ищем в Supabase (это надежнее)
+    const { data, error } = await supabaseClient
+        .from('profiles')
+        .select('*')
+        .eq('first_name', firstName)
+        .eq('last_name', lastName)
+        .eq('password', password)
+        .maybeSingle();
 
-    if (matched) {
-        profile = { id: matched.id, first_name: matched.first_name, last_name: matched.last_name, phone: matched.phone || '', role: matched.role === 'director' ? 'director' : (matched.role || 'teacher') };
+    if (data) {
+        profile = data;
     } else {
-        const email = await createAuthEmail(firstName, lastName);
-        const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
-        if (!error && data.user) profile = await loadUserProfile(data.user.id);
+        // 2. Если в Supabase нет, проверяем локальные предодобренные аккаунты
+        // (это нужно для директора, который создается по умолчанию, а также для тех, кого создали через админку и они еще не синхронизировались)
+        const extraDb = getExtraSchoolDb();
+        const preapproved = getPreapprovedStaff();
+        const targetKey = normalizePersonKey(firstName, lastName);
+        
+        const matched = [...preapproved, ...(extraDb?.staffNotes || [])].find(acc => {
+            if (!acc || !acc.password) return false;
+            if (String(acc.password).trim() !== password.trim()) return false;
+            const accKey = normalizePersonKey(acc.first_name, acc.last_name);
+            return accKey === targetKey || normalizePersonKey(acc.last_name, acc.first_name) === targetKey;
+        });
+
+        if (matched) {
+            profile = { 
+                id: matched.id || ('hr-' + Date.now()), 
+                first_name: matched.first_name, 
+                last_name: matched.last_name, 
+                phone: matched.phone || '', 
+                role: matched.role === 'director' ? 'director' : (matched.role || 'teacher') 
+            };
+        }
     }
 
     if (!profile) return showToast('Неверное имя, фамилия или пароль');
+    
     currentProfile = profile;
     localStorage.setItem(SESSION_NAME_KEY, profile.last_name + ' ' + profile.first_name);
     
@@ -1289,7 +1308,58 @@ function openDatabaseModal(canEdit) {
     
     const config = getSchoolDatabaseConfig();
     let extraDb = getExtraSchoolDb();
+function openDatabaseModal(canEdit) {
+    document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
+    localStorage.setItem(LAST_OPENED_MODAL_KEY, 'database');
+    
+    const config = getSchoolDatabaseConfig();
+    let extraDb = getExtraSchoolDb();
 
+    // --- АВТОМАТИЧЕСКАЯ СИНХРОНИЗАЦИЯ ПРИ ОТКРЫТИИ ---
+    (async () => {
+        try {
+            const { data: sbProfiles } = await supabaseClient.from('profiles').select('*');
+            if (sbProfiles && sbProfiles.length > 0) {
+                let changed = false;
+                sbProfiles.forEach(p => {
+                    const fName = (p.first_name || '').trim();
+                    const lName = (p.last_name || '').trim();
+                    if (!fName || !lName) return;
+                    
+                    const key = normalizePersonKey(fName, lName);
+                    const exists = extraDb.staffNotes.some(s => normalizePersonKey(s.first_name, s.last_name) === key);
+                    
+                    if (!exists) {
+                        extraDb.staffNotes.push({
+                            id: p.id || ('sync-' + Date.now()),
+                            first_name: fName,
+                            last_name: lName,
+                            phone: p.phone || '',
+                            role: p.role || 'teacher',
+                            password: p.password || '',
+                            homeroomClass: '',
+                            loadSlots: [],
+                            load: 'Не назначена'
+                        });
+                        changed = true;
+                    }
+                });
+                
+                if (changed) {
+                    saveExtraSchoolDb(extraDb);
+                    // Если сейчас открыта вкладка "Отдел кадров", перерисуем её
+                    if (document.getElementById('dbContentArea') && extraDb.staffNotes.length > 0) {
+                        // Перерисовка произойдет в конце, когда renderTabContent вызовется
+                    }
+                }
+            }
+        } catch (e) {
+            console.error('Ошибка автосинхронизации:', e);
+        }
+    })();
+    // -------------------------------------------------
+
+    // ... дальше код openLoadPickerModal и т.д.
     const openLoadPickerModal = (roleValue, initialSlots, excludeId, onConfirm) => {
         if (roleValue === 'staff') return showToast('Для техперсонала выбор учебных часов и классов недоступен');
         
@@ -1744,9 +1814,8 @@ function openDatabaseModal(canEdit) {
 
             contentArea.innerHTML = `
                 <div class="db-card">
-                    <h3 class="db-card-title" style="display:flex; justify-content:space-between; align-items:center;">
+                                        <h3 class="db-card-title">
                         Отдел кадров: добавить/редактировать/удалить
-                        ${canEdit ? `<button type="button" class="db-edit-btn" id="syncStaffBtn" style="font-size:12px; padding:6px 12px;">🔄 Синхронизировать с Supabase</button>` : ''}
                     </h3>
                     ${list.map((item, realIdx) => {
                         const roleTitle = ROLE_LABELS[item.role] || item.role || 'Сотрудник';
@@ -1812,54 +1881,7 @@ function openDatabaseModal(canEdit) {
             `;
 
             if (canEdit) {
-                contentArea.querySelector('#syncStaffBtn')?.addEventListener('click', async () => {
-                    const btn = contentArea.querySelector('#syncStaffBtn');
-                    btn.textContent = 'Загрузка...';
-                    btn.disabled = true;
-
-                    const { data: sbProfiles, error } = await supabaseClient.from('profiles').select('*');
-                    
-                    if (error) {
-                        showToast('Ошибка загрузки: ' + error.message);
-                        btn.textContent = '🔄 Синхронизировать с Supabase';
-                        btn.disabled = false;
-                        return;
-                    }
-
-                    let addedCount = 0;
-                    if (sbProfiles) {
-                        sbProfiles.forEach(p => {
-                            const fName = (p.first_name || '').trim();
-                            const lName = (p.last_name || '').trim();
-                            if (!fName || !lName) return;
-                            
-                            const key = normalizePersonKey(fName, lName);
-                            const exists = extraDb.staffNotes.some(s => normalizePersonKey(s.first_name, s.last_name) === key);
-                            
-                            if (!exists) {
-                                extraDb.staffNotes.push({
-                                    id: p.id || ('sync-' + Date.now()),
-                                    first_name: fName,
-                                    last_name: lName,
-                                    phone: p.phone || '',
-                                    role: p.role || 'teacher',
-                                    password: p.password || '',
-                                    homeroomClass: '',
-                                    loadSlots: [],
-                                    load: 'Не назначена'
-                                });
-                                addedCount++;
-                            }
-                        });
-                        saveExtraSchoolDb(extraDb);
-                        showToast(`Добавлено профилей: ${addedCount}`);
-                        renderTabContent();
-                    } else {
-                        showToast('В Supabase пока нет профилей');
-                        btn.textContent = '🔄 Синхронизировать с Supabase';
-                        btn.disabled = false;
-                    }
-                });
+                
 
                 contentArea.querySelectorAll('[data-edit-staff]').forEach(btn => {
                     btn.addEventListener('click', () => {
