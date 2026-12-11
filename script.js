@@ -816,9 +816,10 @@ function renderMenuByRole(role) {
     const camerasAction = () => showToast('Раздел «Камеры наблюдения» скоро появится');
 
     const tilesByRole = {
-        director: [
+       director: [
             { label: 'Список сотрудников', action: () => openStaffListModal('director') },
             { label: 'Список учащихся', action: () => openStudentsListModal() },
+            { label: 'Список родителей', action: () => openParentsListModal() },
             { label: 'Моя нагрузка', action: () => openMyLoadModal() },
             { label: 'Мой класс', action: () => openMyClassModal() },
             { label: 'Отчеты', action: () => showToast('Раздел «Отчеты» скоро появится') },
@@ -1168,6 +1169,52 @@ function openStaffListModal(role) {
 
 const PARENT_LOW_GRADE_THRESHOLD = 4;
 
+const SCHOOL_PARENTS_DB_KEY = 'school_parents_directory_records';
+
+function getSavedParentsList() {
+    try {
+        const parsed = JSON.parse(localStorage.getItem(SCHOOL_PARENTS_DB_KEY));
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
+}
+
+function saveParentsList(list) {
+    localStorage.setItem(SCHOOL_PARENTS_DB_KEY, JSON.stringify(Array.isArray(list) ? list : []));
+}
+
+function attachParentAsStudentGuardian(student, parentRecord) {
+    if (!student || !parentRecord) return student;
+    const guardians = Array.isArray(student.guardians) ? [...student.guardians] : [];
+    const relation = (parentRecord.relation || 'другой опекун').trim();
+    const phone = (parentRecord.phone || '').trim();
+    const fullName = `${parentRecord.last_name || ''} ${parentRecord.first_name || ''}`.trim();
+    const idx = guardians.findIndex(g =>
+        (parentRecord.id && g.parentId === parentRecord.id) ||
+        (phone && String(g.phone || '').trim() === phone)
+    );
+    const entry = {
+        parentId: parentRecord.id || '',
+        name: fullName,
+        relation,
+        phone,
+        isGuardian: true
+    };
+    if (idx >= 0) guardians[idx] = { ...guardians[idx], ...entry };
+    else guardians.push(entry);
+
+    const updated = { ...student, guardians };
+    if (relation === 'отец' && phone) {
+        updated.father_phone = phone;
+        updated.father_is_guardian = true;
+    } else if (relation === 'мать' && phone) {
+        updated.mother_phone = phone;
+        updated.mother_is_guardian = true;
+    }
+    return updated;
+}
+
 function normalizeParentGuardianList(student) {
     if (!student) return [];
     if (Array.isArray(student.guardians) && student.guardians.length > 0) {
@@ -1390,13 +1437,25 @@ async function openStudentsListModal() {
             return;
         }
 
-        listBody.innerHTML = students.map(s => `
+        const savedParents = getSavedParentsList();
+
+        listBody.innerHTML = students.map(s => {
+            const linkedParent = savedParents.find(p =>
+                String(p.student_id) === String(s.id) ||
+                (Array.isArray(p.student_ids) && p.student_ids.map(String).includes(String(s.id)))
+            );
+            const guardianBadge = linkedParent
+                ? ` • Опекун (${linkedParent.relation || 'опекун'}): ${linkedParent.last_name || ''} ${linkedParent.first_name || ''}`.trim()
+                : '';
+
+            return `
             <div class="db-row-item" style="padding:15px;">
                 <div>
                     <strong style="font-size:15px;">${s.last_name} ${s.first_name}</strong>
                     <div style="font-size:12px; color:#94a3b8; margin-top:4px;">
                         Телефон: ${s.phone ? `<a href="tel:${s.phone.replace(/[^+\d]/g, '')}" style="color:#60a5fa;">${s.phone}</a>` : 'Нет'}
                         ${s.birthdate ? ` • Дата рожд.: ${s.birthdate}` : ''}
+                        ${guardianBadge ? `<span style="color:#93c5fd;">${guardianBadge}</span>` : ''}
                     </div>
                 </div>
                 <div style="display:flex; gap:8px;">
@@ -1404,7 +1463,8 @@ async function openStudentsListModal() {
                     <button type="button" class="db-danger-btn" onclick="deleteStudentFromDb('${s.id}', '${className}')">Удалить</button>
                 </div>
             </div>
-        `).join('');
+        `;
+        }).join('');
     }
 
     gradeSel.addEventListener('change', (e) => {
@@ -1428,6 +1488,315 @@ async function openStudentsListModal() {
     const initLetters = config.lettersByGrade[7] || [];
     activeGroup = initLetters[0] || '';
     updateGroups();
+}
+
+async function openParentsListModal(focusStudentId = null) {
+    document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
+
+    const config = getSchoolDatabaseConfig();
+    let activeGrade = 7;
+    let activeGroup = (config.lettersByGrade[7] || [])[0] || '';
+
+    const screen = document.createElement('div');
+    screen.className = 'db-screen-overlay';
+    screen.innerHTML = `
+        <div class="db-screen-header">
+            <div style="display:flex; align-items:center; gap:14px;">
+                <button type="button" class="back-button" id="closeParentsScreenBtn" style="margin:0;"><span>←</span> Назад</button>
+                <h1 style="margin:0; font-size:24px;">Список родителей</h1>
+            </div>
+            <div style="display:flex; gap:10px;">
+                <select id="parentGradeSelect" class="class-modal-select" style="width:100px; height:40px;">
+                    ${Array.from({ length: 11 }, (_, i) => i + 1).map(g => `<option value="${g}">${g} класс</option>`).join('')}
+                </select>
+                <select id="parentGroupSelect" class="class-modal-select" style="width:100px; height:40px;"></select>
+            </div>
+        </div>
+
+        <div class="db-stats-row" id="parentStatsRow"></div>
+
+        <div class="db-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
+                <h3 class="db-card-title" style="margin:0;">Родители</h3>
+                <button type="button" class="class-btn-primary" id="btnAddParent" style="height:36px; padding:0 16px;">+ Добавить родителя</button>
+            </div>
+            <div id="parentsListBody" style="display:flex; flex-direction:column; gap:8px;"></div>
+        </div>
+    `;
+    document.body.appendChild(screen);
+
+    const gradeSel = screen.querySelector('#parentGradeSelect');
+    const groupSel = screen.querySelector('#parentGroupSelect');
+    const statsRow = screen.querySelector('#parentStatsRow');
+    const listBody = screen.querySelector('#parentsListBody');
+
+    const updateGroups = () => {
+        const letters = config.lettersByGrade[activeGrade] || [];
+        groupSel.innerHTML = letters.map(l => `<option value="${l}" ${l === activeGroup ? 'selected' : ''}>${activeGrade}-${l}</option>`).join('');
+        activeGroup = letters.length > 0 ? (groupSel.value || letters[0]) : '';
+        renderParents();
+    };
+
+    async function renderParents() {
+        const className = activeGroup ? `${activeGrade}-${activeGroup}` : '';
+        const parents = getSavedParentsList();
+        const inClass = className ? parents.filter(p => p.class_name === className) : parents;
+
+        statsRow.innerHTML = `
+            <div class="db-stat-box"><div class="db-stat-value">${parents.length}</div><div class="db-stat-label">Всего в базе</div></div>
+            <div class="db-stat-box"><div class="db-stat-value">${inClass.length}</div><div class="db-stat-label">В классе ${className || '—'}</div></div>
+        `;
+
+        const visibleParents = className ? inClass : parents;
+        if (visibleParents.length === 0) {
+            listBody.innerHTML = `<p style="color:#94a3b8;">${className ? `В классе ${className} пока нет записей родителей.` : 'Список родителей пуст.'}</p>`;
+            return;
+        }
+
+        listBody.innerHTML = visibleParents.map(p => {
+            const fullName = `${p.last_name || ''} ${p.first_name || ''}`.trim() || 'Без имени';
+            const studentLabel = p.student_name ? `${p.student_name}${p.student_class ? ` (${p.student_class})` : ''}` : 'Ученик не выбран';
+            const isFocused = focusStudentId && String(p.student_id) === String(focusStudentId);
+            return `
+                <div class="db-row-item" style="padding:15px; ${isFocused ? 'border-color:#60a5fa;' : ''}">
+                    <button type="button" data-open-student-list="${p.student_id || ''}" data-student-class="${p.student_class || p.class_name || ''}" style="background:transparent; border:none; color:inherit; text-align:left; cursor:pointer; flex:1; padding:0;">
+                        <strong style="font-size:15px; color:#f8fafc;">${fullName}</strong>
+                        <div style="font-size:12px; color:#94a3b8; margin-top:4px;">
+                            Кем является ученику: <span style="color:#93c5fd;">${p.relation || 'другой опекун'}</span>
+                            • Ученик: <span style="color:#60a5fa; text-decoration:underline;">${studentLabel}</span>
+                            ${p.phone ? ` • Тел.: <a href="tel:${String(p.phone).replace(/[^+\d]/g, '')}" onclick="event.stopPropagation();" style="color:#60a5fa;">${p.phone}</a>` : ''}
+                        </div>
+                    </button>
+                    <div style="display:flex; gap:8px;">
+                        <button type="button" class="db-edit-btn" data-go-student="${p.student_id || ''}" data-student-class="${p.student_class || p.class_name || ''}">К ученику</button>
+                        <button type="button" class="db-danger-btn" data-del-parent="${p.id}">Удалить</button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        const navigateToStudentList = async (studentId, studentClass) => {
+            await openStudentsListModal();
+            const sGradeSel = document.getElementById('studentGradeSelect');
+            const sGroupSel = document.getElementById('studentGroupSelect');
+            if (studentClass && studentClass.includes('-')) {
+                const [gPart, lPart] = studentClass.split('-');
+                if (sGradeSel && gPart) {
+                    sGradeSel.value = String(Number(gPart));
+                    sGradeSel.dispatchEvent(new Event('change'));
+                }
+                if (sGroupSel && lPart) {
+                    sGroupSel.value = lPart;
+                    sGroupSel.dispatchEvent(new Event('change'));
+                }
+            }
+            if (studentId) {
+                showToast('Переход к списку учащихся');
+            }
+        };
+
+        listBody.querySelectorAll('[data-open-student-list], [data-go-student]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                navigateToStudentList(btn.dataset.openStudentList || btn.dataset.goStudent, btn.dataset.studentClass);
+            });
+        });
+
+        listBody.querySelectorAll('[data-del-parent]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const parentId = btn.dataset.delParent;
+                showCustomConfirm('Удалить родителя из списка?', () => {
+                    const next = getSavedParentsList().filter(item => String(item.id) !== String(parentId));
+                    saveParentsList(next);
+                    showToast('Родитель удалён');
+                    renderParents();
+                });
+            });
+        });
+    }
+
+    gradeSel.addEventListener('change', (e) => {
+        activeGrade = Number(e.target.value);
+        const letters = config.lettersByGrade[activeGrade] || [];
+        activeGroup = letters[0] || '';
+        updateGroups();
+    });
+
+    groupSel.addEventListener('change', (e) => {
+        activeGroup = e.target.value;
+        renderParents();
+    });
+
+    screen.querySelector('#btnAddParent')?.addEventListener('click', () => {
+        openAddParentModal(activeGrade, activeGroup, renderParents);
+    });
+
+    screen.querySelector('#closeParentsScreenBtn').onclick = () => screen.remove();
+
+    const initLetters = config.lettersByGrade[7] || [];
+    activeGroup = initLetters[0] || '';
+    updateGroups();
+}
+
+function openAddParentModal(grade, group, onSave) {
+    const modal = document.createElement('div');
+    modal.className = 'class-modal-overlay';
+    modal.style.zIndex = '2750';
+    modal.innerHTML = `
+        <div class="class-modal-card">
+            <h2 class="class-modal-title">Добавить родителя</h2>
+            <div class="class-modal-group">
+                <label class="class-modal-label">Фамилия</label>
+                <input type="text" class="class-modal-select" id="newParentLast">
+            </div>
+            <div class="class-modal-group">
+                <label class="class-modal-label">Имя</label>
+                <input type="text" class="class-modal-select" id="newParentFirst">
+            </div>
+            <div class="class-modal-group">
+                <label class="class-modal-label">Телефон</label>
+                <input type="text" class="class-modal-select" id="newParentPhone" placeholder="+992 ...">
+            </div>
+            <div class="class-modal-group">
+                <label class="class-modal-label">Кем вы являетесь ученику?</label>
+                <select class="class-modal-select" id="newParentRelation">
+                    <option value="отец">отец</option>
+                    <option value="мать">мать</option>
+                    <option value="дедушка">дедушка</option>
+                    <option value="бабушка">бабушка</option>
+                    <option value="другой опекун">другой опекун</option>
+                </select>
+            </div>
+            <div class="class-modal-group">
+                <label class="class-modal-label">Ученик (опекун)</label>
+                <button type="button" class="load-picker-btn" id="btnPickGuardianStudent">Выбрать ученика из списка...</button>
+                <input type="hidden" id="selectedGuardianStudentId" value="">
+                <input type="hidden" id="selectedGuardianStudentName" value="">
+                <input type="hidden" id="selectedGuardianStudentClass" value="">
+            </div>
+            <div class="class-modal-actions">
+                <button type="button" class="class-btn-primary" id="saveParentBtn">Сохранить</button>
+                <button type="button" class="class-btn-secondary" id="cancelParentBtn">Отмена</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(modal);
+
+    const pickBtn = modal.querySelector('#btnPickGuardianStudent');
+    const idInput = modal.querySelector('#selectedGuardianStudentId');
+    const nameInput = modal.querySelector('#selectedGuardianStudentName');
+    const classInput = modal.querySelector('#selectedGuardianStudentClass');
+
+    pickBtn.addEventListener('click', async () => {
+        const pickerModal = document.createElement('div');
+        pickerModal.className = 'class-modal-overlay';
+        pickerModal.style.zIndex = '2800';
+        pickerModal.innerHTML = `
+            <div class="class-modal-card" style="max-width:520px;">
+                <h2 class="class-modal-title">Выберите ученика</h2>
+                <div id="guardianStudentsList" style="display:flex; flex-direction:column; gap:8px; max-height:55vh; overflow-y:auto;">
+                    <p style="color:#94a3b8;">Загрузка списка учащихся...</p>
+                </div>
+                <div class="class-modal-actions">
+                    <button type="button" class="class-btn-secondary" id="cancelStudentPickBtn">Отмена</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(pickerModal);
+        pickerModal.querySelector('#cancelStudentPickBtn').onclick = () => pickerModal.remove();
+
+        const listEl = pickerModal.querySelector('#guardianStudentsList');
+        const { data: students, error } = await supabaseClient
+            .from('students')
+            .select('*')
+            .order('class_name')
+            .order('last_name');
+
+        if (error || !students || students.length === 0) {
+            listEl.innerHTML = '<p style="color:#94a3b8;">Нет доступных учеников в базе.</p>';
+            return;
+        }
+
+        listEl.innerHTML = students.map(st => {
+            const stName = `${st.last_name || ''} ${st.first_name || ''}`.trim();
+            return `
+                <button type="button" class="db-row-item" style="width:100%; cursor:pointer; text-align:left;" data-pick-id="${st.id}" data-pick-name="${stName.replace(/"/g, '&quot;')}" data-pick-class="${(st.class_name || '').replace(/"/g, '&quot;')}">
+                    <strong>${stName}</strong>
+                    <span class="db-badge">${st.class_name || '—'}</span>
+                </button>
+            `;
+        }).join('');
+
+        listEl.querySelectorAll('[data-pick-id]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                idInput.value = btn.dataset.pickId;
+                nameInput.value = btn.dataset.pickName;
+                classInput.value = btn.dataset.pickClass;
+                pickBtn.textContent = `${btn.dataset.pickName} (${btn.dataset.pickClass || '—'})`;
+                pickerModal.remove();
+            });
+        });
+    });
+
+    modal.querySelector('#saveParentBtn').onclick = async () => {
+        const last_name = modal.querySelector('#newParentLast').value.trim();
+        const first_name = modal.querySelector('#newParentFirst').value.trim();
+        const phone = modal.querySelector('#newParentPhone').value.trim();
+        const relation = modal.querySelector('#newParentRelation').value;
+        const student_id = idInput.value;
+        const student_name = nameInput.value;
+        const student_class = classInput.value || (group ? `${grade}-${group}` : `${grade}`);
+
+        if (!last_name || !first_name) return showToast('Введите фамилию и имя родителя');
+        if (!student_id) return showToast('Выберите ученика из списка');
+
+        const parentRecord = {
+            id: 'parent-' + Date.now(),
+            last_name,
+            first_name,
+            phone,
+            relation,
+            student_id,
+            student_ids: [student_id],
+            student_name,
+            student_class,
+            class_name: student_class
+        };
+
+        const currentParents = getSavedParentsList();
+        currentParents.push(parentRecord);
+        saveParentsList(currentParents);
+
+        const { data: studentRow } = await supabaseClient
+            .from('students')
+            .select('*')
+            .eq('id', student_id)
+            .maybeSingle();
+
+        if (studentRow) {
+            const updatedStudent = attachParentAsStudentGuardian(studentRow, {
+                ...parentRecord,
+                phone: phone || studentRow.phone || ''
+            });
+            await supabaseClient
+                .from('students')
+                .update({
+                    guardians: updatedStudent.guardians,
+                    father_phone: updatedStudent.father_phone || studentRow.father_phone || null,
+                    mother_phone: updatedStudent.mother_phone || studentRow.mother_phone || null,
+                    father_is_guardian: updatedStudent.father_is_guardian,
+                    mother_is_guardian: updatedStudent.mother_is_guardian
+                })
+                .eq('id', student_id);
+        }
+
+        showToast('Родитель добавлен и назначен опекуном');
+        modal.remove();
+        if (onSave) onSave();
+    };
+
+    modal.querySelector('#cancelParentBtn').onclick = () => modal.remove();
 }
 
 async function openMyClassModal() {
