@@ -1308,12 +1308,6 @@ function openDatabaseModal(canEdit) {
     
     const config = getSchoolDatabaseConfig();
     let extraDb = getExtraSchoolDb();
-function openDatabaseModal(canEdit) {
-    document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
-    localStorage.setItem(LAST_OPENED_MODAL_KEY, 'database');
-    
-    const config = getSchoolDatabaseConfig();
-    let extraDb = getExtraSchoolDb();
 
     // --- АВТОМАТИЧЕСКАЯ СИНХРОНИЗАЦИЯ ПРИ ОТКРЫТИИ ---
     (async () => {
