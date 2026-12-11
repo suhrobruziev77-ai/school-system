@@ -2069,14 +2069,20 @@ function openDatabaseModal(canEdit) {
                     });
                 });
 
-                contentArea.querySelectorAll('[data-del-staff]').forEach(btn => {
+                                contentArea.querySelectorAll('[data-del-staff]').forEach(btn => {
                     btn.addEventListener('click', () => {
                         const i = Number(btn.dataset.delStaff);
                         const target = extraDb.staffNotes[i];
                         if (!target) return;
                         if (target.role === 'director') return showToast('Профиль директора удалить нельзя');
                         
-                        showCustomConfirm(`Удалить запись сотрудника ${target.last_name || ''} ${target.first_name || ''}?`, () => {
+                        showCustomConfirm(`Удалить запись сотрудника ${target.last_name || ''} ${target.first_name || ''}?`, async () => {
+                            // 1. Удаляем из Supabase (если есть id)
+                            if (target.id) {
+                                await supabaseClient.from('profiles').delete().eq('id', target.id);
+                            }
+                            
+                            // 2. Удаляем из локальной памяти
                             const targetKey = normalizePersonKey(target.first_name, target.last_name);
                             if (targetKey && targetKey !== '|') deletedStaffKeys.add(targetKey);
                             
