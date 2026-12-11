@@ -762,8 +762,33 @@ async function restoreSession() {
    11. ДОПОЛНИТЕЛЬНЫЕ ФУНКЦИИ (МОДАЛКИ)
 ======================================== */
 
-function openMyLoadModal() {
+async function openMyLoadModal() {
     document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
+    
+    // Обновляем данные из Supabase перед показом
+    if (currentProfile) {
+        const { data: freshData } = await supabaseClient
+            .from('profiles')
+            .select('load_slots, homeroom_class')
+            .eq('id', currentProfile.id)
+            .maybeSingle();
+            
+        if (freshData) {
+            currentProfile.load_slots = freshData.load_slots || [];
+            currentProfile.homeroom_class = freshData.homeroom_class || '';
+            
+            // Обновляем локальную базу
+            const extraDb = getExtraSchoolDb();
+            const targetKey = normalizePersonKey(currentProfile.first_name, currentProfile.last_name);
+            const idx = extraDb.staffNotes.findIndex(s => normalizePersonKey(s.first_name, s.last_name) === targetKey);
+            if (idx >= 0) {
+                extraDb.staffNotes[idx].loadSlots = currentProfile.load_slots;
+                extraDb.staffNotes[idx].homeroomClass = currentProfile.homeroom_class;
+                saveExtraSchoolDb(extraDb);
+            }
+        }
+    }
+
     const hrRecord = getCurrentUserHrRecord(currentProfile);
     const loadSlots = hrRecord?.loadSlots || [];
     const homeroomClass = hrRecord?.homeroomClass || '';
@@ -1100,6 +1125,29 @@ async function openStudentsListModal() {
 
 async function openMyClassModal() {
     document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
+
+    // Обновляем данные из Supabase перед показом
+    if (currentProfile) {
+        const { data: freshData } = await supabaseClient
+            .from('profiles')
+            .select('load_slots, homeroom_class')
+            .eq('id', currentProfile.id)
+            .maybeSingle();
+            
+        if (freshData) {
+            currentProfile.load_slots = freshData.load_slots || [];
+            currentProfile.homeroom_class = freshData.homeroom_class || '';
+            
+            const extraDb = getExtraSchoolDb();
+            const targetKey = normalizePersonKey(currentProfile.first_name, currentProfile.last_name);
+            const idx = extraDb.staffNotes.findIndex(s => normalizePersonKey(s.first_name, s.last_name) === targetKey);
+            if (idx >= 0) {
+                extraDb.staffNotes[idx].loadSlots = currentProfile.load_slots;
+                extraDb.staffNotes[idx].homeroomClass = currentProfile.homeroom_class;
+                saveExtraSchoolDb(extraDb);
+            }
+        }
+    }
 
     const hrRecord = getCurrentUserHrRecord(currentProfile);
     const homeroomClass = hrRecord?.homeroomClass || '';
