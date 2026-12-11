@@ -1689,13 +1689,37 @@ function openAddParentModal(grade, group, onSave) {
     const classInput = modal.querySelector('#selectedGuardianStudentClass');
 
     pickBtn.addEventListener('click', async () => {
+        const schoolConfig = getSchoolDatabaseConfig();
         const pickerModal = document.createElement('div');
         pickerModal.className = 'class-modal-overlay';
         pickerModal.style.zIndex = '2800';
         pickerModal.innerHTML = `
-            <div class="class-modal-card" style="max-width:520px;">
+            <div class="class-modal-card" style="max-width:560px;">
                 <h2 class="class-modal-title">Выберите ученика</h2>
-                <div id="guardianStudentsList" style="display:flex; flex-direction:column; gap:8px; max-height:55vh; overflow-y:auto;">
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px;">
+                    <div>
+                        <label class="class-modal-label">Класс</label>
+                        <select class="class-modal-select" id="pickStudentGrade">
+                            <option value="">Все классы</option>
+                            ${Array.from({ length: 11 }, (_, i) => i + 1).map(g => `<option value="${g}" ${Number(grade) === g ? 'selected' : ''}>${g} класс</option>`).join('')}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="class-modal-label">Группа</label>
+                        <select class="class-modal-select" id="pickStudentGroup"></select>
+                    </div>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:14px;">
+                    <div>
+                        <label class="class-modal-label">Фамилия</label>
+                        <input type="text" class="class-modal-select" id="pickStudentLast" placeholder="Начните вводить...">
+                    </div>
+                    <div>
+                        <label class="class-modal-label">Имя</label>
+                        <input type="text" class="class-modal-select" id="pickStudentFirst" placeholder="Начните вводить...">
+                    </div>
+                </div>
+                <div id="guardianStudentsList" style="display:flex; flex-direction:column; gap:8px; max-height:45vh; overflow-y:auto;">
                     <p style="color:#94a3b8;">Загрузка списка учащихся...</p>
                 </div>
                 <div class="class-modal-actions">
@@ -1706,7 +1730,29 @@ function openAddParentModal(grade, group, onSave) {
         document.body.appendChild(pickerModal);
         pickerModal.querySelector('#cancelStudentPickBtn').onclick = () => pickerModal.remove();
 
+        const gradeFilterEl = pickerModal.querySelector('#pickStudentGrade');
+        const groupFilterEl = pickerModal.querySelector('#pickStudentGroup');
+        const lastFilterEl = pickerModal.querySelector('#pickStudentLast');
+        const firstFilterEl = pickerModal.querySelector('#pickStudentFirst');
         const listEl = pickerModal.querySelector('#guardianStudentsList');
+
+        const syncPickerGroups = () => {
+            const gVal = gradeFilterEl.value;
+            const prevGroup = groupFilterEl.value;
+            if (!gVal) {
+                const allLetters = Array.from(new Set(Object.values(schoolConfig.lettersByGrade || {}).flat()));
+                groupFilterEl.innerHTML = `<option value="">Все группы</option>` + allLetters.map(l => `<option value="${l}">${l}</option>`).join('');
+            } else {
+                const letters = schoolConfig.lettersByGrade[Number(gVal)] || [];
+                groupFilterEl.innerHTML = `<option value="">Все группы</option>` + letters.map(l => `<option value="${l}">${gVal}-${l}</option>`).join('');
+            }
+            if (prevGroup && Array.from(groupFilterEl.options).some(o => o.value === prevGroup)) {
+                groupFilterEl.value = prevGroup;
+            } else if (group && Array.from(groupFilterEl.options).some(o => o.value === group)) {
+                groupFilterEl.value = group;
+            }
+        };
+
         const { data: students, error } = await supabaseClient
             .from('students')
             .select('*')
@@ -1718,25 +1764,58 @@ function openAddParentModal(grade, group, onSave) {
             return;
         }
 
-        listEl.innerHTML = students.map(st => {
-            const stName = `${st.last_name || ''} ${st.first_name || ''}`.trim();
-            return `
-                <button type="button" class="db-row-item" style="width:100%; cursor:pointer; text-align:left;" data-pick-id="${st.id}" data-pick-name="${stName.replace(/"/g, '&quot;')}" data-pick-class="${(st.class_name || '').replace(/"/g, '&quot;')}">
-                    <strong>${stName}</strong>
-                    <span class="db-badge">${st.class_name || '—'}</span>
-                </button>
-            `;
-        }).join('');
+        const renderFilteredStudents = () => {
+            const gVal = gradeFilterEl.value.trim();
+            const grpVal = groupFilterEl.value.trim();
+            const lastQ = lastFilterEl.value.trim().toLowerCase();
+            const firstQ = firstFilterEl.value.trim().toLowerCase();
 
-        listEl.querySelectorAll('[data-pick-id]').forEach(btn => {
-            btn.addEventListener('click', () => {
-                idInput.value = btn.dataset.pickId;
-                nameInput.value = btn.dataset.pickName;
-                classInput.value = btn.dataset.pickClass;
-                pickBtn.textContent = `${btn.dataset.pickName} (${btn.dataset.pickClass || '—'})`;
-                pickerModal.remove();
+            const filtered = students.filter(st => {
+                const clsStr = String(st.class_name || '').trim();
+                const [stGrade, stGroup] = clsStr.includes('-') ? clsStr.split('-') : [clsStr, ''];
+                if (gVal && String(stGrade).trim() !== gVal) return false;
+                if (grpVal && String(stGroup).trim() !== grpVal) return false;
+                if (lastQ && !String(st.last_name || '').toLowerCase().startsWith(lastQ)) return false;
+                if (firstQ && !String(st.first_name || '').toLowerCase().startsWith(firstQ)) return false;
+                return true;
             });
+
+            if (filtered.length === 0) {
+                listEl.innerHTML = '<p style="color:#94a3b8;">Ученики по заданным фильтрам не найдены.</p>';
+                return;
+            }
+
+            listEl.innerHTML = filtered.map(st => {
+                const stName = `${st.last_name || ''} ${st.first_name || ''}`.trim();
+                return `
+                    <button type="button" class="db-row-item" style="width:100%; cursor:pointer; text-align:left; color:#ffffff;" data-pick-id="${st.id}" data-pick-name="${stName.replace(/"/g, '&quot;')}" data-pick-class="${(st.class_name || '').replace(/"/g, '&quot;')}">
+                        <strong style="color:#ffffff;">${stName}</strong>
+                        <span class="db-badge">${st.class_name || '—'}</span>
+                    </button>
+                `;
+            }).join('');
+
+            listEl.querySelectorAll('[data-pick-id]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    idInput.value = btn.dataset.pickId;
+                    nameInput.value = btn.dataset.pickName;
+                    classInput.value = btn.dataset.pickClass;
+                    pickBtn.textContent = `${btn.dataset.pickName} (${btn.dataset.pickClass || '—'})`;
+                    pickerModal.remove();
+                });
+            });
+        };
+
+        gradeFilterEl.addEventListener('change', () => {
+            syncPickerGroups();
+            renderFilteredStudents();
         });
+        groupFilterEl.addEventListener('change', renderFilteredStudents);
+        lastFilterEl.addEventListener('input', renderFilteredStudents);
+        firstFilterEl.addEventListener('input', renderFilteredStudents);
+
+        syncPickerGroups();
+        renderFilteredStudents();
     });
 
     modal.querySelector('#saveParentBtn').onclick = async () => {
