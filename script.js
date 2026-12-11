@@ -1285,25 +1285,51 @@ function buildDailyParentGradeMessage(student, dayRecords, lowThreshold = PARENT
         return `Здравствуйте! Сегодня (${childName}) оценки за день не выставлены.`;
     }
 
-    const gradesSummary = validItems
-        .map(r => `${String(r.subject).trim()} ${String(r.value).trim()}`)
-        .join('\n');
+    const gradeItems = [];
+    const absenceLines = [];
+    const absentSubjects = [];
+    const lowGrades = [];
 
-    const lowAdviceLines = [];
     validItems.forEach(r => {
         const subj = String(r.subject).trim();
         const rawVal = String(r.value).trim();
+        const upperVal = rawVal.toUpperCase();
+
+        if (upperVal === 'Н' || upperVal === 'H') {
+            absenceLines.push(`Ваш ребенок отсутсвовал на уроке ${subj}`);
+            absentSubjects.push(subj.toLowerCase());
+            return;
+        }
+
+        gradeItems.push(`${subj} ${rawVal}`);
         const numVal = Number(rawVal);
         if (!Number.isNaN(numVal) && rawVal !== '' && numVal < lowThreshold) {
-            lowAdviceLines.push(`Уважаемый, родитель. У вашего ребенка ${numVal} по ${subj.toLowerCase()}. Пожалуйста, работайте с ним чаще`);
+            lowGrades.push({ subj: subj.toLowerCase(), val: numVal });
         }
     });
 
-    const baseMessage = `Здравствуйте! Сегодня ваш ребенок получил оценки по следующим предметам:\n${gradesSummary}.`;
-    return lowAdviceLines.length > 0
-        ? `${baseMessage}\n\n${lowAdviceLines.join('\n')}`
-        : baseMessage;
-}
+    const parts = [];
+    if (gradeItems.length > 0) {
+        parts.push(`Здравствуйте! Сегодня ваш ребенок получил оценки по следующим предметам:\n\n${gradeItems.join('\n\n')}`);
+    } else {
+        parts.push(`Здравствуйте!`);
+    }
+
+    if (absenceLines.length > 0) {
+        parts.push(absenceLines.join('\n\n'));
+    }
+
+    if (lowGrades.length > 0) {
+        const absentSuffix = absentSubjects.length > 0
+            ? ` и он отсутствовал на уроках: ${absentSubjects.join(', ')}`
+            : '';
+        const lowAdviceLines = lowGrades.map(g =>
+            `Уважаемый, родитель. У вашего ребенка ${g.val} по ${g.subj}${absentSuffix}.  Пожалуйста, работайте с ним чаще`
+        );
+        parts.push(lowAdviceLines.join('\n'));
+    }
+
+    return parts.join('\n\n');
 
 function buildWhatsAppSendUrl(phone, messageText) {
     const cleanPhone = String(phone || '').replace(/\D/g, '');
