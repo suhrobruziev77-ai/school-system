@@ -1287,7 +1287,7 @@ function buildDailyParentGradeMessage(student, dayRecords, lowThreshold = PARENT
 
     const gradesSummary = validItems
         .map(r => `${String(r.subject).trim()} ${String(r.value).trim()}`)
-        .join('  ');
+        .join('\n');
 
     const lowAdviceLines = [];
     validItems.forEach(r => {
@@ -1299,7 +1299,7 @@ function buildDailyParentGradeMessage(student, dayRecords, lowThreshold = PARENT
         }
     });
 
-    const baseMessage = `Здравствуйте! Сегодня ваш ребенок получил оценки следующим предметам: ${gradesSummary}.`;
+    const baseMessage = `Здравствуйте! Сегодня ваш ребенок получил оценки по следующим предметам:\n${gradesSummary}.`;
     return lowAdviceLines.length > 0
         ? `${baseMessage}\n\n${lowAdviceLines.join('\n')}`
         : baseMessage;
