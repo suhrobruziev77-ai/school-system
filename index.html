@@ -138,7 +138,11 @@
                 </div>
                 
                                 <div style="display: flex; align-items: flex-start; gap: 15px;">
-                    <span id="journalMonthTitle" style="color: #93c5fd; font-weight: 600; font-size: 16px; margin-top: 10px;"></span>
+                                        <div style="display:flex; align-items:center; gap:10px;">
+                        <button type="button" class="db-edit-btn" id="prevMonthBtn" style="padding:4px 10px; font-size:14px;">←</button>
+                        <span id="journalMonthTitle" style="color: #93c5fd; font-weight: 600; font-size: 16px; min-width:130px; text-align:center;"></span>
+                        <button type="button" class="db-edit-btn" id="nextMonthBtn" style="padding:4px 10px; font-size:14px;">→</button>
+                    </div>
                     
                     <div style="display: flex; flex-direction: column; gap: 8px; align-items: flex-end;">
                         <select id="journalClass" class="class-modal-select" style="width: 150px; height: 40px; padding: 0 10px;">
