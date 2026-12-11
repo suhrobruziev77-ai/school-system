@@ -813,6 +813,8 @@ function renderMenuByRole(role) {
     const scheduleAction = () => showToast('Расписание станет доступно после внесения изменений администрацией');
     const colleaguesAction = () => openColleaguesModal();
 
+    const camerasAction = () => showToast('Раздел «Камеры наблюдения» скоро появится');
+
     const tilesByRole = {
         director: [
             { label: 'Список сотрудников', action: () => openStaffListModal('director') },
@@ -823,6 +825,7 @@ function renderMenuByRole(role) {
             { label: 'Расписание', action: scheduleAction },
             { label: 'Замены', action: () => showToast('Раздел «Замены» скоро появится') },
             { label: 'Заявки', action: () => showToast('Раздел «Заявки» скоро появится') },
+            { label: 'Камеры наблюдения', action: camerasAction },
             { label: 'База данных', action: () => openDatabaseModal(canEditDb) }
         ],
         deputy: [
@@ -833,6 +836,7 @@ function renderMenuByRole(role) {
             { label: 'Расписание', action: scheduleAction },
             { label: 'Замены', action: () => showToast('Раздел «Замены» скоро появится') },
             { label: 'Отчеты', action: () => showToast('Раздел «Отчеты» скоро появится') },
+            { label: 'Камеры наблюдения', action: camerasAction },
             { label: 'База данных', action: () => openDatabaseModal(canEditDb) }
         ],
         teacher: [
@@ -1162,6 +1166,144 @@ function openStaffListModal(role) {
    12. СПИСОК УЧАЩИХСЯ И МОЙ КЛАСС
 ======================================== */
 
+const PARENT_LOW_GRADE_THRESHOLD = 4;
+
+function normalizeParentGuardianList(student) {
+    if (!student) return [];
+    if (Array.isArray(student.guardians) && student.guardians.length > 0) {
+        return student.guardians
+            .map(g => ({
+                relation: (g.relation || 'опекун').trim(),
+                phone: (g.phone || '').trim(),
+                isGuardian: g.isGuardian !== false
+            }))
+            .filter(g => g.phone);
+    }
+    const list = [];
+    if (student.father_phone) {
+        list.push({ relation: 'отец', phone: String(student.father_phone).trim(), isGuardian: student.father_is_guardian !== false });
+    }
+    if (student.mother_phone) {
+        list.push({ relation: 'мать', phone: String(student.mother_phone).trim(), isGuardian: student.mother_is_guardian !== false });
+    }
+    if (list.length === 0 && student.phone) {
+        list.push({ relation: 'опекун', phone: String(student.phone).trim(), isGuardian: true });
+    }
+    return list;
+}
+
+function buildDailyParentGradeMessage(student, dayRecords, lowThreshold = PARENT_LOW_GRADE_THRESHOLD) {
+    const childName = `${student.last_name || ''} ${student.first_name || ''}`.trim() || 'ученик';
+    const validItems = (dayRecords || []).filter(r => r && r.subject && r.value !== undefined && r.value !== null && String(r.value).trim() !== '');
+
+    if (validItems.length === 0) {
+        return `Здравствуйте! Сегодня (${childName}) оценки за день не выставлены.`;
+    }
+
+    const gradesSummary = validItems
+        .map(r => `${String(r.subject).trim()} ${String(r.value).trim()}`)
+        .join('  ');
+
+    const lowAdviceLines = [];
+    validItems.forEach(r => {
+        const subj = String(r.subject).trim();
+        const rawVal = String(r.value).trim();
+        const numVal = Number(rawVal);
+        if (!Number.isNaN(numVal) && rawVal !== '' && numVal < lowThreshold) {
+            lowAdviceLines.push(`Уважаемый, родитель. У вашего ребенка ${numVal} по ${subj.toLowerCase()}. Пожалуйста, работайте с ним чаще`);
+        }
+    });
+
+    const baseMessage = `Здравствуйте! Сегодня ваш ребенок получил оценки следующим предметам: ${gradesSummary}.`;
+    return lowAdviceLines.length > 0
+        ? `${baseMessage}\n\n${lowAdviceLines.join('\n')}`
+        : baseMessage;
+}
+
+function buildWhatsAppSendUrl(phone, messageText) {
+    const cleanPhone = String(phone || '').replace(/\D/g, '');
+    return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(messageText)}`;
+}
+
+async function sendDailyParentGradesWhatsApp(className, dateStr = null) {
+    const targetDate = dateStr || (() => {
+        const now = new Date();
+        return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    })();
+
+    const { data: students, error: studErr } = await supabaseClient
+        .from('students')
+        .select('*')
+        .eq('class_name', className)
+        .order('last_name');
+
+    if (studErr) {
+        showToast('Ошибка загрузки учеников: ' + studErr.message);
+        return;
+    }
+
+    const { data: dayJournal, error: jourErr } = await supabaseClient
+        .from('journal')
+        .select('*')
+        .eq('class_name', className)
+        .eq('date', targetDate);
+
+    if (jourErr) {
+        showToast('Ошибка загрузки оценок за день: ' + jourErr.message);
+        return;
+    }
+
+    const sentLinks = [];
+    (students || []).forEach(student => {
+        const guardians = normalizeParentGuardianList(student).filter(g => g.isGuardian);
+        if (guardians.length === 0) return;
+
+        const studentRecords = (dayJournal || []).filter(j => String(j.student_id) === String(student.id));
+        const text = buildDailyParentGradeMessage(student, studentRecords);
+
+        guardians.forEach(g => {
+            sentLinks.push({
+                studentName: `${student.last_name} ${student.first_name}`.trim(),
+                relation: g.relation,
+                phone: g.phone,
+                text,
+                url: buildWhatsAppSendUrl(g.phone, text)
+            });
+        });
+    });
+
+    if (sentLinks.length === 0) {
+        showToast('Нет подключённых номеров опекунов с оценками за этот день');
+        return;
+    }
+
+    const previewModal = document.createElement('div');
+    previewModal.className = 'class-modal-overlay';
+    previewModal.style.zIndex = '2800';
+    previewModal.innerHTML = `
+        <div class="class-modal-card" style="max-width:620px;">
+            <h2 class="class-modal-title">Отправка оценок за ${targetDate} (${className})</h2>
+            <div style="display:flex; flex-direction:column; gap:12px; max-height:60vh; overflow-y:auto;">
+                ${sentLinks.map(item => `
+                    <div class="db-row-item" style="flex-direction:column; align-items:stretch; gap:8px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                            <strong>${item.studentName} (${item.relation}: ${item.phone})</strong>
+                            <a href="${item.url}" target="_blank" rel="noopener noreferrer" class="db-edit-btn" style="text-decoration:none;">Открыть WhatsApp</a>
+                        </div>
+                        <pre style="white-space:pre-wrap; margin:0; font-family:inherit; font-size:12px; color:#cbd5e1; background:rgba(15,23,42,0.55); padding:8px; border-radius:8px;">${item.text}</pre>
+                    </div>
+                `).join('')}
+            </div>
+            <div class="class-modal-actions">
+                <button type="button" class="class-btn-secondary" id="closeParentSendModalBtn">Закрыть</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(previewModal);
+    previewModal.querySelector('#closeParentSendModalBtn')?.addEventListener('click', () => previewModal.remove());
+    previewModal.addEventListener('click', (e) => { if (e.target === previewModal) previewModal.remove(); });
+}
+
 async function openStudentsListModal() {
     document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
     
@@ -1330,9 +1472,14 @@ async function openMyClassModal() {
                 <button type="button" class="back-button" id="closeMyClassBtn" style="margin:0;"><span>←</span> Назад</button>
                 <h1 style="margin:0; font-size:24px;">Мой класс — ${homeroomClass}</h1>
             </div>
-            <button type="button" class="class-btn-primary" id="openMyClassJournalBtn" style="height:40px; padding:0 20px;">
-                📊 Журнал моего класса
-            </button>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                <button type="button" class="class-btn-primary" id="openMyClassJournalBtn" style="height:40px; padding:0 20px;">
+                    📊 Журнал моего класса
+                </button>
+                <button type="button" class="db-edit-btn" id="sendParentGradesWhatsAppBtn" style="height:40px; padding:0 16px; font-size:13px;">
+                    💬 Отправить родителям (WhatsApp)
+                </button>
+            </div>
         </div>
 
         <div class="db-stats-row" id="myClassStats"></div>
@@ -1392,9 +1539,13 @@ async function openMyClassModal() {
         </div>
     `).join('');
 
-    // Кнопка «Журнал моего класса»
+   // Кнопка «Журнал моего класса»
     screen.querySelector('#openMyClassJournalBtn')?.addEventListener('click', () => {
         openMyClassJournal(homeroomClass);
+    });
+
+    screen.querySelector('#sendParentGradesWhatsAppBtn')?.addEventListener('click', () => {
+        sendDailyParentGradesWhatsApp(homeroomClass);
     });
 }
 
