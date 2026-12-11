@@ -621,11 +621,22 @@ async function loadJournal() {
         nameTd.style.cssText = 'position:sticky; left:0; background:#101827; z-index:5; padding:12px 15px;';
         tr.appendChild(nameTd);
 
-                let absentCount = 0;
+                        let absentCount = 0;
         validDays.forEach(day => {
             const td = document.createElement('td');
             td.className = 'journal-cell';
             const dateStr = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+            
+            // Проверяем, сегодня ли этот день
+            const today = new Date();
+            const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+            const isToday = (dateStr === todayStr);
+            
+            // Если это не сегодня и не директор — блокируем
+            const isLocked = !isToday && currentProfile.role !== 'director';
+            
+            if (isLocked) td.classList.add('day-locked-cell');
+            
             const record = journalData?.find(j => j.student_id === student.id && j.date === dateStr);
             const savedValue = record ? record.value : '';
             td.textContent = savedValue;
@@ -634,11 +645,13 @@ async function loadJournal() {
                 if (savedValue === 'Н') absentCount++;
             }
 
-            // --- ДОБАВЛЯЕМ ОБРАБОТЧИК КЛИКА ---
             td.addEventListener('click', (e) => {
                 e.stopPropagation();
+                if (isLocked) {
+                    showToast('Можно редактировать только сегодняшний день');
+                    return;
+                }
                 openGradeMenu(td, student.id, selectedSubject, selectedClass, dateStr, () => {
-                    // Пересчитываем прогулы после изменения
                     let newCount = 0;
                     tr.querySelectorAll('.journal-cell').forEach(c => {
                         if (c.getAttribute('data-val') === 'Н') newCount++;
@@ -646,7 +659,6 @@ async function loadJournal() {
                     tr.querySelector('.absent-total').textContent = newCount;
                 });
             });
-            // ----------------------------------
 
             tr.appendChild(td);
         });
@@ -800,7 +812,7 @@ function renderMenuByRole(role) {
     const colleaguesAction = () => openColleaguesModal();
 
     const tilesByRole = {
-        director: [
+                director: [
             { label: 'Список сотрудников', action: () => openStaffListModal('director') },
             { label: 'Список учащихся', action: () => openStudentsListModal() },
             { label: 'Моя нагрузка', action: () => openMyLoadModal() },
@@ -808,6 +820,7 @@ function renderMenuByRole(role) {
             { label: 'Отчеты', action: () => showToast('Раздел «Отчеты» скоро появится') },
             { label: 'Расписание', action: scheduleAction },
             { label: 'Замены', action: () => showToast('Раздел «Замены» скоро появится') },
+            { label: 'Заявки', action: () => showToast('Раздел «Заявки» скоро появится') },
             { label: 'База данных', action: () => openDatabaseModal(canEditDb) },
             { label: 'Журнал', action: () => openJournalScreen() }
         ],
@@ -1288,11 +1301,14 @@ async function openMyClassModal() {
     const screen = document.createElement('div');
     screen.className = 'db-screen-overlay';
     screen.innerHTML = `
-        <div class="db-screen-header">
+                <div class="db-screen-header">
             <div style="display:flex; align-items:center; gap:14px;">
                 <button type="button" class="back-button" id="closeMyClassBtn" style="margin:0;"><span>←</span> Назад</button>
                 <h1 style="margin:0; font-size:24px;">Мой класс — ${homeroomClass}</h1>
             </div>
+            <button type="button" class="class-btn-primary" id="openMyClassJournalBtn" style="height:40px; padding:0 20px;">
+                📊 Журнал моего класса
+            </button>
         </div>
 
         <div class="db-stats-row" id="myClassStats"></div>
@@ -1335,7 +1351,7 @@ async function openMyClassModal() {
         return;
     }
 
-    listBody.innerHTML = students.map(s => `
+        listBody.innerHTML = students.map(s => `
         <div class="db-row-item" style="padding:15px;">
             <div>
                 <strong style="font-size:15px;">${s.last_name} ${s.first_name}</strong>
@@ -1351,6 +1367,98 @@ async function openMyClassModal() {
             </div>
         </div>
     `).join('');
+
+    // Кнопка «Журнал моего класса»
+    screen.querySelector('#openMyClassJournalBtn')?.addEventListener('click', () => {
+        openMyClassJournal(homeroomClass);
+    });
+}
+
+async function openMyClassJournal(className) {
+    document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
+
+    const screen = document.createElement('div');
+    screen.className = 'db-screen-overlay';
+    screen.innerHTML = `
+        <div class="db-screen-header">
+            <div style="display:flex; align-items:center; gap:14px;">
+                <button type="button" class="back-button" id="closeMyClassJournalBtn" style="margin:0;"><span>←</span> Назад</button>
+                <h1 style="margin:0; font-size:24px;">Журнал — ${className}</h1>
+            </div>
+        </div>
+        <div id="myClassJournalBody" style="overflow-x:auto; background:rgba(255,255,255,0.02); border-radius:12px; border:1px solid rgba(255,255,255,0.05);">
+            <p style="padding:30px; text-align:center; color:#94a3b8;">Загрузка...</p>
+        </div>
+    `;
+    document.body.appendChild(screen);
+    screen.querySelector('#closeMyClassJournalBtn').onclick = () => screen.remove();
+
+    const container = screen.querySelector('#myClassJournalBody');
+
+    // Загружаем учеников
+    const { data: students } = await supabaseClient.from('students').select('*').eq('class_name', className).order('last_name');
+    if (!students || students.length === 0) {
+        container.innerHTML = '<p style="padding:30px; text-align:center; color:#94a3b8;">В классе нет учеников.</p>';
+        return;
+    }
+
+    // Загружаем все оценки этого класса
+    const { data: journalData } = await supabaseClient.from('journal').select('*').eq('class_name', className);
+
+    const academicYear = new Date().getFullYear();
+    const academicYearStart = new Date().getMonth() >= 8 ? academicYear : academicYear - 1;
+
+    // Периоды
+    const periods = [
+        { label: 'I чет', months: [`${academicYearStart}-09`, `${academicYearStart}-10`] },
+        { label: 'II чет', months: [`${academicYearStart}-11`, `${academicYearStart}-12`] },
+        { label: 'I полуг', months: [`${academicYearStart}-09`, `${academicYearStart}-10`, `${academicYearStart}-11`, `${academicYearStart}-12`] },
+        { label: 'III чет', months: [`${academicYearStart + 1}-01`, `${academicYearStart + 1}-02`, `${academicYearStart + 1}-03`] },
+        { label: 'IV чет', months: [`${academicYearStart + 1}-04`, `${academicYearStart + 1}-05`] },
+        { label: 'II полуг', months: [`${academicYearStart + 1}-01`, `${academicYearStart + 1}-02`, `${academicYearStart + 1}-03`, `${academicYearStart + 1}-04`, `${academicYearStart + 1}-05`] },
+        { label: 'Год', months: [`${academicYearStart}-09`, `${academicYearStart}-10`, `${academicYearStart}-11`, `${academicYearStart}-12`, `${academicYearStart + 1}-01`, `${academicYearStart + 1}-02`, `${academicYearStart + 1}-03`, `${academicYearStart + 1}-04`, `${academicYearStart + 1}-05`] }
+    ];
+
+    // Считаем среднее за период
+    function getPeriodAvg(studentId, monthList) {
+        let sum = 0, count = 0;
+        monthList.forEach(mk => {
+            const filtered = journalData?.filter(j => 
+                j.student_id === studentId && 
+                j.date.startsWith(mk) && 
+                j.value !== 'Н' && 
+                !isNaN(Number(j.value))
+            ) || [];
+            filtered.forEach(j => {
+                sum += Number(j.value);
+                count++;
+            });
+        });
+        return count ? Math.round(sum / count) : '—';
+    }
+
+    // Генерируем таблицу
+    let html = '<table style="width:100%; border-collapse:collapse; font-size:13px;">';
+    html += '<thead style="background:rgba(59,130,246,0.1); color:#93c5fd; position:sticky; top:0;">';
+    html += '<tr><th style="padding:10px; text-align:left; border:1px solid rgba(255,255,255,0.08);">Ученик</th>';
+    periods.forEach(p => {
+        html += `<th style="padding:10px; border:1px solid rgba(255,255,255,0.08); white-space:nowrap;">${p.label}</th>`;
+    });
+    html += '</tr></thead><tbody>';
+
+    students.forEach(s => {
+        html += '<tr>';
+        html += `<td style="padding:8px 10px; border:1px solid rgba(255,255,255,0.08); font-weight:600;">${s.last_name} ${s.first_name}</td>`;
+        periods.forEach(p => {
+            const avg = getPeriodAvg(s.id, p.months);
+            const color = avg === '—' ? '#94a3b8' : (avg >= 4 ? '#22c55e' : (avg >= 3 ? '#eab308' : '#ef4444'));
+            html += `<td style="padding:8px 10px; border:1px solid rgba(255,255,255,0.08); text-align:center; font-weight:700; color:${color};">${avg}</td>`;
+        });
+        html += '</tr>';
+    });
+
+    html += '</tbody></table>';
+    container.innerHTML = html;
 }
 
 function openAddStudentModal(grade, group, onSave) {
@@ -1499,7 +1607,96 @@ async function deleteStudentFromDb(id, className) {
 /* ========================================
    13. БАЗА ДАННЫХ
 ======================================== */
+async function openAdminJournal(className, subject) {
+    document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
 
+    const screen = document.createElement('div');
+    screen.className = 'db-screen-overlay';
+    screen.style.zIndex = '2700';
+    screen.innerHTML = `
+        <div class="db-screen-header">
+            <div style="display:flex; align-items:center; gap:14px;">
+                <button type="button" class="back-button" id="closeAdminJournalBtn" style="margin:0;"><span>←</span> Назад</button>
+                <h1 style="margin:0; font-size:24px;">Журнал — ${className} — ${subject}</h1>
+            </div>
+        </div>
+        <div id="adminJournalBody" style="overflow:auto; background:rgba(255,255,255,0.02); border-radius:12px; border:1px solid rgba(255,255,255,0.05); max-height:calc(100vh - 120px);">
+            <p style="padding:30px; text-align:center; color:#94a3b8;">Загрузка...</p>
+        </div>
+    `;
+    document.body.appendChild(screen);
+    screen.querySelector('#closeAdminJournalBtn').onclick = () => screen.remove();
+
+    const container = screen.querySelector('#adminJournalBody');
+
+    const now = new Date();
+    const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+
+    const { data: students } = await supabaseClient.from('students').select('*').eq('class_name', className).order('last_name');
+    if (!students || students.length === 0) {
+        container.innerHTML = '<p style="padding:30px; text-align:center; color:#94a3b8;">В классе нет учеников.</p>';
+        return;
+    }
+
+    const startDate = `${monthKey}-01`;
+    const endDate = `${monthKey}-${String(daysInMonth).padStart(2, '0')}`;
+    const { data: journalData } = await supabaseClient.from('journal').select('*').eq('class_name', className).eq('subject', subject).gte('date', startDate).lte('date', endDate);
+
+    let html = '<table style="width:100%; border-collapse:collapse; font-size:12px; white-space:nowrap;">';
+    html += '<thead style="background:rgba(59,130,246,0.15); color:#93c5fd; position:sticky; top:0; z-index:2;">';
+    html += '<tr><th style="padding:8px; border:1px solid rgba(255,255,255,0.08); position:sticky; left:0; background:#101827; z-index:3;">Ученик</th>';
+    for (let d = 1; d <= daysInMonth; d++) {
+        const date = new Date(now.getFullYear(), now.getMonth(), d);
+        if (date.getDay() === 0) continue;
+        html += `<th style="padding:6px; border:1px solid rgba(255,255,255,0.08);">${d}</th>`;
+    }
+    html += '</tr></thead><tbody>';
+
+    students.forEach(s => {
+        html += '<tr>';
+        html += `<td style="padding:8px; border:1px solid rgba(255,255,255,0.08); position:sticky; left:0; background:#101827; font-weight:600; z-index:1;">${s.last_name} ${s.first_name}</td>`;
+        for (let d = 1; d <= daysInMonth; d++) {
+            const date = new Date(now.getFullYear(), now.getMonth(), d);
+            if (date.getDay() === 0) continue;
+            const dateStr = `${monthKey}-${String(d).padStart(2, '0')}`;
+            const rec = journalData?.find(j => j.student_id === s.id && j.date === dateStr);
+            const val = rec ? rec.value : '';
+            const color = val === 'Н' ? '#ef4444' : (val ? '#22c55e' : '#94a3b8');
+            html += `<td class="admin-journal-cell" data-student="${s.id}" data-subject="${subject}" data-class="${className}" data-date="${dateStr}" style="padding:6px; border:1px solid rgba(255,255,255,0.08); text-align:center; cursor:pointer; color:${color}; font-weight:700;">${val}</td>`;
+        }
+        html += '</tr>';
+    });
+    html += '</tbody></table>';
+    container.innerHTML = html;
+
+    // Обработчик клика (директор может менять любой день)
+    container.querySelectorAll('.admin-journal-cell').forEach(cell => {
+        cell.addEventListener('click', () => {
+            const studentId = cell.dataset.student;
+            const subj = cell.dataset.subject;
+            const cls = cell.dataset.class;
+            const dateStr = cell.dataset.date;
+
+            const cycle = ['', '5', '4', '3', '2', '1', 'Н'];
+            const current = cell.textContent.trim();
+            const next = cycle[(cycle.indexOf(current) + 1) % cycle.length];
+
+            cell.textContent = next;
+            const color = next === 'Н' ? '#ef4444' : (next ? '#22c55e' : '#94a3b8');
+            cell.style.color = color;
+
+            if (next === '') {
+                supabaseClient.from('journal').delete()
+                    .eq('student_id', studentId).eq('subject', subj).eq('class_name', cls).eq('date', dateStr);
+            } else {
+                supabaseClient.from('journal').upsert({
+                    student_id: studentId, subject: subj, class_name: cls, date: dateStr, value: next
+                }, { onConflict: 'student_id, subject, class_name, date' });
+            }
+        });
+    });
+}
 function openDatabaseModal(canEdit) {
     document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
     localStorage.setItem(LAST_OPENED_MODAL_KEY, 'database');
@@ -1757,10 +1954,11 @@ function openDatabaseModal(canEdit) {
 
         <div class="db-stats-row" id="dbStatsRow"></div>
 
-        <div class="db-tabs">
+                <div class="db-tabs">
             <button type="button" class="db-tab-btn active" data-tab="classes">Классы, группы и предметы</button>
             <button type="button" class="db-tab-btn" data-tab="rooms">Кабинеты и фонд</button>
             <button type="button" class="db-tab-btn" data-tab="staff">Отдел кадров: доб/редак/уд</button>
+            <button type="button" class="db-tab-btn" data-tab="journals">Журналы всех классов</button>
             <button type="button" class="db-tab-btn" data-tab="news">Новости и объявления</button>
         </div>
 
@@ -2221,18 +2419,11 @@ function openDatabaseModal(canEdit) {
                                 return true;
                             });
 
-                            // 3. Удаляем из предодобренных аккаунтов (preapproved)
+                                                        // 3. Удаляем из предодобренных аккаунтов (preapproved)
                             const filteredPreapproved = getPreapprovedStaff().filter(
                                 a => a.id !== target.id && normalizePersonKey(a.first_name, a.last_name) !== targetKey
                             );
                             savePreapprovedStaff(filteredPreapproved);
-
-                            // 4. Удаляем из preapprovedStaff (если это тот же список, но в другой переменной)
-                            // На всякий случай еще раз вызываем getPreapprovedStaff и сохраняем
-                            const currentPreapproved = getPreapprovedStaff().filter(
-                                a => a.id !== target.id && normalizePersonKey(a.first_name, a.last_name) !== targetKey
-                            );
-                            savePreapprovedStaff(currentPreapproved);
 
                             persistStaffState();
                             showToast('Запись удалена');
@@ -2313,6 +2504,59 @@ function openDatabaseModal(canEdit) {
                     renderTabContent();
                 });
             }
+            return;
+        }
+        if (activeTab === 'journals') {
+            contentArea.innerHTML = `
+                <div class="db-card">
+                    <h3 class="db-card-title">Журналы всех классов</h3>
+                    <p style="color:#94a3b8; font-size:13px;">Выберите класс и предмет, чтобы просмотреть и отредактировать журнал.</p>
+                    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:15px;">
+                        <select id="adminJournalGrade" class="class-modal-select" style="width:120px; height:40px;">
+                            ${Array.from({length:11}, (_, i) => i + 1).map(g => `<option value="${g}">${g} класс</option>`).join('')}
+                        </select>
+                        <select id="adminJournalGroup" class="class-modal-select" style="width:120px; height:40px;"></select>
+                        <select id="adminJournalSubject" class="class-modal-select" style="width:200px; height:40px;"></select>
+                        <button type="button" class="class-btn-primary" id="adminJournalOpenBtn" style="height:40px; padding:0 20px;">Открыть журнал</button>
+                    </div>
+                </div>
+            `;
+
+            const gradeSel = contentArea.querySelector('#adminJournalGrade');
+            const groupSel = contentArea.querySelector('#adminJournalGroup');
+            const subjectSel = contentArea.querySelector('#adminJournalSubject');
+
+            const updateAdminGroups = () => {
+                const grade = Number(gradeSel.value);
+                const letters = config.lettersByGrade[grade] || [];
+                groupSel.innerHTML = letters.map(l => `<option value="${grade}-${l}">${grade}-${l}</option>`).join('');
+                
+                const firstGroup = letters[0] ? `${grade}-${letters[0]}` : '';
+                if (firstGroup) {
+                    const subjects = config.subjectsByClass[firstGroup] || config.subjectsByGrade[grade] || [];
+                    subjectSel.innerHTML = subjects.map(s => `<option value="${s}">${s}</option>`).join('');
+                } else {
+                    subjectSel.innerHTML = '';
+                }
+            };
+
+            const updateAdminSubjects = () => {
+                const className = groupSel.value;
+                const grade = Number(className.split('-')[0]);
+                const subjects = config.subjectsByClass[className] || config.subjectsByGrade[grade] || [];
+                subjectSel.innerHTML = subjects.map(s => `<option value="${s}">${s}</option>`).join('');
+            };
+
+            gradeSel.addEventListener('change', updateAdminGroups);
+            groupSel.addEventListener('change', updateAdminSubjects);
+            updateAdminGroups();
+
+            contentArea.querySelector('#adminJournalOpenBtn')?.addEventListener('click', () => {
+                const className = groupSel.value;
+                const subject = subjectSel.value;
+                if (!className || !subject) return showToast('Выберите класс и предмет');
+                openAdminJournal(className, subject);
+            });
             return;
         }
 

@@ -1189,3 +1189,13 @@ body {
         user-select: none;
     }
 }
+/* Заблокированные клетки (прошлые / будущие дни) */
+.journal-cell.day-locked-cell {
+    background: rgba(255, 255, 255, 0.03);
+    color: rgba(255, 255, 255, 0.25);
+    cursor: not-allowed;
+}
+
+.journal-cell.day-locked-cell:hover {
+    background: rgba(255, 255, 255, 0.03);
+}
