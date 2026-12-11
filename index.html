@@ -137,8 +137,8 @@
                     <h1 style="margin: 0; font-size: 24px;">Журнал</h1>
                 </div>
                 
-                                <div style="display: flex; align-items: flex-start; gap: 15px;">
-                                        <div style="display:flex; align-items:center; gap:10px;">
+                <div style="display: flex; align-items: flex-start; gap: 15px;">
+                    <div style="display:flex; align-items:center; gap:10px;">
                         <button type="button" class="db-edit-btn" id="prevMonthBtn" style="padding:4px 10px; font-size:14px;">←</button>
                         <span id="journalMonthTitle" style="color: #93c5fd; font-weight: 600; font-size: 16px; min-width:130px; text-align:center;"></span>
                         <button type="button" class="db-edit-btn" id="nextMonthBtn" style="padding:4px 10px; font-size:14px;">→</button>
@@ -162,12 +162,9 @@
                     <thead style="background: rgba(59, 130, 246, 0.1); color: #93c5fd; position: sticky; top: 0; z-index: 10;">
                         <tr id="journalHeadRow">
                             <th style="padding: 12px 15px; border-bottom: 1px solid rgba(255,255,255,0.1); position: sticky; left: 0; background: #101827; z-index: 12;">Ученик</th>
-                            <!-- Столбцы с датами генерируются в JS -->
                         </tr>
                     </thead>
-                    <tbody id="journalBody">
-                        <!-- Строки учеников генерируются в JS -->
-                    </tbody>
+                    <tbody id="journalBody"></tbody>
                 </table>
             </div>
         </section>
@@ -202,7 +199,6 @@
 
             <hr style="border-color: rgba(255,255,255,0.1); width: 100%; margin: 10px 0;">
 
-            <!-- Кнопка выхода -->
             <button id="logoutBtn" type="button" style="
                 width: 100%; padding: 12px; border-radius: 8px;
                 background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3);
@@ -213,22 +209,19 @@
             </button>
         </div>
         
-        <!-- Затемнение фона -->
         <div id="profileOverlay" style="
             position: fixed; inset: 0; background: rgba(0,0,0,0.5);
             z-index: 2400; display: none; backdrop-filter: blur(3px);
         "></div>
         
-        <!-- УВЕДОМЛЕНИЯ -->
         <div class="custom-toast" id="customToast" role="status" aria-live="polite"></div>
 
-   </main>
+    </main>
 
-        <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="script.js" defer></script>
     
     <script>
-        // Регистрация Service Worker для PWA
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
                 navigator.serviceWorker.register('/sw.js')

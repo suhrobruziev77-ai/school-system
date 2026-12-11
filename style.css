@@ -19,6 +19,11 @@ body {
     min-height: 100vh;
 }
 
+@keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+
 
 /* ========================================
    2. ПРИВЕТСТВЕННЫЙ ЭКРАН
@@ -325,6 +330,408 @@ body {
     color: #f1f5f9;
 }
 
+
+/* ========================================
+   11. НАСТРОЙКИ ВХОДА
+======================================== */
+
+.auth-options {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 5px 0 23px;
+}
+
+.secure-label {
+    color: #64748b;
+    font-size: 11px;
+}
+
+
+/* ========================================
+   12. КНОПКА ОТПРАВКИ ФОРМЫ
+======================================== */
+
+.auth-submit {
+    width: 100%;
+    height: 53px;
+    border: none;
+    border-radius: 11px;
+    background: linear-gradient(135deg, #3b82f6, #2563eb);
+    color: white;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.25s;
+    box-shadow: 0 7px 22px rgba(37, 99, 235, 0.22);
+}
+
+.auth-submit:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 28px rgba(37, 99, 235, 0.4);
+}
+
+.auth-submit:active {
+    transform: scale(0.98);
+}
+
+.auth-submit span {
+    margin-left: 9px;
+    font-size: 19px;
+}
+
+
+/* ========================================
+   13. СОХРАНЁННЫЕ ПРОФИЛИ
+======================================== */
+
+.profile-suggestions {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    margin-top: 4px;
+    padding: 6px;
+    background: #1e293b;
+    border: 1px solid rgba(96, 165, 250, 0.3);
+    border-radius: 10px;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+    max-height: 200px;
+    overflow-y: auto;
+}
+
+.profile-suggestion {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 10px 12px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: #e5edf9;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.2s ease;
+    font-size: 14px;
+    font-family: inherit;
+}
+
+.profile-suggestion:hover {
+    background: rgba(59, 130, 246, 0.2);
+    color: #60a5fa;
+}
+
+
+/* ========================================
+   14. ОКНО ПОДТВЕРЖДЕНИЯ
+======================================== */
+
+.confirm-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(3, 8, 18, 0.78);
+    backdrop-filter: blur(8px);
+    animation: authAppear 0.2s ease;
+}
+
+.confirm-card {
+    width: 100%;
+    max-width: 370px;
+    padding: 30px;
+    border: 1px solid rgba(96, 165, 250, 0.18);
+    border-radius: 20px;
+    background: #172438;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
+    text-align: center;
+}
+
+.confirm-icon {
+    width: 52px;
+    height: 52px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto 18px;
+    border-radius: 15px;
+    background: rgba(59, 130, 246, 0.18);
+    color: #60a5fa;
+    font-size: 25px;
+    font-weight: 700;
+}
+
+.confirm-card h2 {
+    margin-bottom: 12px;
+    color: white;
+    font-size: 20px;
+}
+
+.confirm-card p {
+    margin-bottom: 25px;
+    color: #94a3b8;
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.confirm-buttons {
+    display: flex;
+    gap: 12px;
+}
+
+.confirm-buttons button {
+    flex: 1;
+    height: 45px;
+    border: none;
+    border-radius: 9px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: 0.2s;
+}
+
+#confirmSaveYes {
+    background: #2563eb;
+    color: white;
+}
+
+#confirmSaveYes:hover {
+    background: #3b82f6;
+}
+
+#confirmSaveNo {
+    background: rgba(148, 163, 184, 0.12);
+    color: #cbd5e1;
+}
+
+#confirmSaveNo:hover {
+    background: rgba(148, 163, 184, 0.22);
+}
+
+
+/* ========================================
+   15. УВЕДОМЛЕНИЯ
+======================================== */
+
+.custom-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 30px;
+    transform: translate(-50%, 20px);
+    padding: 13px 22px;
+    background: #1e293b;
+    border: 1px solid rgba(96, 165, 250, 0.3);
+    border-radius: 10px;
+    color: white;
+    font-size: 13px;
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.3s;
+    z-index: 3000;
+    text-align: center;
+    max-width: calc(100% - 30px);
+}
+
+.custom-toast.show {
+    opacity: 1;
+    transform: translate(-50%, 0);
+}
+
+
+/* ========================================
+   16. ГЛАВНОЕ МЕНЮ
+======================================== */
+
+.main-menu-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    width: 100%;
+    min-height: 100vh;
+    padding: 35px 40px;
+    background: #101827;
+    color: #f1f5f9;
+    overflow-y: auto;
+}
+
+.main-menu-screen h1 {
+    margin: 0;
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+}
+
+.main-menu-header {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 15px;
+    width: 100%;
+}
+
+.settings-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 10px;
+    border: 1px solid rgba(96, 165, 250, 0.2);
+    border-radius: 12px;
+    background: rgba(59, 130, 246, 0.1);
+    color: #93c5fd;
+    cursor: pointer;
+    transition: 0.2s ease;
+}
+
+.settings-button:hover {
+    background: rgba(59, 130, 246, 0.2);
+    border-color: rgba(96, 165, 250, 0.45);
+    transform: rotate(25deg);
+}
+
+.settings-button svg {
+    width: 26px;
+    height: 26px;
+}
+
+.menu-tile {
+    padding: 30px 20px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 16px;
+    color: #f1f5f9;
+    font-size: 16px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    backdrop-filter: blur(10px);
+}
+
+.menu-tile:hover {
+    background: rgba(59, 130, 246, 0.15);
+    border-color: rgba(96, 165, 250, 0.4);
+    transform: translateY(-3px);
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+}
+
+
+/* ========================================
+   17. ЖУРНАЛ
+======================================== */
+
+#journalTable th, 
+#journalTable td {
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    text-align: center;
+}
+
+#journalTable td:first-child, 
+#journalTable th:first-child {
+    text-align: left;
+    min-width: 180px;
+}
+
+.journal-day-header {
+    width: 36px;
+    min-width: 36px;
+    font-size: 12px;
+    font-weight: 500;
+    color: #94a3b8;
+}
+
+.journal-cell {
+    width: 36px;
+    height: 36px;
+    cursor: pointer;
+    transition: background 0.15s;
+    font-weight: 600;
+    font-size: 14px;
+    user-select: none;
+}
+
+.journal-cell:hover {
+    background: rgba(59, 130, 246, 0.15);
+}
+
+/* Цвета оценок */
+.journal-cell[data-val="1"], .journal-cell[data-val="2"], .journal-cell[data-val="3"] { color: #ef4444 !important; font-weight: bold; }
+.journal-cell[data-val="4"], .journal-cell[data-val="5"], .journal-cell[data-val="6"] { color: #f472b6 !important; font-weight: bold; }
+.journal-cell[data-val="7"], .journal-cell[data-val="8"] { color: #22c55e !important; font-weight: bold; }
+.journal-cell[data-val="9"], .journal-cell[data-val="10"] { color: #eab308 !important; font-weight: bold; }
+.journal-cell[data-val="Н"] { background: rgba(239, 68, 68, 0.15) !important; color: #fca5a5 !important; }
+
+/* Заблокированные дни */
+.journal-cell.day-locked-cell {
+    background: rgba(255, 255, 255, 0.03);
+    color: rgba(255, 255, 255, 0.25);
+    cursor: not-allowed;
+}
+
+.journal-cell.day-locked-cell:hover {
+    background: rgba(255, 255, 255, 0.03);
+}
+
+/* Клетки журнала директора */
+.admin-journal-cell {
+    min-width: 36px;
+    height: 34px;
+    cursor: pointer;
+    transition: background 0.15s;
+    font-weight: 700;
+    font-size: 13px;
+    user-select: none;
+}
+
+.admin-journal-cell:hover {
+    background: rgba(59, 130, 246, 0.15);
+}
+
+
+/* ========================================
+   18. ВЫПАДАЮЩЕЕ МЕНЮ ОЦЕНОК
+======================================== */
+
+.grade-dropdown {
+    position: absolute;
+    background: #1e293b;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    z-index: 4000;
+    display: flex;
+    flex-direction: column;
+    padding: 5px;
+    min-width: 80px;
+}
+
+.grade-option {
+    padding: 8px 15px;
+    text-align: center;
+    cursor: pointer;
+    border-radius: 6px;
+    font-weight: bold;
+    font-size: 16px;
+    color: white;
+}
+
+.grade-option:hover { background: rgba(255,255,255,0.1); }
+.grade-option.grade-red { color: #ef4444; }
+.grade-option.grade-pink { color: #f472b6; }
+.grade-option.grade-green { color: #22c55e; }
+.grade-option.grade-yellow { color: #eab308; }
+.grade-option.grade-absent { color: #f87171; border-top: 1px solid rgba(255,255,255,0.1); border-radius: 0 0 6px 6px; }
+
+
+/* ========================================
+   19. МОДАЛЬНЫЕ ОКНА БАЗЫ ДАННЫХ
+======================================== */
+
 .class-modal-overlay {
     position: fixed;
     inset: 0;
@@ -438,6 +845,11 @@ body {
     font-weight: 600;
     cursor: pointer;
 }
+
+
+/* ========================================
+   20. ЭЛЕМЕНТЫ БАЗЫ ДАННЫХ
+======================================== */
 
 .db-row-item {
     display: flex;
@@ -625,407 +1037,20 @@ body {
 
 
 /* ========================================
-   11. НАСТРОЙКИ ВХОДА
+   21. ПАНЕЛЬ ПРОФИЛЯ
 ======================================== */
 
-.auth-options {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin: 5px 0 23px;
+#profileSidebar.open {
+    left: 0 !important;
 }
 
-.remember-option {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: #94a3b8;
-    font-size: 12px;
-    cursor: pointer;
-}
-
-.remember-option input {
-    accent-color: #3b82f6;
-}
-
-.secure-label {
-    color: #64748b;
-    font-size: 11px;
+#profileOverlay.open {
+    display: block !important;
 }
 
 
 /* ========================================
-   12. КНОПКА ОТПРАВКИ ФОРМЫ
-======================================== */
-
-.auth-submit {
-    width: 100%;
-    height: 53px;
-    border: none;
-    border-radius: 11px;
-    background: linear-gradient(135deg, #3b82f6, #2563eb);
-    color: white;
-    font-size: 15px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: all 0.25s;
-    box-shadow: 0 7px 22px rgba(37, 99, 235, 0.22);
-}
-
-.auth-submit:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 10px 28px rgba(37, 99, 235, 0.4);
-}
-
-.auth-submit:active {
-    transform: scale(0.98);
-}
-
-.auth-submit span {
-    margin-left: 9px;
-    font-size: 19px;
-}
-
-
-/* ========================================
-   13. СОХРАНЁННЫЕ ПРОФИЛИ
-======================================== */
-
-.profile-suggestions {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    width: 100%;
-    margin-top: -8px;
-    margin-bottom: 12px;
-    padding: 4px;
-    background: rgba(15, 27, 45, 0.96);
-    border: 1px solid rgba(96, 165, 250, 0.2);
-    border-radius: 10px;
-    overflow: hidden;
-}
-
-.profile-suggestion {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    padding: 9px 11px;
-    border: none;
-    border-radius: 7px;
-    background: transparent;
-    color: #e5edf9;
-    text-align: left;
-    cursor: pointer;
-    transition: background 0.2s ease;
-}
-
-.profile-suggestion:hover {
-    background: rgba(59, 130, 246, 0.14);
-}
-
-
-/* ========================================
-   14. ОКНО ПОДТВЕРЖДЕНИЯ
-======================================== */
-
-.confirm-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 2000;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 20px;
-    background: rgba(3, 8, 18, 0.78);
-    backdrop-filter: blur(8px);
-    animation: authAppear 0.2s ease;
-}
-
-.confirm-card {
-    width: 100%;
-    max-width: 370px;
-    padding: 30px;
-    border: 1px solid rgba(96, 165, 250, 0.18);
-    border-radius: 20px;
-    background: #172438;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
-    text-align: center;
-}
-
-.confirm-icon {
-    width: 52px;
-    height: 52px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin: 0 auto 18px;
-    border-radius: 15px;
-    background: rgba(59, 130, 246, 0.18);
-    color: #60a5fa;
-    font-size: 25px;
-    font-weight: 700;
-}
-
-.confirm-card h2 {
-    margin-bottom: 12px;
-    color: white;
-    font-size: 20px;
-}
-
-.confirm-card p {
-    margin-bottom: 25px;
-    color: #94a3b8;
-    font-size: 13px;
-    line-height: 1.6;
-}
-
-.confirm-buttons {
-    display: flex;
-    gap: 12px;
-}
-
-.confirm-buttons button {
-    flex: 1;
-    height: 45px;
-    border: none;
-    border-radius: 9px;
-    font-size: 14px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: 0.2s;
-}
-
-#confirmSaveYes {
-    background: #2563eb;
-    color: white;
-}
-
-#confirmSaveYes:hover {
-    background: #3b82f6;
-}
-
-#confirmSaveNo {
-    background: rgba(148, 163, 184, 0.12);
-    color: #cbd5e1;
-}
-
-#confirmSaveNo:hover {
-    background: rgba(148, 163, 184, 0.22);
-}
-
-
-/* ========================================
-   15. УВЕДОМЛЕНИЯ
-======================================== */
-
-.custom-toast {
-    position: fixed;
-    left: 50%;
-    bottom: 30px;
-    transform: translate(-50%, 20px);
-    padding: 13px 22px;
-    background: #1e293b;
-    border: 1px solid rgba(96, 165, 250, 0.3);
-    border-radius: 10px;
-    color: white;
-    font-size: 13px;
-    opacity: 0;
-    pointer-events: none;
-    transition: all 0.3s;
-    z-index: 3000;
-    text-align: center;
-    max-width: calc(100% - 30px);
-}
-
-.custom-toast.show {
-    opacity: 1;
-    transform: translate(-50%, 0);
-}
-
-
-/* ========================================
-   16. ГЛАВНОЕ МЕНЮ
-======================================== */
-
-.main-menu-screen {
-    position: fixed;
-    inset: 0;
-    z-index: 10;
-    width: 100%;
-    min-height: 100vh;
-    padding: 35px 40px;
-    background: #101827;
-    color: #f1f5f9;
-    overflow-y: auto;
-}
-
-.main-menu-screen h1 {
-    margin: 0;
-    font-size: 26px;
-    font-weight: 700;
-    letter-spacing: -0.5px;
-}
-
-.main-menu-header {
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 15px;
-    width: 100%;
-}
-
-.settings-button {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 44px;
-    height: 44px;
-    padding: 10px;
-    border: 1px solid rgba(96, 165, 250, 0.2);
-    border-radius: 12px;
-    background: rgba(59, 130, 246, 0.1);
-    color: #93c5fd;
-    cursor: pointer;
-    transition: 0.2s ease;
-}
-
-.settings-button:hover {
-    background: rgba(59, 130, 246, 0.2);
-    border-color: rgba(96, 165, 250, 0.45);
-    transform: rotate(25deg);
-}
-
-.settings-button svg {
-    width: 26px;
-    height: 26px;
-}
-
-/* Плитки меню */
-.menu-tile {
-    padding: 30px 20px;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 16px;
-    color: #f1f5f9;
-    font-size: 16px;
-    font-weight: 600;
-    text-align: left;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    backdrop-filter: blur(10px);
-}
-
-.menu-tile:hover {
-    background: rgba(59, 130, 246, 0.15);
-    border-color: rgba(96, 165, 250, 0.4);
-    transform: translateY(-3px);
-    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
-}
-
-
-/* ========================================
-   17. ЖУРНАЛ
-======================================== */
-
-#journalTable th, 
-#journalTable td {
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    text-align: center;
-}
-
-#journalTable td:first-child, 
-#journalTable th:first-child {
-    text-align: left;
-    min-width: 180px;
-}
-
-.journal-day-header {
-    width: 36px;
-    min-width: 36px;
-    font-size: 12px;
-    font-weight: 500;
-    color: #94a3b8;
-}
-
-.journal-cell {
-    width: 36px;
-    height: 36px;
-    cursor: pointer;
-    transition: background 0.15s;
-    font-weight: 600;
-    font-size: 14px;
-    user-select: none;
-}
-
-.journal-cell:hover {
-    background: rgba(59, 130, 246, 0.15);
-}
-
-/* Цвета для оценок в клетках */
-.journal-cell[data-val="1"], .journal-cell[data-val="2"], .journal-cell[data-val="3"] { color: #ef4444 !important; font-weight: bold; }
-.journal-cell[data-val="4"], .journal-cell[data-val="5"], .journal-cell[data-val="6"] { color: #f472b6 !important; font-weight: bold; }
-.journal-cell[data-val="7"], .journal-cell[data-val="8"] { color: #22c55e !important; font-weight: bold; }
-.journal-cell[data-val="9"], .journal-cell[data-val="10"] { color: #eab308 !important; font-weight: bold; }
-.journal-cell[data-val="Н"] { background: rgba(239, 68, 68, 0.15) !important; color: #fca5a5 !important; }
-
-/* Выпадающий список оценок */
-.grade-dropdown {
-    position: absolute;
-    background: #1e293b;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 10px;
-    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
-    z-index: 1000;
-    display: flex;
-    flex-direction: column;
-    padding: 5px;
-    min-width: 80px;
-}
-
-.grade-option {
-    padding: 8px 15px;
-    text-align: center;
-    cursor: pointer;
-    border-radius: 6px;
-    font-weight: bold;
-    font-size: 16px;
-    color: white;
-}
-
-.grade-option:hover { background: rgba(255,255,255,0.1); }
-.grade-option.grade-red { color: #ef4444; }
-.grade-option.grade-pink { color: #f472b6; }
-.grade-option.grade-green { color: #22c55e; }
-.grade-option.grade-yellow { color: #eab308; }
-.grade-option.grade-absent { color: #f87171; border-top: 1px solid rgba(255,255,255,0.1); border-radius: 0 0 6px 6px; }
-
-/* Модальное окно учеников */
-.modal-students {
-    position: fixed; inset: 0; background: rgba(0,0,0,0.8);
-    display: flex; justify-content: center; align-items: center;
-    z-index: 2000; padding: 20px;
-}
-
-.modal-students-content {
-    background: #1e293b; padding: 25px; border-radius: 16px;
-    width: 100%; max-width: 400px; border: 1px solid rgba(255,255,255,0.1);
-}
-
-.student-item {
-    display: flex; justify-content: space-between; align-items: center;
-    padding: 10px; border-bottom: 1px solid rgba(255,255,255,0.05); color: white;
-}
-
-.btn-delete-student {
-    background: transparent; border: none; color: #ef4444; cursor: pointer; font-size: 16px;
-}
-
-
-
-
-/* ========================================
-   18. АДАПТАЦИЯ ДЛЯ ТЕЛЕФОНОВ
+   22. МОБИЛЬНАЯ АДАПТАЦИЯ
 ======================================== */
 
 @media (max-width: 600px) {
@@ -1059,157 +1084,12 @@ body {
     .auth-tabs { margin-bottom: 18px; }
     .auth-field { margin-bottom: 14px; }
 }
-/* ========================================
-   ВЫПАДАЮЩИЙ СПИСОК ПРОФИЛЕЙ
-======================================== */
-.profile-suggestions {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    width: 100%;
-    margin-top: 4px;
-    padding: 6px;
-    background: #1e293b;
-    border: 1px solid rgba(96, 165, 250, 0.3);
-    border-radius: 10px;
-    box-shadow: 0 10px 25px rgba(0,0,0,0.5);
-    max-height: 200px;
-    overflow-y: auto;
-}
 
-.profile-suggestion {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    padding: 10px 12px;
-    border: none;
-    border-radius: 6px;
-    background: transparent;
-    color: #e5edf9;
-    text-align: left;
-    cursor: pointer;
-    transition: background 0.2s ease;
-    font-size: 14px;
-    font-family: inherit;
-}
-
-.profile-suggestion:hover {
-    background: rgba(59, 130, 246, 0.2);
-    color: #60a5fa;
-}
-
-/* Окно подтверждения */
-.confirm-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 2000;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 20px;
-    background: rgba(3, 8, 18, 0.78);
-    backdrop-filter: blur(8px);
-}
-
-.confirm-card {
-    width: 100%;
-    max-width: 370px;
-    padding: 30px;
-    border: 1px solid rgba(96, 165, 250, 0.18);
-    border-radius: 20px;
-    background: #172438;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
-    text-align: center;
-}
-
-.confirm-card h2 {
-    margin-bottom: 12px;
-    color: white;
-    font-size: 20px;
-}
-
-.confirm-card p {
-    margin-bottom: 25px;
-    color: #94a3b8;
-    font-size: 13px;
-    line-height: 1.6;
-}
-
-.confirm-buttons {
-    display: flex;
-    gap: 12px;
-}
-
-.confirm-buttons button {
-    flex: 1;
-    height: 45px;
-    border: none;
-    border-radius: 9px;
-    font-size: 14px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: 0.2s;
-}
-
-#confirmSaveYes {
-    background: #2563eb;
-    color: white;
-}
-
-#confirmSaveYes:hover {
-    background: #3b82f6;
-}
-
-#confirmSaveNo {
-    background: rgba(148, 163, 184, 0.12);
-    color: #cbd5e1;
-}
-
-#confirmSaveNo:hover {
-    background: rgba(148, 163, 184, 0.22);
-}
-@keyframes spin {
-    0% { transform: rotate(0deg); }
-    100% { transform: rotate(360deg); }
-}
-/* Панель профиля */
-#profileSidebar.open {
-    left: 0 !important;
-}
-
-#profileOverlay.open {
-    display: block !important;
-}
-/* Убираем скролл на мобилках при установке как приложение */
+/* PWA — убираем скролл */
 @media (display-mode: standalone) {
     body {
         overscroll-behavior-y: none;
         -webkit-user-select: none;
         user-select: none;
     }
-}
-/* Заблокированные клетки (прошлые / будущие дни) */
-.journal-cell.day-locked-cell {
-    background: rgba(255, 255, 255, 0.03);
-    color: rgba(255, 255, 255, 0.25);
-    cursor: not-allowed;
-}
-
-.journal-cell.day-locked-cell:hover {
-    background: rgba(255, 255, 255, 0.03);
-}
-/* Клетки журнала директора */
-.admin-journal-cell {
-    min-width: 36px;
-    height: 34px;
-    cursor: pointer;
-    transition: background 0.15s;
-    font-weight: 700;
-    font-size: 13px;
-    user-select: none;
-}
-
-.admin-journal-cell:hover {
-    background: rgba(59, 130, 246, 0.15);
 }
