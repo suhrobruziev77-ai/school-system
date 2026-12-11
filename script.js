@@ -881,9 +881,10 @@ function renderMenuByRole(role) {
 }
 
 async function restoreSession() {
+    if (loadingScreen) loadingScreen.style.display = 'none';
+
     const savedName = localStorage.getItem(SESSION_NAME_KEY);
     if (!savedName) {
-        if (loadingScreen) loadingScreen.style.display = 'none';
         welcomeScreen.hidden = false;
         authScreen.hidden = true;
         mainMenuScreen.hidden = true;
@@ -3510,4 +3511,11 @@ if (journalScreen) journalScreen.hidden = true;
 if (profileSuggestions) profileSuggestions.hidden = true;
 
 setAuthMode('login');
-restoreSession();
+restoreSession().catch((err) => {
+    console.error('Ошибка восстановления сессии:', err);
+    if (loadingScreen) loadingScreen.style.display = 'none';
+    welcomeScreen.hidden = false;
+    authScreen.hidden = true;
+    mainMenuScreen.hidden = true;
+    journalScreen.hidden = true;
+});
