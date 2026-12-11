@@ -1632,8 +1632,9 @@ async function openAdminJournal(className, subject) {
     localStorage.setItem(CURRENT_SCREEN_KEY, 'admin_journal');
 
     const screen = document.createElement('div');
-    screen.className = 'db-screen-overlay';
+        screen.className = 'db-screen-overlay';
     screen.style.zIndex = '2700';
+    screen.style.overflow = 'visible';
     screen.innerHTML = `
         <div class="db-screen-header">
             <div style="display:flex; align-items:center; gap:14px;">
@@ -1711,15 +1712,12 @@ async function openAdminJournal(className, subject) {
         html += '</tbody></table>';
         container.innerHTML = html;
 
-            console.log('🔍 Клеток найдено:', container.querySelectorAll('.admin-journal-cell').length);
-    
-    // Привязка кликов
-    container.querySelectorAll('.admin-journal-cell').forEach(cell => {
+            container.querySelectorAll('.admin-journal-cell').forEach(cell => {
             cell.addEventListener('click', (e) => {
                 e.stopPropagation();
                 const studentId = cell.dataset.student;
                 const dateStr = cell.dataset.date;
-                
+
                 openGradeMenu(cell, studentId, subject, className, dateStr, () => {
                     const val = cell.textContent.trim();
                     const color = val === 'Н' ? '#ef4444' : (val ? '#22c55e' : '#94a3b8');
