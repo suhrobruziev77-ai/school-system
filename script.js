@@ -2076,13 +2076,13 @@ function openDatabaseModal(canEdit) {
                         if (!target) return;
                         if (target.role === 'director') return showToast('Профиль директора удалить нельзя');
                         
-                        showCustomConfirm(`Удалить запись сотрудника ${target.last_name || ''} ${target.first_name || ''}?`, async () => {
+                                               showCustomConfirm(`Удалить запись сотрудника ${target.last_name || ''} ${target.first_name || ''}?`, async () => {
                             // 1. Удаляем из Supabase (если есть id)
                             if (target.id) {
                                 await supabaseClient.from('profiles').delete().eq('id', target.id);
                             }
                             
-                            // 2. Удаляем из локальной памяти
+                            // 2. Удаляем из локальной памяти (staffNotes)
                             const targetKey = normalizePersonKey(target.first_name, target.last_name);
                             if (targetKey && targetKey !== '|') deletedStaffKeys.add(targetKey);
                             
@@ -2092,6 +2092,20 @@ function openDatabaseModal(canEdit) {
                                 if (targetKey && normalizePersonKey(entry.first_name, entry.last_name) === targetKey) return false;
                                 return true;
                             });
+
+                            // 3. Удаляем из предодобренных аккаунтов (preapproved)
+                            const filteredPreapproved = getPreapprovedStaff().filter(
+                                a => a.id !== target.id && normalizePersonKey(a.first_name, a.last_name) !== targetKey
+                            );
+                            savePreapprovedStaff(filteredPreapproved);
+
+                            // 4. Удаляем из preapprovedStaff (если это тот же список, но в другой переменной)
+                            // На всякий случай еще раз вызываем getPreapprovedStaff и сохраняем
+                            const currentPreapproved = getPreapprovedStaff().filter(
+                                a => a.id !== target.id && normalizePersonKey(a.first_name, a.last_name) !== targetKey
+                            );
+                            savePreapprovedStaff(currentPreapproved);
+
                             persistStaffState();
                             showToast('Запись удалена');
                             renderTabContent();
