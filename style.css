@@ -1199,3 +1199,17 @@ body {
 .journal-cell.day-locked-cell:hover {
     background: rgba(255, 255, 255, 0.03);
 }
+/* Клетки журнала директора */
+.admin-journal-cell {
+    min-width: 36px;
+    height: 34px;
+    cursor: pointer;
+    transition: background 0.15s;
+    font-weight: 700;
+    font-size: 13px;
+    user-select: none;
+}
+
+.admin-journal-cell:hover {
+    background: rgba(59, 130, 246, 0.15);
+}

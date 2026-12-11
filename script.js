@@ -567,7 +567,9 @@ function openGradeMenu(cell, studentId, subject, className, dateStr, onUpdate) {
 
 // Закрытие меню при клике вне
 document.addEventListener('click', (e) => {
-    if (!e.target.closest('.grade-dropdown') && !e.target.closest('.journal-cell')) {
+    if (!e.target.closest('.grade-dropdown') && 
+        !e.target.closest('.journal-cell') && 
+        !e.target.closest('.admin-journal-cell')) {
         document.querySelectorAll('.grade-dropdown').forEach(el => el.remove());
     }
 });
