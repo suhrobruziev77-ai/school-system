@@ -1626,7 +1626,6 @@ async function deleteStudentFromDb(id, className) {
 async function openAdminJournal(className, subject) {
     document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
     
-    // Сохраняем, что мы в журнале
     localStorage.setItem('school_admin_journal', JSON.stringify({ className, subject }));
     localStorage.setItem(CURRENT_SCREEN_KEY, 'admin_journal');
 
@@ -1639,6 +1638,11 @@ async function openAdminJournal(className, subject) {
                 <button type="button" class="back-button" id="closeAdminJournalBtn" style="margin:0;"><span>←</span> Назад</button>
                 <h1 style="margin:0; font-size:24px;">Журнал — ${className} — ${subject}</h1>
             </div>
+            <div style="display:flex; align-items:center; gap:10px;">
+                <button type="button" class="db-edit-btn" id="adminPrevMonth" style="padding:6px 12px;">←</button>
+                <span id="adminMonthLabel" style="color:#93c5fd; font-weight:600; min-width:130px; text-align:center;"></span>
+                <button type="button" class="db-edit-btn" id="adminNextMonth" style="padding:6px 12px;">→</button>
+            </div>
         </div>
         <div id="adminJournalBody" style="overflow:auto; background:rgba(255,255,255,0.02); border-radius:12px; border:1px solid rgba(255,255,255,0.05); max-height:calc(100vh - 120px);">
             <p style="padding:30px; text-align:center; color:#94a3b8;">Загрузка...</p>
@@ -1646,71 +1650,94 @@ async function openAdminJournal(className, subject) {
     `;
     document.body.appendChild(screen);
     screen.querySelector('#closeAdminJournalBtn').onclick = () => {
+        localStorage.removeItem('school_admin_journal');
+        localStorage.setItem(CURRENT_SCREEN_KEY, 'menu');
         screen.remove();
-        // Возвращаемся в «Базу данных»
         openDatabaseModal(true);
     };
 
     const container = screen.querySelector('#adminJournalBody');
+    const monthLabel = screen.querySelector('#adminMonthLabel');
 
-    const now = new Date();
-    const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    // Текущий месяц (по умолчанию)
+    let adminMonth = new Date().getMonth();
+    let adminYear = new Date().getFullYear();
 
-    const { data: students } = await supabaseClient.from('students').select('*').eq('class_name', className).order('last_name');
-    if (!students || students.length === 0) {
-        container.innerHTML = '<p style="padding:30px; text-align:center; color:#94a3b8;">В классе нет учеников.</p>';
-        return;
-    }
+    async function renderAdminJournal() {
+        const monthKey = `${adminYear}-${String(adminMonth + 1).padStart(2, '0')}`;
+        const daysInMonth = new Date(adminYear, adminMonth + 1, 0).getDate();
+        monthLabel.textContent = `${MONTH_NAMES[adminMonth]} ${adminYear}`;
 
-    const startDate = `${monthKey}-01`;
-    const endDate = `${monthKey}-${String(daysInMonth).padStart(2, '0')}`;
-    const { data: journalData } = await supabaseClient.from('journal').select('*').eq('class_name', className).eq('subject', subject).gte('date', startDate).lte('date', endDate);
+        container.innerHTML = '<p style="padding:30px; text-align:center; color:#94a3b8;">Загрузка...</p>';
 
-    let html = '<table style="width:100%; border-collapse:collapse; font-size:12px; white-space:nowrap;">';
-    html += '<thead style="background:rgba(59,130,246,0.15); color:#93c5fd; position:sticky; top:0; z-index:2;">';
-    html += '<tr><th style="padding:8px; border:1px solid rgba(255,255,255,0.08); position:sticky; left:0; background:#101827; z-index:3;">Ученик</th>';
-    for (let d = 1; d <= daysInMonth; d++) {
-        const date = new Date(now.getFullYear(), now.getMonth(), d);
-        if (date.getDay() === 0) continue;
-        html += `<th style="padding:6px; border:1px solid rgba(255,255,255,0.08);">${d}</th>`;
-    }
-    html += '</tr></thead><tbody>';
-
-    students.forEach(s => {
-        html += '<tr>';
-        html += `<td style="padding:8px; border:1px solid rgba(255,255,255,0.08); position:sticky; left:0; background:#101827; font-weight:600; z-index:1;">${s.last_name} ${s.first_name}</td>`;
-        for (let d = 1; d <= daysInMonth; d++) {
-            const date = new Date(now.getFullYear(), now.getMonth(), d);
-            if (date.getDay() === 0) continue;
-            const dateStr = `${monthKey}-${String(d).padStart(2, '0')}`;
-            const rec = journalData?.find(j => j.student_id === s.id && j.date === dateStr);
-            const val = rec ? rec.value : '';
-            const color = val === 'Н' ? '#ef4444' : (val ? '#22c55e' : '#94a3b8');
-            html += `<td class="admin-journal-cell" data-student="${s.id}" data-subject="${subject}" data-class="${className}" data-date="${dateStr}" style="padding:6px; border:1px solid rgba(255,255,255,0.08); text-align:center; cursor:pointer; color:${color}; font-weight:700;">${val}</td>`;
+        // Загружаем учеников
+        const { data: students } = await supabaseClient.from('students').select('*').eq('class_name', className).order('last_name');
+        if (!students || students.length === 0) {
+            container.innerHTML = '<p style="padding:30px; text-align:center; color:#94a3b8;">В классе нет учеников.</p>';
+            return;
         }
-        html += '</tr>';
-    });
-    html += '</tbody></table>';
-    container.innerHTML = html;
 
-       // Обработчик клика (директор может менять любой день)
-    container.querySelectorAll('.admin-journal-cell').forEach(cell => {
-        cell.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const studentId = cell.dataset.student;
-            const subj = cell.dataset.subject;
-            const cls = cell.dataset.class;
-            const dateStr = cell.dataset.date;
+        // Загружаем оценки
+        const startDate = `${monthKey}-01`;
+        const endDate = `${monthKey}-${String(daysInMonth).padStart(2, '0')}`;
+        const { data: journalData } = await supabaseClient.from('journal').select('*').eq('class_name', className).eq('subject', subject).gte('date', startDate).lte('date', endDate);
 
-            openGradeMenu(cell, studentId, subj, cls, dateStr, () => {
-                // Просто обновляем цвет клетки после изменения
-                const val = cell.textContent.trim();
+        let html = '<table style="width:100%; border-collapse:collapse; font-size:12px; white-space:nowrap;">';
+        html += '<thead style="background:rgba(59,130,246,0.15); color:#93c5fd; position:sticky; top:0; z-index:2;">';
+        html += '<tr><th style="padding:8px; border:1px solid rgba(255,255,255,0.08); position:sticky; left:0; background:#101827; z-index:3;">Ученик</th>';
+        for (let d = 1; d <= daysInMonth; d++) {
+            const date = new Date(adminYear, adminMonth, d);
+            if (date.getDay() === 0) continue;
+            html += `<th style="padding:6px; border:1px solid rgba(255,255,255,0.08);">${d}</th>`;
+        }
+        html += '</tr></thead><tbody>';
+
+        students.forEach(s => {
+            html += '<tr>';
+            html += `<td style="padding:8px; border:1px solid rgba(255,255,255,0.08); position:sticky; left:0; background:#101827; font-weight:600; z-index:1;">${s.last_name} ${s.first_name}</td>`;
+            for (let d = 1; d <= daysInMonth; d++) {
+                const date = new Date(adminYear, adminMonth, d);
+                if (date.getDay() === 0) continue;
+                const dateStr = `${monthKey}-${String(d).padStart(2, '0')}`;
+                const rec = journalData?.find(j => j.student_id === s.id && j.date === dateStr);
+                const val = rec ? rec.value : '';
                 const color = val === 'Н' ? '#ef4444' : (val ? '#22c55e' : '#94a3b8');
-                cell.style.color = color;
+                html += `<td class="admin-journal-cell" data-student="${s.id}" data-date="${dateStr}" style="padding:6px; border:1px solid rgba(255,255,255,0.08); text-align:center; cursor:pointer; color:${color}; font-weight:700;">${val}</td>`;
+            }
+            html += '</tr>';
+        });
+        html += '</tbody></table>';
+        container.innerHTML = html;
+
+        // Привязка кликов
+        container.querySelectorAll('.admin-journal-cell').forEach(cell => {
+            cell.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const studentId = cell.dataset.student;
+                const dateStr = cell.dataset.date;
+                
+                openGradeMenu(cell, studentId, subject, className, dateStr, () => {
+                    const val = cell.textContent.trim();
+                    const color = val === 'Н' ? '#ef4444' : (val ? '#22c55e' : '#94a3b8');
+                    cell.style.color = color;
+                });
             });
         });
-    });
+    }
+
+    // Переключение месяцев
+    screen.querySelector('#adminPrevMonth').onclick = () => {
+        adminMonth--;
+        if (adminMonth < 0) { adminMonth = 11; adminYear--; }
+        renderAdminJournal();
+    };
+    screen.querySelector('#adminNextMonth').onclick = () => {
+        adminMonth++;
+        if (adminMonth > 11) { adminMonth = 0; adminYear++; }
+        renderAdminJournal();
+    };
+
+    renderAdminJournal();
 }
 function openDatabaseModal(canEdit) {
     document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
