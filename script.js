@@ -814,7 +814,7 @@ function renderMenuByRole(role) {
     const colleaguesAction = () => openColleaguesModal();
 
     const tilesByRole = {
-                director: [
+        director: [
             { label: 'Список сотрудников', action: () => openStaffListModal('director') },
             { label: 'Список учащихся', action: () => openStudentsListModal() },
             { label: 'Моя нагрузка', action: () => openMyLoadModal() },
@@ -823,8 +823,7 @@ function renderMenuByRole(role) {
             { label: 'Расписание', action: scheduleAction },
             { label: 'Замены', action: () => showToast('Раздел «Замены» скоро появится') },
             { label: 'Заявки', action: () => showToast('Раздел «Заявки» скоро появится') },
-            { label: 'База данных', action: () => openDatabaseModal(canEditDb) },
-            { label: 'Журнал', action: () => openJournalScreen() }
+            { label: 'База данных', action: () => openDatabaseModal(canEditDb) }
         ],
         deputy: [
             { label: 'Список сотрудников', action: () => openStaffListModal('deputy') },
@@ -834,16 +833,14 @@ function renderMenuByRole(role) {
             { label: 'Расписание', action: scheduleAction },
             { label: 'Замены', action: () => showToast('Раздел «Замены» скоро появится') },
             { label: 'Отчеты', action: () => showToast('Раздел «Отчеты» скоро появится') },
-            { label: 'База данных', action: () => openDatabaseModal(canEditDb) },
-            { label: 'Журнал', action: () => openJournalScreen() }
+            { label: 'База данных', action: () => openDatabaseModal(canEditDb) }
         ],
         teacher: [
             { label: 'Моя нагрузка', action: () => openMyLoadModal() },
             { label: 'Мой класс', action: () => openMyClassModal() },
             { label: 'Расписание', action: scheduleAction },
             { label: 'Мои коллеги', action: colleaguesAction },
-            { label: 'База знаний', action: () => showToast('Раздел «База знаний» скоро появится') },
-            { label: 'Журнал', action: () => openJournalScreen() }
+            { label: 'База знаний', action: () => showToast('Раздел «База знаний» скоро появится') }
         ],
         staff: [
             { label: 'Моя нагрузка', action: () => openMyLoadModal() },
@@ -978,8 +975,13 @@ async function openMyLoadModal() {
                 <button type="button" class="back-button" id="closeMyLoadBtn" style="margin:0;"><span>←</span> Назад</button>
                 <h1 style="margin:0; font-size:24px;">Моя нагрузка</h1>
             </div>
-            <div style="background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(96, 165, 250, 0.3); padding: 8px 16px; border-radius: 10px; color: #93c5fd; font-weight: 600;">
-                Всего часов: ${totalHours + (homeroomClass ? 1 : 0)} ч
+           <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <button type="button" class="class-btn-primary" id="openJournalFromMyLoadBtn" style="flex:0 0 auto; height:40px; padding:0 18px;">
+                    Журнал
+                </button>
+                <div style="background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(96, 165, 250, 0.3); padding: 8px 16px; border-radius: 10px; color: #93c5fd; font-weight: 600;">
+                    Всего часов: ${totalHours + (homeroomClass ? 1 : 0)} ч
+                </div>
             </div>
         </div>
 
@@ -1023,6 +1025,10 @@ async function openMyLoadModal() {
 
     document.body.appendChild(screen);
     screen.querySelector('#closeMyLoadBtn').addEventListener('click', () => screen.remove());
+    screen.querySelector('#openJournalFromMyLoadBtn')?.addEventListener('click', () => {
+        screen.remove();
+        openJournalScreen();
+    });
 }
 
 function openColleaguesModal() {
