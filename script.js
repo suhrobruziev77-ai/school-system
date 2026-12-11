@@ -1216,26 +1216,50 @@ function attachParentAsStudentGuardian(student, parentRecord) {
 }
 
 function normalizeParentGuardianList(student) {
-    if (!student) return [];
-    if (Array.isArray(student.guardians) && student.guardians.length > 0) {
-        return student.guardians
-            .map(g => ({
-                relation: (g.relation || 'опекун').trim(),
-                phone: (g.phone || '').trim(),
-                isGuardian: g.isGuardian !== false
-            }))
-            .filter(g => g.phone);
-    }
     const list = [];
-    if (student.father_phone) {
-        list.push({ relation: 'отец', phone: String(student.father_phone).trim(), isGuardian: student.father_is_guardian !== false });
+    const seenPhones = new Set();
+    const studentOwnDigits = String(student?.phone || '').replace(/\D/g, '');
+
+    const addGuardian = (relation, phone, isGuardian = true) => {
+        const cleanPhone = String(phone || '').trim();
+        if (!cleanPhone || isGuardian === false) return;
+        const digitsOnly = cleanPhone.replace(/\D/g, '');
+        if (!digitsOnly || seenPhones.has(digitsOnly)) return;
+        if (studentOwnDigits && digitsOnly === studentOwnDigits) return;
+        seenPhones.add(digitsOnly);
+        list.push({
+            relation: String(relation || 'опекун').trim(),
+            phone: cleanPhone,
+            isGuardian: true
+        });
+    };
+
+    const savedParents = getSavedParentsList();
+    if (student) {
+        savedParents.forEach(p => {
+            const linkedById = p.student_id && String(p.student_id) === String(student.id);
+            const linkedByArr = Array.isArray(p.student_ids) && p.student_ids.map(String).includes(String(student.id));
+            const studentFullName = `${student.last_name || ''} ${student.first_name || ''}`.trim().toLowerCase();
+            const linkedByName = !p.student_id && p.student_name && String(p.student_name).trim().toLowerCase() === studentFullName;
+            if (linkedById || linkedByArr || linkedByName) {
+                addGuardian(p.relation || 'опекун', p.phone, true);
+            }
+        });
+
+        if (Array.isArray(student.guardians)) {
+            student.guardians.forEach(g => {
+                addGuardian(g.relation || 'опекун', g.phone, g.isGuardian !== false);
+            });
+        }
+
+        if (student.father_phone) {
+            addGuardian('отец', student.father_phone, student.father_is_guardian !== false);
+        }
+        if (student.mother_phone) {
+            addGuardian('мать', student.mother_phone, student.mother_is_guardian !== false);
+        }
     }
-    if (student.mother_phone) {
-        list.push({ relation: 'мать', phone: String(student.mother_phone).trim(), isGuardian: student.mother_is_guardian !== false });
-    }
-    if (list.length === 0 && student.phone) {
-        list.push({ relation: 'опекун', phone: String(student.phone).trim(), isGuardian: true });
-    }
+
     return list;
 }
 
@@ -1308,15 +1332,21 @@ async function sendDailyParentGradesWhatsApp(className, dateStr = null) {
         const studentRecords = (dayJournal || []).filter(j => String(j.student_id) === String(student.id));
         const text = buildDailyParentGradeMessage(student, studentRecords);
 
-        guardians.forEach(g => {
-            sentLinks.push({
-                studentName: `${student.last_name} ${student.first_name}`.trim(),
-                relation: g.relation,
-                phone: g.phone,
-                text,
-                url: buildWhatsAppSendUrl(g.phone, text)
+        const studentOwnDigits = String(student.phone || '').replace(/\D/g, '');
+        guardians
+            .filter(g => {
+                const guardianDigits = String(g.phone || '').replace(/\D/g, '');
+                return guardianDigits && guardianDigits !== studentOwnDigits;
+            })
+            .forEach(g => {
+                sentLinks.push({
+                    studentName: `${student.last_name} ${student.first_name}`.trim(),
+                    relation: g.relation,
+                    phone: g.phone,
+                    text,
+                    url: buildWhatsAppSendUrl(g.phone, text)
+                });
             });
-        });
     });
 
     if (sentLinks.length === 0) {
@@ -1856,7 +1886,7 @@ function openAddParentModal(grade, group, onSave) {
         if (studentRow) {
             const updatedStudent = attachParentAsStudentGuardian(studentRow, {
                 ...parentRecord,
-                phone: phone || studentRow.phone || ''
+                phone: phone || ''
             });
             await supabaseClient
                 .from('students')
