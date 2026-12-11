@@ -582,10 +582,34 @@ async function loginUser() {
         .eq('password', password)
         .maybeSingle();
 
-    if (data) {
+        if (data) {
         profile = data;
+        // Обновляем локальную базу для этого устройства
+        const extraDb = getExtraSchoolDb();
+        const targetKey = normalizePersonKey(profile.first_name, profile.last_name);
+        const idx = extraDb.staffNotes.findIndex(s => normalizePersonKey(s.first_name, s.last_name) === targetKey);
+        
+        if (idx >= 0) {
+            extraDb.staffNotes[idx].loadSlots = profile.load_slots || [];
+            extraDb.staffNotes[idx].homeroomClass = profile.homeroom_class || '';
+            saveExtraSchoolDb(extraDb);
+        } else {
+            extraDb.staffNotes.push({
+                id: profile.id,
+                first_name: profile.first_name,
+                last_name: profile.last_name,
+                phone: profile.phone || '',
+                role: profile.role || 'teacher',
+                password: profile.password || '',
+                homeroomClass: profile.homeroom_class || '',
+                loadSlots: profile.load_slots || [],
+                load: 'Не назначена'
+            });
+            saveExtraSchoolDb(extraDb);
+        }
     } else {
         // 2. Если в Supabase нет, проверяем локальные предодобренные аккаунты
+        // ...
         // (это нужно для директора, который создается по умолчанию, а также для тех, кого создали через админку и они еще не синхронизировались)
         const extraDb = getExtraSchoolDb();
         const preapproved = getPreapprovedStaff();
@@ -1971,6 +1995,8 @@ function openDatabaseModal(canEdit) {
                             if (!nextLast || !nextFirst) return showToast('Введите фамилию и имя');
                             if (nextPass.length < 2) return showToast('Пароль должен быть не короче 2 символов');
 
+                                                        const finalSlots = nextRole === 'staff' ? [] : newSlots;
+                            
                             extraDb.staffNotes[idx] = {
                                 ...currentItem,
                                 first_name: nextFirst,
@@ -1979,9 +2005,21 @@ function openDatabaseModal(canEdit) {
                                 role: nextRole,
                                 homeroomClass: nextHomeroom,
                                 password: nextPass,
-                                loadSlots: nextRole === 'staff' ? [] : newSlots
+                                loadSlots: finalSlots
                             };
                             saveExtraSchoolDb(extraDb);
+
+                            // СИНХРОНИЗАЦИЯ С SUPABASE
+                            await supabaseClient.from('profiles').update({
+                                first_name: nextFirst,
+                                last_name: nextLast,
+                                phone: nextPhone,
+                                role: nextRole,
+                                password: nextPass,
+                                load_slots: finalSlots,
+                                homeroom_class: nextHomeroom
+                            }).eq('id', currentItem.id);
+
                             editOverlay.remove();
                             showToast('Данные обновлены');
                             renderTabContent();
@@ -2073,13 +2111,15 @@ function openDatabaseModal(canEdit) {
                     }]);
                     savePreapprovedStaff(updatedAccounts);
 
-                    await supabaseClient.from('profiles').insert([{ 
+                                        await supabaseClient.from('profiles').insert([{ 
                         id: newId, 
                         first_name, 
                         last_name, 
                         phone, 
                         role, 
-                        password 
+                        password,
+                        load_slots: slots,
+                        homeroom_class: homeroomClass
                     }]);
 
                     showToast(`Аккаунт для ${last_name} ${first_name} создан`);
