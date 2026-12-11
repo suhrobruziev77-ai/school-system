@@ -1331,6 +1331,7 @@ function buildDailyParentGradeMessage(student, dayRecords, lowThreshold = PARENT
     }
 
     return parts.join('\n\n');
+}
 
 function buildWhatsAppSendUrl(phone, messageText) {
     const cleanPhone = String(phone || '').replace(/\D/g, '');
