@@ -1711,8 +1711,10 @@ async function openAdminJournal(className, subject) {
         html += '</tbody></table>';
         container.innerHTML = html;
 
-        // Привязка кликов
-        container.querySelectorAll('.admin-journal-cell').forEach(cell => {
+            console.log('🔍 Клеток найдено:', container.querySelectorAll('.admin-journal-cell').length);
+    
+    // Привязка кликов
+    container.querySelectorAll('.admin-journal-cell').forEach(cell => {
             cell.addEventListener('click', (e) => {
                 e.stopPropagation();
                 const studentId = cell.dataset.student;
