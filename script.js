@@ -1704,7 +1704,7 @@ async function openAdminJournal(className, subject) {
                 const dateStr = `${monthKey}-${String(d).padStart(2, '0')}`;
                 const rec = journalData?.find(j => j.student_id === s.id && j.date === dateStr);
                 const val = rec ? rec.value : '';
-                const color = val === 'Н' ? '#ef4444' : (val ? '#22c55e' : '#94a3b8');
+                const color = getAdminGradeColor(val);
                 html += `<td class="admin-journal-cell" data-student="${s.id}" data-date="${dateStr}" style="padding:6px; border:1px solid rgba(255,255,255,0.08); text-align:center; cursor:pointer; color:${color}; font-weight:700;">${val}</td>`;
             }
             html += '</tr>';
@@ -1712,7 +1712,18 @@ async function openAdminJournal(className, subject) {
         html += '</tbody></table>';
         container.innerHTML = html;
 
-            container.querySelectorAll('.admin-journal-cell').forEach(cell => {
+        function getAdminGradeColor(val) {
+            if (!val) return '#94a3b8';
+            if (val === 'Н') return '#ef4444';
+            const num = Number(val);
+            if (num >= 9) return '#eab308';
+            if (num >= 7) return '#22c55e';
+            if (num >= 4) return '#f472b6';
+            if (num >= 1) return '#ef4444';
+            return '#94a3b8';
+        }
+
+        container.querySelectorAll('.admin-journal-cell').forEach(cell => {
             cell.addEventListener('click', (e) => {
                 e.stopPropagation();
                 const studentId = cell.dataset.student;
@@ -1720,8 +1731,7 @@ async function openAdminJournal(className, subject) {
 
                 openGradeMenu(cell, studentId, subject, className, dateStr, () => {
                     const val = cell.textContent.trim();
-                    const color = val === 'Н' ? '#ef4444' : (val ? '#22c55e' : '#94a3b8');
-                    cell.style.color = color;
+                    cell.style.color = getAdminGradeColor(val);
                 });
             });
         });
