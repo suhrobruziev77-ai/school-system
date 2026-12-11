@@ -439,7 +439,7 @@ function openJournalScreen() {
         loadJournal();
     };
 
-    if (journalClassSelect) {
+        if (journalClassSelect) {
         journalClassSelect.innerHTML = '';
         assignments.forEach(item => {
             const opt = document.createElement('option');
@@ -455,9 +455,122 @@ function openJournalScreen() {
         }
         journalClassSelect.onchange = updateSubjectsList;
     }
+    
+    // --- ЛИСТАНИЕ МЕСЯЦЕВ ---
+    const prevBtn = document.getElementById('prevMonthBtn');
+    const nextBtn = document.getElementById('nextMonthBtn');
+    
+    if (prevBtn) {
+        prevBtn.onclick = () => {
+            currentMonth--;
+            if (currentMonth < 0) {
+                currentMonth = 11;
+                currentYear--;
+            }
+            daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+            loadJournal();
+        };
+    }
+    
+    if (nextBtn) {
+        nextBtn.onclick = () => {
+            currentMonth++;
+            if (currentMonth > 11) {
+                currentMonth = 0;
+                currentYear++;
+            }
+            daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+            loadJournal();
+        };
+    }
+    // --------------------------
+    
     updateSubjectsList();
 }
+function openGradeMenu(cell, studentId, subject, className, dateStr, onUpdate) {
+    document.querySelectorAll('.grade-dropdown').forEach(el => el.remove());
 
+    const menu = document.createElement('div');
+    menu.className = 'grade-dropdown';
+    
+    const grades = ['10', '9', '8', '7', '6', '5', '4', '3', '2', '1', 'Н'];
+    const colors = { '10':'yellow', '9':'yellow', '8':'green', '7':'green', '6':'pink', '5':'pink', '4':'pink', '3':'red', '2':'red', '1':'red', 'Н':'absent' };
+
+    grades.forEach(g => {
+        const opt = document.createElement('div');
+        opt.className = `grade-option grade-${colors[g]}`;
+        opt.textContent = g;
+        
+        opt.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            
+            // Сохраняем в Supabase
+            const { error } = await supabaseClient
+                .from('journal')
+                .upsert({ 
+                    student_id: studentId, 
+                    subject: subject, 
+                    class_name: className, 
+                    date: dateStr, 
+                    value: g 
+                }, { onConflict: 'student_id, subject, class_name, date' });
+                
+            if (error) {
+                console.error("Ошибка сохранения:", error);
+                showToast("Не удалось сохранить оценку: " + error.message);
+                return;
+            }
+
+            cell.textContent = g;
+            cell.setAttribute('data-val', g);
+            menu.remove();
+            onUpdate();
+        });
+        menu.appendChild(opt);
+    });
+
+    // Кнопка очистки
+    const clearOpt = document.createElement('div');
+    clearOpt.className = 'grade-option';
+    clearOpt.style.color = '#94a3b8';
+    clearOpt.style.fontSize = '12px';
+    clearOpt.textContent = '✖ Очистить';
+    clearOpt.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        
+        const { error } = await supabaseClient
+            .from('journal')
+            .delete()
+            .eq('student_id', studentId)
+            .eq('subject', subject)
+            .eq('class_name', className)
+            .eq('date', dateStr);
+
+        if (error) {
+            console.error("Ошибка удаления:", error);
+            showToast("Не удалось удалить оценку: " + error.message);
+            return;
+        }
+
+        cell.textContent = '';
+        cell.removeAttribute('data-val');
+        menu.remove();
+        onUpdate();
+    });
+    menu.appendChild(clearOpt);
+
+    document.body.appendChild(menu);
+    const rect = cell.getBoundingClientRect();
+    menu.style.top = `${rect.bottom + window.scrollY}px`;
+    menu.style.left = `${rect.left + window.scrollX}px`;
+}
+
+// Закрытие меню при клике вне
+document.addEventListener('click', (e) => {
+    if (!e.target.closest('.grade-dropdown') && !e.target.closest('.journal-cell')) {
+        document.querySelectorAll('.grade-dropdown').forEach(el => el.remove());
+    }
+});
 async function loadJournal() {
     if (!journalMonthTitle || !journalHeadRow || !journalBody) return;
     journalMonthTitle.textContent = `${MONTH_NAMES[currentMonth]} ${currentYear}`;
@@ -508,18 +621,33 @@ async function loadJournal() {
         nameTd.style.cssText = 'position:sticky; left:0; background:#101827; z-index:5; padding:12px 15px;';
         tr.appendChild(nameTd);
 
-        let absentCount = 0;
+                let absentCount = 0;
         validDays.forEach(day => {
             const td = document.createElement('td');
             td.className = 'journal-cell';
             const dateStr = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-            const cellRecord = journalData?.find(j => j.student_id === student.id && j.date === dateStr);
-            const savedValue = cellRecord ? cellRecord.value : '';
+            const record = journalData?.find(j => j.student_id === student.id && j.date === dateStr);
+            const savedValue = record ? record.value : '';
             td.textContent = savedValue;
             if (savedValue) {
                 td.setAttribute('data-val', savedValue);
                 if (savedValue === 'Н') absentCount++;
             }
+
+            // --- ДОБАВЛЯЕМ ОБРАБОТЧИК КЛИКА ---
+            td.addEventListener('click', (e) => {
+                e.stopPropagation();
+                openGradeMenu(td, student.id, selectedSubject, selectedClass, dateStr, () => {
+                    // Пересчитываем прогулы после изменения
+                    let newCount = 0;
+                    tr.querySelectorAll('.journal-cell').forEach(c => {
+                        if (c.getAttribute('data-val') === 'Н') newCount++;
+                    });
+                    tr.querySelector('.absent-total').textContent = newCount;
+                });
+            });
+            // ----------------------------------
+
             tr.appendChild(td);
         });
 
