@@ -582,7 +582,7 @@ async function loginUser() {
         .eq('password', password)
         .maybeSingle();
 
-        if (data) {
+    if (data) {
         profile = data;
         // Обновляем локальную базу для этого устройства
         const extraDb = getExtraSchoolDb();
@@ -609,8 +609,6 @@ async function loginUser() {
         }
     } else {
         // 2. Если в Supabase нет, проверяем локальные предодобренные аккаунты
-        // ...
-        // (это нужно для директора, который создается по умолчанию, а также для тех, кого создали через админку и они еще не синхронизировались)
         const extraDb = getExtraSchoolDb();
         const preapproved = getPreapprovedStaff();
         const targetKey = normalizePersonKey(firstName, lastName);
@@ -1365,10 +1363,6 @@ function openDatabaseModal(canEdit) {
                 
                 if (changed) {
                     saveExtraSchoolDb(extraDb);
-                    // Если сейчас открыта вкладка "Отдел кадров", перерисуем её
-                    if (document.getElementById('dbContentArea') && extraDb.staffNotes.length > 0) {
-                        // Перерисовка произойдет в конце, когда renderTabContent вызовется
-                    }
                 }
             }
         } catch (e) {
@@ -1377,7 +1371,6 @@ function openDatabaseModal(canEdit) {
     })();
     // -------------------------------------------------
 
-    // ... дальше код openLoadPickerModal и т.д.
     const openLoadPickerModal = (roleValue, initialSlots, excludeId, onConfirm) => {
         if (roleValue === 'staff') return showToast('Для техперсонала выбор учебных часов и классов недоступен');
         
@@ -1832,7 +1825,7 @@ function openDatabaseModal(canEdit) {
 
             contentArea.innerHTML = `
                 <div class="db-card">
-                                        <h3 class="db-card-title">
+                    <h3 class="db-card-title">
                         Отдел кадров: добавить/редактировать/удалить
                     </h3>
                     ${list.map((item, realIdx) => {
@@ -1899,8 +1892,6 @@ function openDatabaseModal(canEdit) {
             `;
 
             if (canEdit) {
-                
-
                 contentArea.querySelectorAll('[data-edit-staff]').forEach(btn => {
                     btn.addEventListener('click', () => {
                         const idx = Number(btn.dataset.editStaff);
@@ -1984,7 +1975,7 @@ function openDatabaseModal(canEdit) {
                             });
                         });
 
-                        editOverlay.querySelector('#saveStaffEditBtn').addEventListener('click', () => {
+                        editOverlay.querySelector('#saveStaffEditBtn').addEventListener('click', async () => {
                             const nextLast = editOverlay.querySelector('#editStaffLast').value.trim();
                             const nextFirst = editOverlay.querySelector('#editStaffFirst').value.trim();
                             const nextPhone = editOverlay.querySelector('#editStaffPhone').value.trim();
@@ -1995,7 +1986,7 @@ function openDatabaseModal(canEdit) {
                             if (!nextLast || !nextFirst) return showToast('Введите фамилию и имя');
                             if (nextPass.length < 2) return showToast('Пароль должен быть не короче 2 символов');
 
-                                                        const finalSlots = nextRole === 'staff' ? [] : newSlots;
+                            const finalSlots = nextRole === 'staff' ? [] : newSlots;
                             
                             extraDb.staffNotes[idx] = {
                                 ...currentItem,
@@ -2111,7 +2102,7 @@ function openDatabaseModal(canEdit) {
                     }]);
                     savePreapprovedStaff(updatedAccounts);
 
-                                        await supabaseClient.from('profiles').insert([{ 
+                    await supabaseClient.from('profiles').insert([{ 
                         id: newId, 
                         first_name, 
                         last_name, 
