@@ -455,6 +455,10 @@ function openJournalScreen() {
         }
         journalClassSelect.onchange = updateSubjectsList;
     }
+
+    if (journalSubjectSelect) {
+        journalSubjectSelect.onchange = () => loadJournal();
+    }
     
     // --- ЛИСТАНИЕ МЕСЯЦЕВ ---
     const prevBtn = document.getElementById('prevMonthBtn');
@@ -575,17 +579,21 @@ document.addEventListener('click', (e) => {
 });
 async function loadJournal() {
     if (!journalMonthTitle || !journalHeadRow || !journalBody) return;
+    document.querySelectorAll('.grade-dropdown').forEach(el => el.remove());
     journalMonthTitle.textContent = `${MONTH_NAMES[currentMonth]} ${currentYear}`;
     daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
-    
+
     const selectedClass = journalClass ? journalClass.value : '';
     const selectedSubject = journalSubject ? journalSubject.value : '';
+    currentStudents = [];
 
     if (!selectedClass || !selectedSubject) {
         journalHeadRow.innerHTML = '<th style="padding: 12px 15px; border-bottom: 1px solid rgba(255,255,255,0.1);">Ученик</th>';
         journalBody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding: 30px; color: #94a3b8;">Выберите класс и предмет.</td></tr>';
         return;
     }
+
+    journalBody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding: 30px; color: #94a3b8;">Загрузка оценок...</td></tr>';
 
     const { data: students } = await supabaseClient.from('students').select('*').eq('class_name', selectedClass).order('last_name');
     currentStudents = students || [];
@@ -639,9 +647,15 @@ async function loadJournal() {
             
             if (isLocked) td.classList.add('day-locked-cell');
             
-            const record = journalData?.find(j => j.student_id === student.id && j.date === dateStr);
+            const record = (journalData || []).find(j =>
+                String(j.student_id) === String(student.id) &&
+                j.date === dateStr &&
+                String(j.class_name || '') === String(selectedClass) &&
+                String(j.subject || '') === String(selectedSubject)
+            );
             const savedValue = record ? record.value : '';
             td.textContent = savedValue;
+            td.removeAttribute('data-val');
             if (savedValue) {
                 td.setAttribute('data-val', savedValue);
                 if (savedValue === 'Н') absentCount++;
