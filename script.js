@@ -2438,29 +2438,67 @@ async function openMyClassJournal(className) {
         return count ? Math.round(sum / count) : '—';
     }
 
-    let html = '<table style="width:100%; border-collapse:collapse; font-size:13px;">';
+    const filterBarHtml = `
+        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px; border-bottom:1px solid rgba(255,255,255,0.08); background:rgba(15,23,42,0.5);">
+            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+                <select id="myClassJournalStudentSelect" class="class-modal-select" style="height:34px; padding:0 10px; font-size:12px; width:auto; min-width:210px;">
+                    <option value="">Все ученики (${students.length})</option>
+                    ${students.map(st => `<option value="${st.id}">${st.last_name} ${st.first_name}</option>`).join('')}
+                </select>
+                <select id="myClassJournalSubjectSelect" class="class-modal-select" style="height:34px; padding:0 10px; font-size:12px; width:auto; min-width:170px;">
+                    <option value="">Все предметы (${subjectsList.length})</option>
+                    ${subjectsList.map(sub => `<option value="${String(sub).replace(/"/g, '&quot;')}">${sub}</option>`).join('')}
+                </select>
+                <button type="button" class="db-edit-btn" id="myClassJournalToggleAllBtn" style="height:34px; font-size:12px;">Развернуть всех</button>
+            </div>
+            <span style="font-size:12px; color:#94a3b8;">Нажмите на строку ученика, чтобы раскрыть все предметы</span>
+        </div>
+    `;
+
+    let html = `${filterBarHtml}<div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:12px;">`;
     html += '<thead style="background:rgba(59,130,246,0.12); color:#93c5fd; position:sticky; top:0; z-index:2;">';
     html += '<tr>';
-    html += '<th style="padding:10px; text-align:left; border:1px solid rgba(255,255,255,0.08); position:sticky; left:0; background:#101827; z-index:3;">Ученик</th>';
-    html += '<th style="padding:10px; text-align:left; border:1px solid rgba(255,255,255,0.08); position:sticky; left:160px; background:#101827; z-index:3;">Предмет</th>';
+    html += '<th style="padding:7px 8px; text-align:left; border:1px solid rgba(255,255,255,0.08); position:sticky; left:0; background:#101827; z-index:3;">Ученик / Предмет</th>';
     periods.forEach(p => {
-        html += `<th style="padding:10px; border:1px solid rgba(255,255,255,0.08); white-space:nowrap;">${p.label}</th>`;
+        html += `<th style="padding:7px 6px; border:1px solid rgba(255,255,255,0.08); white-space:nowrap;">${p.label}</th>`;
     });
     html += '</tr></thead><tbody>';
 
-    students.forEach(s => {
-        subjectsList.forEach((subj, idx) => {
-            html += '<tr>';
-            if (idx === 0) {
-                html += `<td rowspan="${subjectsList.length}" style="padding:8px 10px; border:1px solid rgba(255,255,255,0.08); font-weight:700; vertical-align:top; position:sticky; left:0; background:#101827; z-index:1;">${s.last_name} ${s.first_name}</td>`;
-            }
-            html += `<td style="padding:8px 10px; border:1px solid rgba(255,255,255,0.08); font-weight:600; color:#cbd5e1; white-space:nowrap;">${subj}</td>`;
+    students.forEach((s, sIdx) => {
+        const defaultExpanded = sIdx === 0;
+        const summaryAvgs = periods.map(p => {
+            let sum = 0, count = 0;
+            subjectsList.forEach(subj => {
+                const v = getSubjectPeriodAvg(s.id, subj, p.months);
+                if (v !== '—' && !Number.isNaN(Number(v))) {
+                    sum += Number(v);
+                    count++;
+                }
+            });
+            return count ? Math.round(sum / count) : '—';
+        });
+
+        html += `<tr data-student-summary-row="${s.id}" style="cursor:pointer; background:rgba(30,41,59,0.55);">`;
+        html += `<td style="padding:7px 8px; border:1px solid rgba(255,255,255,0.08); font-weight:700; color:#f8fafc; white-space:nowrap; position:sticky; left:0; background:#172236; z-index:1;">${defaultExpanded ? '▾' : '▸'} ${s.last_name} ${s.first_name} <span style="font-size:11px; color:#93c5fd; font-weight:500;">(${subjectsList.length})</span></td>`;
+        summaryAvgs.forEach(avg => {
+            const color = avg === '—' ? '#64748b' : (avg >= 4 ? '#22c55e' : (avg >= 3 ? '#eab308' : '#ef4444'));
+            html += `<td style="padding:6px; border:1px solid rgba(255,255,255,0.08); text-align:center; font-weight:700; color:${color};">${avg}</td>`;
+        });
+        html += '</tr>';
+
+        subjectsList.forEach(subj => {
+            html += `<tr data-student-sub-row="${s.id}" data-subject-name="${String(subj).replace(/"/g, '&quot;')}" style="${defaultExpanded ? '' : 'display:none;'} background:rgba(15,23,42,0.28);">`;
+            html += `<td style="padding:5px 8px 5px 22px; border:1px solid rgba(255,255,255,0.06); font-weight:500; color:#cbd5e1; white-space:nowrap; position:sticky; left:0; background:#101827; z-index:1;">${subj}</td>`;
             periods.forEach(p => {
                 const avg = getSubjectPeriodAvg(s.id, subj, p.months);
-                const color = avg === '—' ? '#94a3b8' : (avg >= 4 ? '#22c55e' : (avg >= 3 ? '#eab308' : '#ef4444'));
-                html += `<td style="padding:8px 10px; border:1px solid rgba(255,255,255,0.08); text-align:center; font-weight:700; color:${color};">${avg}</td>`;
+                const color = avg === '—' ? '#64748b' : (avg >= 4 ? '#22c55e' : (avg >= 3 ? '#eab308' : '#ef4444'));
+                html += `<td style="padding:5px 6px; border:1px solid rgba(255,255,255,0.06); text-align:center; font-weight:700; color:${color};">${avg}</td>`;
             });
             html += '</tr>';
+        });
+    });
+
+    html += '</tbody></table></div>';
         });
     });
 
@@ -2507,6 +2545,66 @@ async function openMyClassJournal(className) {
     }
 
     container.innerHTML = html;
+
+    const studentSelect = container.querySelector('#myClassJournalStudentSelect');
+    const subjectSelect = container.querySelector('#myClassJournalSubjectSelect');
+    const toggleAllBtn = container.querySelector('#myClassJournalToggleAllBtn');
+    let allExpanded = false;
+
+    const applyJournalCompactFilters = () => {
+        const chosenStudent = studentSelect?.value || '';
+        const chosenSubject = subjectSelect?.value || '';
+
+        container.querySelectorAll('[data-student-summary-row]').forEach(sumRow => {
+            const stId = sumRow.dataset.studentSummaryRow;
+            const visibleStudent = !chosenStudent || chosenStudent === stId;
+            sumRow.style.display = visibleStudent ? '' : 'none';
+
+            const subRows = container.querySelectorAll(`[data-student-sub-row="${stId}"]`);
+            const shouldExpand = Boolean(chosenSubject) || (visibleStudent && (allExpanded || Boolean(chosenStudent)));
+
+            const stObj = students.find(item => String(item.id) === String(stId));
+            const labelText = stObj ? `${stObj.last_name} ${stObj.first_name}` : '';
+            const firstCell = sumRow.querySelector('td');
+            if (firstCell && labelText) {
+                firstCell.innerHTML = `${shouldExpand ? '▾' : '▸'} ${labelText} <span style="font-size:11px; color:#93c5fd; font-weight:500;">(${subjectsList.length})</span>`;
+            }
+
+            subRows.forEach(sRow => {
+                const subjMatch = !chosenSubject || sRow.dataset.subjectName === chosenSubject;
+                sRow.style.display = (visibleStudent && shouldExpand && subjMatch) ? '' : 'none';
+            });
+        });
+    };
+
+    container.querySelectorAll('[data-student-summary-row]').forEach(sumRow => {
+        sumRow.addEventListener('click', () => {
+            const stId = sumRow.dataset.studentSummaryRow;
+            const subRows = Array.from(container.querySelectorAll(`[data-student-sub-row="${stId}"]`));
+            const chosenSubject = subjectSelect?.value || '';
+            const targetRows = chosenSubject
+                ? subRows.filter(r => r.dataset.subjectName === chosenSubject)
+                : subRows;
+            const currentlyVisible = targetRows.some(r => r.style.display !== 'none');
+            targetRows.forEach(r => {
+                r.style.display = currentlyVisible ? 'none' : '';
+            });
+            const stObj = students.find(item => String(item.id) === String(stId));
+            const labelText = stObj ? `${stObj.last_name} ${stObj.first_name}` : '';
+            const firstCell = sumRow.querySelector('td');
+            if (firstCell && labelText) {
+                firstCell.innerHTML = `${currentlyVisible ? '▸' : '▾'} ${labelText} <span style="font-size:11px; color:#93c5fd; font-weight:500;">(${subjectsList.length})</span>`;
+            }
+        });
+    });
+
+    studentSelect?.addEventListener('change', applyJournalCompactFilters);
+    subjectSelect?.addEventListener('change', applyJournalCompactFilters);
+    toggleAllBtn?.addEventListener('click', () => {
+        allExpanded = !allExpanded;
+        toggleAllBtn.textContent = allExpanded ? 'Свернуть всех' : 'Развернуть всех';
+        applyJournalCompactFilters();
+    });
 }
 
 function openAddStudentModal(grade, group, onSave) {
