@@ -152,7 +152,7 @@ function showMainMenu(profile = null) {
     if (oldBoard) oldBoard.remove();
     
     const extraDb = getExtraSchoolDb();
-    const newsList = extraDb.news || [];
+    const newsList = [...(extraDb.news || [])].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
     
     if (newsList.length > 0) {
         const board = document.createElement('div');
@@ -164,12 +164,12 @@ function showMainMenu(profile = null) {
             </h3>
             <div style="display: flex; flex-direction: column; gap: 12px;">
                 ${newsList.map(news => `
-                    <div style="background: rgba(15, 23, 42, 0.5); border-left: 4px solid #3b82f6; border-radius: 8px; padding: 12px 16px;">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                            <strong style="color: #f8fafc; font-size: 15px;">${news.title}</strong>
-                            <span style="color: #64748b; font-size: 11px;">${news.date}</span>
+                    <div style="background: rgba(15, 23, 42, 0.5); border-left: 4px solid \${news.pinned ? '#eab308' : '#3b82f6'}; border-radius: 8px; padding: 12px 16px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px;">
+                            <strong style="color: #f8fafc; font-size: 15px;">${news.pinned ? '📌 ' : ''}${news.title}</strong>
+                            <span style="color: #64748b; font-size: 11px;">\${news.date}</span>
                         </div>
-                        <p style="margin: 0; color: #cbd5e1; font-size: 13px; line-height: 1.5;">${news.text}</p>
+                        <p style="margin: 0; color: #cbd5e1; font-size: 13px; line-height: 1.5;">\${news.text}</p>
                     </div>
                 `).join('')}
             </div>
@@ -604,9 +604,10 @@ async function loadJournal() {
     const { data: students } = await supabaseClient.from('students').select('*').eq('class_name', selectedClass).order('last_name');
     currentStudents = students || [];
 
-    const startDate = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-01`;
+   const startDate = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-01`;
     const endDate = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${daysInMonth}`;
     const { data: journalData } = await supabaseClient.from('journal').select('*').eq('class_name', selectedClass).eq('subject', selectedSubject).gte('date', startDate).lte('date', endDate);
+    const { data: monthAllSubjectsJournal } = await supabaseClient.from('journal').select('*').eq('class_name', selectedClass).gte('date', startDate).lte('date', endDate);
 
     while (journalHeadRow.children.length > 1) journalHeadRow.removeChild(journalHeadRow.lastChild);
     const validDays = [];
@@ -633,7 +634,16 @@ async function loadJournal() {
     currentStudents.forEach(student => {
         const tr = document.createElement('tr');
         const nameTd = document.createElement('td');
-        nameTd.innerHTML = `<strong>${student.last_name}</strong> ${student.first_name}`;
+        const studentMonthRecs = (monthAllSubjectsJournal || []).filter(j => String(j.student_id) === String(student.id));
+        const absentTotalMonth = studentMonthRecs.filter(j => String(j.value || '').trim().toUpperCase() === 'Н').length;
+        const lowCountMonth = studentMonthRecs.filter(j => {
+            const n = Number(String(j.value || '').trim());
+            return String(j.value || '').trim() !== '' && !Number.isNaN(n) && n < PARENT_LOW_GRADE_THRESHOLD;
+        }).length;
+        const riskBadge = (absentTotalMonth >= 3 || lowCountMonth >= 3)
+            ? ` <span style="margin-left:6px; font-size:11px; color:#fca5a5; background:rgba(239,68,68,0.16); padding:2px 6px; border-radius:6px;">⚠ Н:${absentTotalMonth} / низк:${lowCountMonth}</span>`
+            : '';
+        nameTd.innerHTML = `<strong>${student.last_name}</strong> ${student.first_name}${riskBadge}`;
         nameTd.style.cssText = 'position:sticky; left:0; background:#101827; z-index:5; padding:12px 15px;';
         tr.appendChild(nameTd);
 
@@ -1010,7 +1020,7 @@ function renderMenuByRole(role) {
             { label: 'Список родителей', action: () => openParentsListModal() },
             { label: 'Моя нагрузка', action: () => openMyLoadModal() },
             { label: 'Мой класс', action: () => openMyClassModal() },
-            { label: 'Отчеты', action: () => showToast('Раздел «Отчеты» скоро появится') },
+            { label: 'Отчеты', action: () => openAdminReportsModal(role) },
             { label: 'Расписание', action: scheduleAction },
             { label: 'Замены', action: () => showToast('Раздел «Замены» скоро появится') },
             { label: 'Заявки', action: () => showToast('Раздел «Заявки» скоро появится') },
@@ -2171,6 +2181,19 @@ function openAddParentModal(grade, group, onSave) {
         if (!last_name || !first_name) return showToast('Введите фамилию и имя родителя');
         if (!student_id) return showToast('Выберите ученика из списка');
 
+        const cleanParentDigits = phone.replace(/\D/g, '');
+        const existingParents = getSavedParentsList();
+        const duplicateParent = existingParents.find(p =>
+            String(p.student_id) === String(student_id) &&
+            (
+                normalizePersonKey(p.first_name, p.last_name) === normalizePersonKey(first_name, last_name) ||
+                (cleanParentDigits && String(p.phone || '').replace(/\D/g, '') === cleanParentDigits)
+            )
+        );
+        if (duplicateParent) {
+            return showToast('Этот родитель или номер уже привязан к выбранному ученику');
+        }
+
         const parentRecord = {
             id: 'parent-' + Date.now(),
             last_name,
@@ -2442,6 +2465,47 @@ async function openMyClassJournal(className) {
     });
 
     html += '</tbody></table>';
+
+    const borderlineRows = [];
+    students.forEach(s => {
+        subjectsList.forEach(subj => {
+            ['I чет', 'II чет', 'I полуг', 'III чет', 'IV чет', 'II полуг', 'Год'].forEach((label, pIdx) => {
+                const p = periods[pIdx];
+                let sum = 0, count = 0;
+                (p?.months || []).forEach(mk => {
+                    (journalData || []).forEach(j => {
+                        if (
+                            String(j.student_id) === String(s.id) &&
+                            String(j.subject || '') === String(subj) &&
+                            String(j.date || '').startsWith(mk) &&
+                            j.value !== 'Н' &&
+                            !isNaN(Number(j.value))
+                        ) {
+                            sum += Number(j.value);
+                            count++;
+                        }
+                    });
+                });
+                if (count > 0) {
+                    const exactAvg = sum / count;
+                    const rounded = Math.round(exactAvg);
+                    if (Math.abs(exactAvg - (rounded - 0.5)) <= 0.12) {
+                        borderlineRows.push(`${s.last_name} ${s.first_name} — ${subj} (${label}): ${exactAvg.toFixed(2)}`);
+                    }
+                }
+            });
+        });
+    });
+
+    if (borderlineRows.length > 0) {
+        html += `
+            <div style="padding:14px 16px; border-top:1px solid rgba(255,255,255,0.08); background:rgba(234,179,8,0.06);">
+                <strong style="color:#fde047; font-size:13px; display:block; margin-bottom:6px;">Пограничные баллы за периоды (к проверке завучем/учителем):</strong>
+                <div style="font-size:12px; color:#cbd5e1; line-height:1.5;">${borderlineRows.join(' • ')}</div>
+            </div>
+        `;
+    }
+
     container.innerHTML = html;
 }
 
@@ -2717,6 +2781,103 @@ async function openAdminJournal(className, subject) {
 
     renderAdminJournal();
 }
+
+async function openAdminReportsModal(role) {
+    document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
+
+    const config = getSchoolDatabaseConfig();
+    const extraDb = getExtraSchoolDb();
+    const allClasses = getAllSchoolClassNames(config);
+
+    const screen = document.createElement('div');
+    screen.className = 'db-screen-overlay';
+    screen.innerHTML = `
+        <div class="db-screen-header">
+            <div style="display:flex; align-items:center; gap:14px;">
+                <button type="button" class="back-button" id="closeAdminReportsBtn" style="margin:0;"><span>←</span> Назад</button>
+                <h1 style="margin:0; font-size:24px;">Отчёты и контроль (${ROLE_LABELS[role] || role})</h1>
+            </div>
+        </div>
+        <div id="adminReportsBody" style="display:flex; flex-direction:column; gap:16px;">
+            <div class="db-card"><p style="color:#94a3b8; margin:0;">Формирование сводки...</p></div>
+        </div>
+    `;
+    document.body.appendChild(screen);
+    screen.querySelector('#closeAdminReportsBtn')?.addEventListener('click', () => screen.remove());
+
+    const bodyEl = screen.querySelector('#adminReportsBody');
+    const [{ data: allStudents }, { data: allJournal }] = await Promise.all([
+        supabaseClient.from('students').select('id, class_name'),
+        supabaseClient.from('journal').select('student_id, class_name, subject, value, date')
+    ]);
+
+    const studentsList = allStudents || [];
+    const journalList = allJournal || [];
+
+    const classRiskSummary = allClasses.map(clsName => {
+        const clsJournal = journalList.filter(j => String(j.class_name || '') === clsName);
+        const absCount = clsJournal.filter(j => String(j.value || '').trim().toUpperCase() === 'Н').length;
+        const lowCount = clsJournal.filter(j => {
+            const n = Number(String(j.value || '').trim());
+            return String(j.value || '').trim() !== '' && !Number.isNaN(n) && n < PARENT_LOW_GRADE_THRESHOLD;
+        }).length;
+        const studCount = studentsList.filter(s => String(s.class_name || '') === clsName).length;
+        return { clsName, studCount, absCount, lowCount, totalEntries: clsJournal.length };
+    });
+
+    const staffLoadSummary = (extraDb.staffNotes || [])
+        .filter(s => s.role !== 'staff')
+        .map(s => {
+            const slots = Array.isArray(s.loadSlots) ? s.loadSlots : [];
+            const hrs = slots.reduce((sum, sl) => {
+                const m = String(sl).match(/•\s*(\d+)\s*ч$/);
+                return sum + (m ? Number(m[1]) : 0);
+            }, 0) + (s.homeroomClass ? 1 : 0);
+            return {
+                name: `${s.last_name || ''} ${s.first_name || ''}`.trim() || 'Сотрудник',
+                roleTitle: ROLE_LABELS[s.role] || s.role || 'Учитель',
+                homeroom: s.homeroomClass || '—',
+                hours: hrs,
+                slotsCount: slots.length
+            };
+        });
+
+    bodyEl.innerHTML = `
+        <div class="db-card">
+            <h3 class="db-card-title">Сводка рисков по классам (пропуски «Н» и низкие оценки &lt; ${PARENT_LOW_GRADE_THRESHOLD})</h3>
+            <div style="display:flex; flex-direction:column; gap:8px; max-height:320px; overflow-y:auto;">
+                ${classRiskSummary.map(item => `
+                    <div class="db-row-item">
+                        <div>
+                            <strong>${item.clsName}</strong>
+                            <span style="font-size:12px; color:#94a3b8; margin-left:8px;">Учеников: ${item.studCount} • Записей в журнале: ${item.totalEntries}</span>
+                        </div>
+                        <div style="display:flex; gap:10px; font-size:13px;">
+                            <span style="color:#fca5a5;">Н: <strong>${item.absCount}</strong></span>
+                            <span style="color:#fde047;">Низких: <strong>${item.lowCount}</strong></span>
+                        </div>
+                    </div>
+                `).join('') || '<p style="color:#94a3b8; margin:0;">Данные по классам отсутствуют</p>'}
+            </div>
+        </div>
+
+        <div class="db-card">
+            <h3 class="db-card-title">Нагрузка и классное руководство сотрудников</h3>
+            <div style="display:flex; flex-direction:column; gap:8px; max-height:300px; overflow-y:auto;">
+                ${staffLoadSummary.map(st => `
+                    <div class="db-row-item">
+                        <div>
+                            <strong>${st.name}</strong> — <span style="color:#93c5fd;">${st.roleTitle}</span>
+                            <div style="font-size:12px; color:#94a3b8;">Кл. рук.: ${st.homeroom} • Назначено слотов: ${st.slotsCount}</div>
+                        </div>
+                        <span class="db-badge">${st.hours} ч</span>
+                    </div>
+                `).join('') || '<p style="color:#94a3b8; margin:0;">Список сотрудников пуст</p>'}
+            </div>
+        </div>
+    `;
+}
+
 function openDatabaseModal(canEdit) {
     document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
     localStorage.setItem(LAST_OPENED_MODAL_KEY, 'database');
@@ -3261,14 +3422,24 @@ function openDatabaseModal(canEdit) {
                                 </select>
                                 
                                 <div id="newHomeroomGroup" style="flex: 1; min-width: 120px;">
-                                    <select id="newStaffHomeroom" class="class-modal-select" style="width: 100%; height: 40px;">
-                                        <option value="">Кл. руководство: Нет</option>
-                                        ${(config.lettersByGrade[7] || []).map(l => `<option value="7-${l}">7-${l}</option>`).join('')}
-                                        ${(config.lettersByGrade[8] || []).map(l => `<option value="8-${l}">8-${l}</option>`).join('')}
-                                        ${(config.lettersByGrade[9] || []).map(l => `<option value="9-${l}">9-${l}</option>`).join('')}
-                                        ${(config.lettersByGrade[10] || []).map(l => `<option value="10-${l}">10-${l}</option>`).join('')}
-                                        ${(config.lettersByGrade[11] || []).map(l => `<option value="11-${l}">11-${l}</option>`).join('')}
-                                    </select>
+                                    ${(() => {
+                                        const takenHomerooms = new Set(
+                                            (extraDb.staffNotes || [])
+                                                .map(s => String(s.homeroomClass || '').trim())
+                                                .filter(Boolean)
+                                        );
+                                        const availableHomerooms = [7, 8, 9, 10, 11].flatMap(g =>
+                                            (config.lettersByGrade[g] || [])
+                                                .map(l => `${g}-${l}`)
+                                                .filter(cls => !takenHomerooms.has(cls))
+                                        );
+                                        return `
+                                            <select id="newStaffHomeroom" class="class-modal-select" style="width: 100%; height: 40px;" ${availableHomerooms.length === 0 ? 'disabled' : ''}>
+                                                <option value="">${availableHomerooms.length === 0 ? 'Кл. руководство: Все заняты' : 'Кл. руководство: Нет'}</option>
+                                                ${availableHomerooms.map(cls => `<option value="${cls}">${cls}</option>`).join('')}
+                                            </select>
+                                        `;
+                                    })()}
                                 </div>
 
                                 <input type="text" id="newStaffPass" class="db-inline-input" placeholder="Пароль" style="flex: 1; min-width: 100px;">
@@ -3323,14 +3494,25 @@ function openDatabaseModal(canEdit) {
                                 </div>
                                 <div class="class-modal-group" id="editHomeroomGroup">
                                     <label class="class-modal-label">Классное руководство</label>
-                                    <select class="class-modal-select" id="editStaffHomeroom">
-                                        <option value="">Нет</option>
-                                        ${(config.lettersByGrade[7] || []).map(l => `<option value="7-${l}" ${currentItem.homeroomClass === '7-'+l ? 'selected' : ''}>7-${l}</option>`).join('')}
-                                        ${(config.lettersByGrade[8] || []).map(l => `<option value="8-${l}" ${currentItem.homeroomClass === '8-'+l ? 'selected' : ''}>8-${l}</option>`).join('')}
-                                        ${(config.lettersByGrade[9] || []).map(l => `<option value="9-${l}" ${currentItem.homeroomClass === '9-'+l ? 'selected' : ''}>9-${l}</option>`).join('')}
-                                        ${(config.lettersByGrade[10] || []).map(l => `<option value="10-${l}" ${currentItem.homeroomClass === '10-'+l ? 'selected' : ''}>10-${l}</option>`).join('')}
-                                        ${(config.lettersByGrade[11] || []).map(l => `<option value="11-${l}" ${currentItem.homeroomClass === '11-'+l ? 'selected' : ''}>11-${l}</option>`).join('')}
-                                    </select>
+                                    ${(() => {
+                                        const takenHomerooms = new Set(
+                                            (extraDb.staffNotes || [])
+                                                .filter((_, eIdx) => eIdx !== idx)
+                                                .map(s => String(s.homeroomClass || '').trim())
+                                                .filter(Boolean)
+                                        );
+                                        const editableHomerooms = [7, 8, 9, 10, 11].flatMap(g =>
+                                            (config.lettersByGrade[g] || [])
+                                                .map(l => `${g}-${l}`)
+                                                .filter(cls => !takenHomerooms.has(cls) || currentItem.homeroomClass === cls)
+                                        );
+                                        return `
+                                            <select class="class-modal-select" id="editStaffHomeroom">
+                                                <option value="">Нет</option>
+                                                ${editableHomerooms.map(cls => `<option value="${cls}" ${currentItem.homeroomClass === cls ? 'selected' : ''}>${cls}</option>`).join('')}
+                                            </select>
+                                        `;
+                                    })()}
                                 </div>
                                 <div class="class-modal-group">
                                     <label class="class-modal-label">Пароль</label>
@@ -3479,8 +3661,14 @@ function openDatabaseModal(canEdit) {
                     if (password.length < 2) return showToast('Пароль должен быть не короче 2 символов');
 
                     const newKey = normalizePersonKey(first_name, last_name);
-                    const isDuplicate = getPreapprovedStaff().some(a => normalizePersonKey(a.first_name, a.last_name) === newKey);
+                    const cleanNewDigits = phone.replace(/\D/g, '');
+                    const isDuplicate = getPreapprovedStaff().some(a => normalizePersonKey(a.first_name, a.last_name) === newKey)
+                        || (extraDb.staffNotes || []).some(s => normalizePersonKey(s.first_name, s.last_name) === newKey);
                     if (isDuplicate) return showToast('Сотрудник с таким именем и фамилией уже существует');
+                    if (cleanNewDigits) {
+                        const isPhoneDuplicate = (extraDb.staffNotes || []).some(s => String(s.phone || '').replace(/\D/g, '') === cleanNewDigits);
+                        if (isPhoneDuplicate) return showToast('Сотрудник с таким номером телефона уже есть в базе');
+                    }
 
                     const homeroomClass = contentArea.querySelector('#newStaffHomeroom').value;
                     const newId = 'hr-' + Date.now();
@@ -3588,12 +3776,17 @@ function openDatabaseModal(canEdit) {
                     <div style="display:flex; flex-direction:column; gap:10px; margin-bottom:20px;">
                         ${newsList.length ? newsList.map((news, idx) => `
                             <div class="db-row-item" style="flex-direction:column; align-items:flex-start; gap:6px;">
-                                <div style="display:flex; justify-content:space-between; width:100%;">
-                                    <strong style="color:#60a5fa; font-size:15px;">${news.title}</strong>
+                                <div style="display:flex; justify-content:space-between; width:100%; gap:8px;">
+                                    <strong style="color:#60a5fa; font-size:15px;">${news.pinned ? '📌 ' : ''}${news.title}</strong>
                                     <span style="color:#64748b; font-size:11px;">${news.date}</span>
                                 </div>
                                 <p style="margin:0; color:#cbd5e1; font-size:13px; line-height:1.5;">${news.text}</p>
-                                ${canEdit ? `<button type="button" class="db-danger-btn" style="align-self:flex-end; margin-top:5px;" data-del-news="${idx}">Удалить</button>` : ''}
+                                ${canEdit ? `
+                                    <div style="display:flex; justify-content:flex-end; gap:8px; width:100%; margin-top:5px;">
+                                        <button type="button" class="db-edit-btn" data-pin-news="${idx}">${news.pinned ? 'Открепить' : 'Закрепить'}</button>
+                                        <button type="button" class="db-danger-btn" data-del-news="${idx}">Удалить</button>
+                                    </div>
+                                ` : ''}
                             </div>
                         `).join('') : '<p style="color:#94a3b8;">Объявлений пока нет.</p>'}
                     </div>
@@ -3603,6 +3796,9 @@ function openDatabaseModal(canEdit) {
                             <h4 style="color:#f8fafc; margin-bottom:10px; font-size:14px;">Добавить новость</h4>
                             <input type="text" id="newsTitleInput" class="db-inline-input" placeholder="Заголовок (например: Родительское собрание)" style="width:100%; margin-bottom:10px;">
                             <textarea id="newsTextInput" class="db-inline-input" style="width:100%; min-height:80px; padding:10px; margin-bottom:10px;" placeholder="Текст объявления..."></textarea>
+                            <label style="display:flex; align-items:center; gap:8px; color:#cbd5e1; font-size:13px; margin-bottom:12px; cursor:pointer;">
+                                <input type="checkbox" id="newsPinnedInput"> Закрепить вверху доски объявлений
+                            </label>
                             <button type="button" class="class-btn-primary" id="btnAddNews" style="height:40px; width:100%;">Опубликовать</button>
                         </div>
                     ` : ''}
@@ -3613,16 +3809,28 @@ function openDatabaseModal(canEdit) {
                 contentArea.querySelector('#btnAddNews')?.addEventListener('click', () => {
                     const title = contentArea.querySelector('#newsTitleInput').value.trim();
                     const text = contentArea.querySelector('#newsTextInput').value.trim();
+                    const pinned = Boolean(contentArea.querySelector('#newsPinnedInput')?.checked);
                     if (!title || !text) return showToast('Заполните заголовок и текст');
 
                     const today = new Date().toLocaleDateString('ru-RU');
                     
                     if (!extraDb.news) extraDb.news = [];
-                    extraDb.news.unshift({ title, text, date: today });
+                    extraDb.news.unshift({ title, text, date: today, pinned });
                     saveExtraSchoolDb(extraDb);
                     
                     showToast('Новость опубликована');
                     renderTabContent();
+                });
+
+                contentArea.querySelectorAll('[data-pin-news]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const i = Number(btn.dataset.pinNews);
+                        if (!extraDb.news[i]) return;
+                        extraDb.news[i].pinned = !extraDb.news[i].pinned;
+                        saveExtraSchoolDb(extraDb);
+                        showToast(extraDb.news[i].pinned ? 'Объявление закреплено' : 'Объявление откреплено');
+                        renderTabContent();
+                    });
                 });
 
                 contentArea.querySelectorAll('[data-del-news]').forEach(btn => {
