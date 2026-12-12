@@ -833,7 +833,175 @@ function renderMenuByRole(role) {
     const scheduleAction = () => showToast('Расписание станет доступно после внесения изменений администрацией');
     const colleaguesAction = () => openColleaguesModal();
 
-    const camerasAction = () => showToast('Раздел «Камеры наблюдения» скоро появится');
+    const CAMERA_BUILDINGS = [
+        '1 Корпус',
+        '2 Корпус',
+        '3 Корпус',
+        'Корпус для начальных классов',
+        'корпус с баскетбольным и актовым залом'
+    ];
+
+    function getCameraStreamsByBuilding() {
+        const extraDb = getExtraSchoolDb();
+        return (extraDb && typeof extraDb.cameraStreamsByBuilding === 'object' && extraDb.cameraStreamsByBuilding)
+            ? extraDb.cameraStreamsByBuilding
+            : {};
+    }
+
+    function saveCameraStreamsByBuilding(streamsMap) {
+        const extraDb = getExtraSchoolDb();
+        const nextExtra = {
+            ...extraDb,
+            cameraStreamsByBuilding: streamsMap
+        };
+        saveExtraSchoolDb(nextExtra);
+    }
+
+    function renderCameraPlayerCard(cam, idx, buildingName, onRemove) {
+        const src = String(cam.url || '').trim();
+        const isHls = src.toLowerCase().includes('.m3u8');
+        const mediaHtml = !src
+            ? `<div style="padding:24px; text-align:center; color:#94a3b8; font-size:13px; background:rgba(15,23,42,0.7); border-radius:10px;">Ссылка на поток камеры не указана</div>`
+            : isHls
+                ? `<video src="${src.replace(/"/g, '&quot;')}" controls autoplay playsinline muted style="width:100%; max-height:260px; border-radius:10px; background:#020617;"></video>`
+                : `<iframe src="${src.replace(/"/g, '&quot;')}" allow="autoplay; fullscreen" allowfullscreen style="width:100%; height:240px; border:none; border-radius:10px; background:#020617;"></iframe>`;
+
+        return `
+            <div class="db-row-item" style="flex-direction:column; align-items:stretch; gap:10px; padding:14px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                    <div>
+                        <strong style="color:#f8fafc; font-size:15px;">${(cam.title || `Камера ${idx + 1}`).replace(/</g, '&lt;')}</strong>
+                        <div style="font-size:12px; color:#93c5fd;">${buildingName} • Онлайн-поток</div>
+                    </div>
+                    <button type="button" class="db-danger-btn" data-del-cam="${idx}">Удалить</button>
+                </div>
+                ${mediaHtml}
+            </div>
+        `;
+    }
+
+    function openBuildingCamerasModal(buildingName) {
+        document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
+
+        const screen = document.createElement('div');
+        screen.className = 'db-screen-overlay';
+        screen.innerHTML = `
+            <div class="db-screen-header">
+                <div style="display:flex; align-items:center; gap:14px;">
+                    <button type="button" class="back-button" id="backToCamerasBuildingsBtn" style="margin:0;"><span>←</span> Назад</button>
+                    <h1 style="margin:0; font-size:22px;">${buildingName}</h1>
+                </div>
+                <span class="db-badge">Запись на ПК школы • Онлайн-просмотр</span>
+            </div>
+
+            <div class="db-card" style="margin-bottom:18px;">
+                <h3 class="db-card-title">Добавить камеру в раздел</h3>
+                <div class="db-inline-form" style="margin-top:0;">
+                    <input type="text" id="newCamTitleInput" class="db-inline-input" placeholder="Название камеры (например: Вход / Коридор)">
+                    <input type="text" id="newCamUrlInput" class="db-inline-input" placeholder="Ссылка потока (WebRTC / HLS .m3u8 / плеер)">
+                    <button type="button" class="class-btn-primary" id="addCamBtn" style="flex:0 0 auto; padding:0 18px;">Добавить</button>
+                </div>
+            </div>
+
+            <div id="buildingCamerasList" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:14px;"></div>
+        `;
+        document.body.appendChild(screen);
+
+        const listEl = screen.querySelector('#buildingCamerasList');
+
+        const renderCameras = () => {
+            const streamsMap = getCameraStreamsByBuilding();
+            const cams = Array.isArray(streamsMap[buildingName]) ? streamsMap[buildingName] : [];
+
+            if (cams.length === 0) {
+                listEl.innerHTML = `<div class="db-card"><p style="color:#94a3b8; margin:0;">В разделе «${buildingName}» пока нет добавленных камер.</p></div>`;
+                return;
+            }
+
+            listEl.innerHTML = cams.map((cam, idx) => renderCameraPlayerCard(cam, idx, buildingName)).join('');
+            listEl.querySelectorAll('[data-del-cam]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const delIdx = Number(btn.dataset.delCam);
+                    showCustomConfirm('Удалить камеру из этого раздела?', () => {
+                        const updatedMap = { ...getCameraStreamsByBuilding() };
+                        const nextList = [...(updatedMap[buildingName] || [])];
+                        nextList.splice(delIdx, 1);
+                        updatedMap[buildingName] = nextList;
+                        saveCameraStreamsByBuilding(updatedMap);
+                        showToast('Камера удалена');
+                        renderCameras();
+                    });
+                });
+            });
+        };
+
+        screen.querySelector('#addCamBtn')?.addEventListener('click', () => {
+            const titleInput = screen.querySelector('#newCamTitleInput');
+            const urlInput = screen.querySelector('#newCamUrlInput');
+            const title = (titleInput?.value || '').trim();
+            const url = (urlInput?.value || '').trim();
+            if (!url) return showToast('Введите ссылку на поток камеры');
+
+            const updatedMap = { ...getCameraStreamsByBuilding() };
+            const nextList = Array.isArray(updatedMap[buildingName]) ? [...updatedMap[buildingName]] : [];
+            nextList.push({
+                id: 'cam-' + Date.now(),
+                title: title || `Камера ${nextList.length + 1}`,
+                url
+            });
+            updatedMap[buildingName] = nextList;
+            saveCameraStreamsByBuilding(updatedMap);
+            if (titleInput) titleInput.value = '';
+            if (urlInput) urlInput.value = '';
+            showToast('Камера добавлена');
+            renderCameras();
+        });
+
+        screen.querySelector('#backToCamerasBuildingsBtn')?.addEventListener('click', () => {
+            screen.remove();
+            camerasAction();
+        });
+
+        renderCameras();
+    }
+
+    const camerasAction = () => {
+        document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
+
+        const streamsMap = getCameraStreamsByBuilding();
+        const screen = document.createElement('div');
+        screen.className = 'db-screen-overlay';
+        screen.innerHTML = `
+            <div class="db-screen-header">
+                <div style="display:flex; align-items:center; gap:14px;">
+                    <button type="button" class="back-button" id="closeCamerasScreenBtn" style="margin:0;"><span>←</span> Назад</button>
+                    <h1 style="margin:0; font-size:24px;">Камеры наблюдения</h1>
+                </div>
+                <span class="db-badge">Архив — ПК школы • Просмотр онлайн</span>
+            </div>
+
+            <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:16px;">
+                ${CAMERA_BUILDINGS.map(bName => {
+                    const count = Array.isArray(streamsMap[bName]) ? streamsMap[bName].length : 0;
+                    return `
+                        <button type="button" class="menu-tile" data-open-building="${bName.replace(/"/g, '&quot;')}" style="display:flex; flex-direction:column; gap:8px;">
+                            <span>${bName}</span>
+                            <span style="font-size:12px; color:#93c5fd; font-weight:500;">Камер: ${count}</span>
+                        </button>
+                    `;
+                }).join('')}
+            </div>
+        `;
+        document.body.appendChild(screen);
+
+        screen.querySelectorAll('[data-open-building]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                openBuildingCamerasModal(btn.dataset.openBuilding);
+            });
+        });
+
+        screen.querySelector('#closeCamerasScreenBtn')?.addEventListener('click', () => screen.remove());
+    };
 
     const tilesByRole = {
        director: [
@@ -1385,6 +1553,32 @@ function buildDailyParentGradeMessage(student, dayRecords, lowThreshold = PARENT
     return parts.join('\n\n');
 }
 
+const DAILY_WHATSAPP_SENT_LOG_KEY = 'school_daily_whatsapp_sent_log';
+
+function getDailySentLog() {
+    try {
+        const parsed = JSON.parse(localStorage.getItem(DAILY_WHATSAPP_SENT_LOG_KEY));
+        return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+        return {};
+    }
+}
+
+function markDailySent(dateStr, className, studentId, phone) {
+    const log = getDailySentLog();
+    const digits = String(phone || '').replace(/\D/g, '');
+    const key = `${dateStr}|${className}|${studentId}|${digits}`;
+    log[key] = true;
+    localStorage.setItem(DAILY_WHATSAPP_SENT_LOG_KEY, JSON.stringify(log));
+}
+
+function isAlreadySentToday(dateStr, className, studentId, phone) {
+    const log = getDailySentLog();
+    const digits = String(phone || '').replace(/\D/g, '');
+    const key = `${dateStr}|${className}|${studentId}|${digits}`;
+    return Boolean(log[key]);
+}
+
 function buildWhatsAppSendUrl(phone, messageText) {
     const cleanPhone = String(phone || '').replace(/\D/g, '');
     return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(messageText)}`;
@@ -1424,16 +1618,20 @@ async function sendDailyParentGradesWhatsApp(className, dateStr = null) {
         if (guardians.length === 0) return;
 
         const studentRecords = (dayJournal || []).filter(j => String(j.student_id) === String(student.id));
-        const text = buildDailyParentGradeMessage(student, studentRecords);
+        if (studentRecords.length === 0) return;
 
+        const text = buildDailyParentGradeMessage(student, studentRecords);
         const studentOwnDigits = String(student.phone || '').replace(/\D/g, '');
+
         guardians
             .filter(g => {
                 const guardianDigits = String(g.phone || '').replace(/\D/g, '');
-                return guardianDigits && guardianDigits !== studentOwnDigits;
+                if (!guardianDigits || guardianDigits === studentOwnDigits) return false;
+                return !isAlreadySentToday(targetDate, className, student.id, g.phone);
             })
             .forEach(g => {
                 sentLinks.push({
+                    studentId: student.id,
                     studentName: `${student.last_name} ${student.first_name}`.trim(),
                     relation: g.relation,
                     phone: g.phone,
@@ -1444,7 +1642,7 @@ async function sendDailyParentGradesWhatsApp(className, dateStr = null) {
     });
 
     if (sentLinks.length === 0) {
-        showToast('Нет подключённых номеров опекунов с оценками за этот день');
+        showToast('Всем родителям с оценками за сегодня отчёт уже отправлен или нет номеров');
         return;
     }
 
@@ -1454,12 +1652,12 @@ async function sendDailyParentGradesWhatsApp(className, dateStr = null) {
     previewModal.innerHTML = `
         <div class="class-modal-card" style="max-width:620px;">
             <h2 class="class-modal-title">Отправка оценок за ${targetDate} (${className})</h2>
-            <div style="display:flex; flex-direction:column; gap:12px; max-height:60vh; overflow-y:auto;">
-                ${sentLinks.map(item => `
-                    <div class="db-row-item" style="flex-direction:column; align-items:stretch; gap:8px;">
+            <div id="whatsappSendItemsList" style="display:flex; flex-direction:column; gap:12px; max-height:60vh; overflow-y:auto;">
+                ${sentLinks.map((item, idx) => `
+                    <div class="db-row-item" data-send-card="${idx}" style="flex-direction:column; align-items:stretch; gap:8px;">
                         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
                             <strong>${item.studentName} (${item.relation}: ${item.phone})</strong>
-                            <a href="${item.url}" target="_blank" rel="noopener noreferrer" class="db-edit-btn" style="text-decoration:none;">Открыть WhatsApp</a>
+                            <a href="${item.url}" target="_blank" rel="noopener noreferrer" class="db-edit-btn" data-mark-sent="${idx}" style="text-decoration:none;">Открыть WhatsApp</a>
                         </div>
                         <pre style="white-space:pre-wrap; margin:0; font-family:inherit; font-size:12px; color:#cbd5e1; background:rgba(15,23,42,0.55); padding:8px; border-radius:8px;">${item.text}</pre>
                     </div>
@@ -1471,6 +1669,23 @@ async function sendDailyParentGradesWhatsApp(className, dateStr = null) {
         </div>
     `;
     document.body.appendChild(previewModal);
+
+    const listEl = previewModal.querySelector('#whatsappSendItemsList');
+    listEl.querySelectorAll('[data-mark-sent]').forEach(linkEl => {
+        linkEl.addEventListener('click', () => {
+            const i = Number(linkEl.dataset.markSent);
+            const entry = sentLinks[i];
+            if (!entry) return;
+            markDailySent(targetDate, className, entry.studentId, entry.phone);
+            const cardEl = listEl.querySelector(`[data-send-card="${i}"]`);
+            if (cardEl) cardEl.remove();
+            if (!listEl.querySelector('[data-send-card]')) {
+                showToast('Все отчёты за сегодня отмечены как отправленные');
+                previewModal.remove();
+            }
+        });
+    });
+
     previewModal.querySelector('#closeParentSendModalBtn')?.addEventListener('click', () => previewModal.remove());
     previewModal.addEventListener('click', (e) => { if (e.target === previewModal) previewModal.remove(); });
 }
@@ -2127,6 +2342,12 @@ async function openMyClassModal() {
 async function openMyClassJournal(className) {
     document.querySelectorAll('.db-screen-overlay, .class-modal-overlay').forEach(el => el.remove());
 
+    const config = getSchoolDatabaseConfig();
+    const gradeNum = Number(String(className || '').split('-')[0]) || 7;
+    const classSubjects = (config.subjectsByClass && Array.isArray(config.subjectsByClass[className]) && config.subjectsByClass[className].length > 0)
+        ? config.subjectsByClass[className]
+        : (config.subjectsByGrade[gradeNum] || []);
+
     const screen = document.createElement('div');
     screen.className = 'db-screen-overlay';
     screen.innerHTML = `
@@ -2145,20 +2366,27 @@ async function openMyClassJournal(className) {
 
     const container = screen.querySelector('#myClassJournalBody');
 
-    // Загружаем учеников
     const { data: students } = await supabaseClient.from('students').select('*').eq('class_name', className).order('last_name');
     if (!students || students.length === 0) {
         container.innerHTML = '<p style="padding:30px; text-align:center; color:#94a3b8;">В классе нет учеников.</p>';
         return;
     }
 
-    // Загружаем все оценки этого класса
     const { data: journalData } = await supabaseClient.from('journal').select('*').eq('class_name', className);
+
+    const subjectsList = Array.from(new Set([
+        ...classSubjects,
+        ...((journalData || []).map(j => j.subject).filter(Boolean))
+    ]));
+
+    if (subjectsList.length === 0) {
+        container.innerHTML = '<p style="padding:30px; text-align:center; color:#94a3b8;">Для этого класса пока не заданы предметы.</p>';
+        return;
+    }
 
     const academicYear = new Date().getFullYear();
     const academicYearStart = new Date().getMonth() >= 8 ? academicYear : academicYear - 1;
 
-    // Периоды
     const periods = [
         { label: 'I чет', months: [`${academicYearStart}-09`, `${academicYearStart}-10`] },
         { label: 'II чет', months: [`${academicYearStart}-11`, `${academicYearStart}-12`] },
@@ -2169,16 +2397,16 @@ async function openMyClassJournal(className) {
         { label: 'Год', months: [`${academicYearStart}-09`, `${academicYearStart}-10`, `${academicYearStart}-11`, `${academicYearStart}-12`, `${academicYearStart + 1}-01`, `${academicYearStart + 1}-02`, `${academicYearStart + 1}-03`, `${academicYearStart + 1}-04`, `${academicYearStart + 1}-05`] }
     ];
 
-    // Считаем среднее за период
-    function getPeriodAvg(studentId, monthList) {
+    function getSubjectPeriodAvg(studentId, subjectName, monthList) {
         let sum = 0, count = 0;
         monthList.forEach(mk => {
-            const filtered = journalData?.filter(j => 
-                j.student_id === studentId && 
-                j.date.startsWith(mk) && 
-                j.value !== 'Н' && 
+            const filtered = (journalData || []).filter(j =>
+                String(j.student_id) === String(studentId) &&
+                String(j.subject || '') === String(subjectName) &&
+                String(j.date || '').startsWith(mk) &&
+                j.value !== 'Н' &&
                 !isNaN(Number(j.value))
-            ) || [];
+            );
             filtered.forEach(j => {
                 sum += Number(j.value);
                 count++;
@@ -2187,24 +2415,30 @@ async function openMyClassJournal(className) {
         return count ? Math.round(sum / count) : '—';
     }
 
-    // Генерируем таблицу
     let html = '<table style="width:100%; border-collapse:collapse; font-size:13px;">';
-    html += '<thead style="background:rgba(59,130,246,0.1); color:#93c5fd; position:sticky; top:0;">';
-    html += '<tr><th style="padding:10px; text-align:left; border:1px solid rgba(255,255,255,0.08);">Ученик</th>';
+    html += '<thead style="background:rgba(59,130,246,0.12); color:#93c5fd; position:sticky; top:0; z-index:2;">';
+    html += '<tr>';
+    html += '<th style="padding:10px; text-align:left; border:1px solid rgba(255,255,255,0.08); position:sticky; left:0; background:#101827; z-index:3;">Ученик</th>';
+    html += '<th style="padding:10px; text-align:left; border:1px solid rgba(255,255,255,0.08); position:sticky; left:160px; background:#101827; z-index:3;">Предмет</th>';
     periods.forEach(p => {
         html += `<th style="padding:10px; border:1px solid rgba(255,255,255,0.08); white-space:nowrap;">${p.label}</th>`;
     });
     html += '</tr></thead><tbody>';
 
     students.forEach(s => {
-        html += '<tr>';
-        html += `<td style="padding:8px 10px; border:1px solid rgba(255,255,255,0.08); font-weight:600;">${s.last_name} ${s.first_name}</td>`;
-        periods.forEach(p => {
-            const avg = getPeriodAvg(s.id, p.months);
-            const color = avg === '—' ? '#94a3b8' : (avg >= 4 ? '#22c55e' : (avg >= 3 ? '#eab308' : '#ef4444'));
-            html += `<td style="padding:8px 10px; border:1px solid rgba(255,255,255,0.08); text-align:center; font-weight:700; color:${color};">${avg}</td>`;
+        subjectsList.forEach((subj, idx) => {
+            html += '<tr>';
+            if (idx === 0) {
+                html += `<td rowspan="${subjectsList.length}" style="padding:8px 10px; border:1px solid rgba(255,255,255,0.08); font-weight:700; vertical-align:top; position:sticky; left:0; background:#101827; z-index:1;">${s.last_name} ${s.first_name}</td>`;
+            }
+            html += `<td style="padding:8px 10px; border:1px solid rgba(255,255,255,0.08); font-weight:600; color:#cbd5e1; white-space:nowrap;">${subj}</td>`;
+            periods.forEach(p => {
+                const avg = getSubjectPeriodAvg(s.id, subj, p.months);
+                const color = avg === '—' ? '#94a3b8' : (avg >= 4 ? '#22c55e' : (avg >= 3 ? '#eab308' : '#ef4444'));
+                html += `<td style="padding:8px 10px; border:1px solid rgba(255,255,255,0.08); text-align:center; font-weight:700; color:${color};">${avg}</td>`;
+            });
+            html += '</tr>';
         });
-        html += '</tr>';
     });
 
     html += '</tbody></table>';
