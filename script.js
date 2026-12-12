@@ -211,7 +211,7 @@ const DEFAULT_SCHOOL_CONFIG = {
 
 function getSchoolDatabaseConfig() {
     try {
-        const saved = JSON.parse(localStorage.getItem(SCHOOL_DATA_KEY));
+        const saved = memorySchoolConfigCache;
         if (!saved) {
             return {
                 lettersByGrade: structuredClone(DEFAULT_SCHOOL_CONFIG.lettersByGrade),
@@ -234,6 +234,8 @@ function getSchoolDatabaseConfig() {
     }
 }
 
+let memorySchoolConfigCache = null;
+
 function saveSchoolDatabaseConfig(config) {
     const normalized = {
         lettersByGrade: config.lettersByGrade || {},
@@ -241,7 +243,8 @@ function saveSchoolDatabaseConfig(config) {
         subjectsByClass: config.subjectsByClass || {},
         hoursByClassSubject: config.hoursByClassSubject || {}
     };
-    localStorage.setItem(SCHOOL_DATA_KEY, JSON.stringify(normalized));
+    memorySchoolConfigCache = normalized;
+    pushAllImportantDataToServer(null, null, normalized).catch(() => {});
 }
 
 /* ========================================
@@ -282,9 +285,11 @@ function savePreapprovedStaff(list) {
     localStorage.setItem(PREAPPROVED_STAFF_KEY, JSON.stringify(arr));
 }
 
+let memoryExtraDbCache = null;
+
 function getExtraSchoolDb() {
     try {
-        const parsed = JSON.parse(localStorage.getItem(SCHOOL_EXTRA_DB_KEY));
+        const parsed = memoryExtraDbCache;
         return {
             rooms: Array.isArray(parsed?.rooms) ? parsed.rooms : ['Каб. 101', 'Каб. 204', 'Лаб. физики №3'],
             staffNotes: Array.isArray(parsed?.staffNotes) ? parsed.staffNotes : [],
@@ -298,7 +303,8 @@ function getExtraSchoolDb() {
 }
 
 function saveExtraSchoolDb(data) {
-    localStorage.setItem(SCHOOL_EXTRA_DB_KEY, JSON.stringify(data));
+    memoryExtraDbCache = data;
+    pushAllImportantDataToServer(null, data, null).catch(() => {});
 }
 
 function getStaffRecordsByGroup(profile = null) {
@@ -882,6 +888,7 @@ function renderMenuByRole(role) {
 
 async function restoreSession() {
     if (loadingScreen) loadingScreen.style.display = 'none';
+    await syncParentsFromServer();
 
     const savedName = localStorage.getItem(SESSION_NAME_KEY);
     if (!savedName) {
@@ -1185,18 +1192,63 @@ function openStaffListModal(role) {
 const PARENT_LOW_GRADE_THRESHOLD = 4;
 
 const SCHOOL_PARENTS_DB_KEY = 'school_parents_directory_records';
+const SCHOOL_SERVER_STATE_TABLE = 'school_app_state';
+const SCHOOL_SERVER_STATE_ROW_ID = 'main_gymnasium_state';
+let memoryParentsCache = [];
 
 function getSavedParentsList() {
-    try {
-        const parsed = JSON.parse(localStorage.getItem(SCHOOL_PARENTS_DB_KEY));
-        return Array.isArray(parsed) ? parsed : [];
-    } catch {
-        return [];
-    }
+    return Array.isArray(memoryParentsCache) ? [...memoryParentsCache] : [];
 }
 
 function saveParentsList(list) {
-    localStorage.setItem(SCHOOL_PARENTS_DB_KEY, JSON.stringify(Array.isArray(list) ? list : []));
+    memoryParentsCache = Array.isArray(list) ? [...list] : [];
+}
+
+async function syncParentsFromServer() {
+    try {
+        const { data, error } = await supabaseClient
+            .from(SCHOOL_SERVER_STATE_TABLE)
+            .select('parents_list, extra_db, school_config')
+            .eq('id', SCHOOL_SERVER_STATE_ROW_ID)
+            .maybeSingle();
+
+        if (error || !data) return getSavedParentsList();
+
+        if (Array.isArray(data.parents_list)) {
+            memoryParentsCache = data.parents_list;
+        }
+        if (data.extra_db && typeof data.extra_db === 'object') {
+            saveExtraSchoolDb(data.extra_db);
+        }
+        if (data.school_config && typeof data.school_config === 'object') {
+            saveSchoolDatabaseConfig(data.school_config);
+        }
+    } catch (e) {
+        console.error('Ошибка синхронизации с сервером:', e);
+    }
+    return getSavedParentsList();
+}
+
+async function pushAllImportantDataToServer(overrideParents = null, overrideExtraDb = null, overrideConfig = null) {
+    const parentsPayload = Array.isArray(overrideParents) ? overrideParents : getSavedParentsList();
+    const extraPayload = overrideExtraDb || getExtraSchoolDb();
+    const configPayload = overrideConfig || getSchoolDatabaseConfig();
+
+    const { error } = await supabaseClient
+        .from(SCHOOL_SERVER_STATE_TABLE)
+        .upsert({
+            id: SCHOOL_SERVER_STATE_ROW_ID,
+            parents_list: parentsPayload,
+            extra_db: extraPayload,
+            school_config: configPayload,
+            updated_at: new Date().toISOString()
+        }, { onConflict: 'id' });
+
+    if (error) {
+        console.error('Ошибка сохранения на сервер:', error);
+        return false;
+    }
+    return true;
 }
 
 function attachParentAsStudentGuardian(student, parentRecord) {
@@ -1611,6 +1663,7 @@ async function openParentsListModal(focusStudentId = null) {
 
     async function renderParents() {
         const className = activeGroup ? `${activeGrade}-${activeGroup}` : '';
+        await syncParentsFromServer();
         const parents = getSavedParentsList();
         const inClass = className ? parents.filter(p => p.class_name === className) : parents;
 
@@ -1678,9 +1731,10 @@ async function openParentsListModal(focusStudentId = null) {
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 const parentId = btn.dataset.delParent;
-                showCustomConfirm('Удалить родителя из списка?', () => {
+                showCustomConfirm('Удалить родителя из списка?', async () => {
                     const next = getSavedParentsList().filter(item => String(item.id) !== String(parentId));
                     saveParentsList(next);
+                    await pushAllImportantDataToServer(next);
                     showToast('Родитель удалён');
                     renderParents();
                 });
@@ -1918,6 +1972,7 @@ function openAddParentModal(grade, group, onSave) {
         const currentParents = getSavedParentsList();
         currentParents.push(parentRecord);
         saveParentsList(currentParents);
+        await pushAllImportantDataToServer(currentParents);
 
         const { data: studentRow } = await supabaseClient
             .from('students')
