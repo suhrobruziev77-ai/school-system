@@ -163,13 +163,13 @@ function showMainMenu(profile = null) {
                 <span>📢</span> Доска объявлений
             </h3>
             <div style="display: flex; flex-direction: column; gap: 12px;">
-                ${newsList.map(news => `
-                    <div style="background: rgba(15, 23, 42, 0.5); border-left: 4px solid \${news.pinned ? '#eab308' : '#3b82f6'}; border-radius: 8px; padding: 12px 16px;">
+               ${newsList.map(news => `
+                    <div style="background: rgba(15, 23, 42, 0.5); border-left: 4px solid ${news.pinned ? '#eab308' : '#3b82f6'}; border-radius: 8px; padding: 12px 16px;">
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px;">
                             <strong style="color: #f8fafc; font-size: 15px;">${news.pinned ? '📌 ' : ''}${news.title}</strong>
-                            <span style="color: #64748b; font-size: 11px;">\${news.date}</span>
+                            <span style="color: #64748b; font-size: 11px;">${news.date}</span>
                         </div>
-                        <p style="margin: 0; color: #cbd5e1; font-size: 13px; line-height: 1.5;">\${news.text}</p>
+                        <p style="margin: 0; color: #cbd5e1; font-size: 13px; line-height: 1.5;">${news.text}</p>
                     </div>
                 `).join('')}
             </div>
@@ -209,26 +209,34 @@ const DEFAULT_SCHOOL_CONFIG = {
     }
 };
 
+function cloneSchoolConfigValue(val) {
+    return JSON.parse(JSON.stringify(val));
+}
+
+function cloneSchoolConfigValue(val) {
+    return JSON.parse(JSON.stringify(val));
+}
+
 function getSchoolDatabaseConfig() {
     try {
         const saved = memorySchoolConfigCache;
         if (!saved) {
             return {
-                lettersByGrade: structuredClone(DEFAULT_SCHOOL_CONFIG.lettersByGrade),
-                subjectsByGrade: structuredClone(DEFAULT_SCHOOL_CONFIG.subjectsByGrade),
+                lettersByGrade: cloneSchoolConfigValue(DEFAULT_SCHOOL_CONFIG.lettersByGrade),
+                subjectsByGrade: cloneSchoolConfigValue(DEFAULT_SCHOOL_CONFIG.subjectsByGrade),
                 subjectsByClass: {}, hoursByClassSubject: {}
             };
         }
         return {
-            lettersByGrade: { ...DEFAULT_SCHOOL_CONFIG.lettersByGrade, ...(saved.lettersByGrade || {}) },
-            subjectsByGrade: { ...DEFAULT_SCHOOL_CONFIG.subjectsByGrade, ...(saved.subjectsByGrade || {}) },
+            lettersByGrade: { ...cloneSchoolConfigValue(DEFAULT_SCHOOL_CONFIG.lettersByGrade), ...(saved.lettersByGrade || {}) },
+            subjectsByGrade: { ...cloneSchoolConfigValue(DEFAULT_SCHOOL_CONFIG.subjectsByGrade), ...(saved.subjectsByGrade || {}) },
             subjectsByClass: (saved.subjectsByClass && typeof saved.subjectsByClass === 'object') ? saved.subjectsByClass : {},
             hoursByClassSubject: (saved.hoursByClassSubject && typeof saved.hoursByClassSubject === 'object') ? saved.hoursByClassSubject : {}
         };
     } catch {
         return {
-            lettersByGrade: structuredClone(DEFAULT_SCHOOL_CONFIG.lettersByGrade),
-            subjectsByGrade: structuredClone(DEFAULT_SCHOOL_CONFIG.subjectsByGrade),
+            lettersByGrade: cloneSchoolConfigValue(DEFAULT_SCHOOL_CONFIG.lettersByGrade),
+            subjectsByGrade: cloneSchoolConfigValue(DEFAULT_SCHOOL_CONFIG.subjectsByGrade),
             subjectsByClass: {}, hoursByClassSubject: {}
         };
     }
@@ -236,7 +244,7 @@ function getSchoolDatabaseConfig() {
 
 let memorySchoolConfigCache = null;
 
-function saveSchoolDatabaseConfig(config) {
+function saveSchoolDatabaseConfig(config, syncToServer = true) {
     const normalized = {
         lettersByGrade: config.lettersByGrade || {},
         subjectsByGrade: config.subjectsByGrade || {},
@@ -244,7 +252,10 @@ function saveSchoolDatabaseConfig(config) {
         hoursByClassSubject: config.hoursByClassSubject || {}
     };
     memorySchoolConfigCache = normalized;
-    pushAllImportantDataToServer(null, null, normalized).catch(() => {});
+    if (syncToServer) {
+        pushAllImportantDataToServer(null, null, normalized).catch(() => {});
+    }
+}
 }
 
 /* ========================================
@@ -288,25 +299,26 @@ function savePreapprovedStaff(list) {
 let memoryExtraDbCache = null;
 
 function getExtraSchoolDb() {
+    const state = serverStateCache || getLocalFallbackState();
+    return normalizeServerState({ payload: { extraDb: state.extraDb } }).extraDb;
+}
+
+function saveExtraSchoolDb(data, syncToCloud = true) {
+    const current = serverStateCache || getLocalFallbackState();
+    const nextState = normalizeServerState({
+        payload: {
+            ...current,
+            extraDb: data
+        }
+    });
+    serverStateCache = nextState;
     try {
-        const parsed = memoryExtraDbCache;
-        return {
-            rooms: Array.isArray(parsed?.rooms) ? parsed.rooms : ['Каб. 101', 'Каб. 204', 'Лаб. физики №3'],
-            staffNotes: Array.isArray(parsed?.staffNotes) ? parsed.staffNotes : [],
-            regulations: Array.isArray(parsed?.regulations) ? parsed.regulations : ['Регламент ведения электронного журнала', 'Правила формирования параллелей и предметов'],
-            deletedStaffKeys: Array.isArray(parsed?.deletedStaffKeys) ? parsed.deletedStaffKeys : [],
-            news: Array.isArray(parsed?.news) ? parsed.news : []
-        };
-    } catch {
-        return { rooms: ['Каб. 101', 'Каб. 204', 'Лаб. физики №3'], staffNotes: [], regulations: ['Регламент ведения электронного журнала'], deletedStaffKeys: [], news: [] };
+        localStorage.setItem(SCHOOL_EXTRA_DB_KEY, JSON.stringify(nextState.extraDb));
+    } catch {}
+    if (syncToCloud) {
+        persistServerStateToCloud(nextState);
     }
 }
-
-function saveExtraSchoolDb(data) {
-    memoryExtraDbCache = data;
-    pushAllImportantDataToServer(null, data, null).catch(() => {});
-}
-
 function getStaffRecordsByGroup(profile = null) {
     try {
         const extraDb = getExtraSchoolDb();
@@ -605,7 +617,7 @@ async function loadJournal() {
     currentStudents = students || [];
 
    const startDate = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-01`;
-    const endDate = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${daysInMonth}`;
+    const endDate = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`;
     const { data: journalData } = await supabaseClient.from('journal').select('*').eq('class_name', selectedClass).eq('subject', selectedSubject).gte('date', startDate).lte('date', endDate);
     const { data: monthAllSubjectsJournal } = await supabaseClient.from('journal').select('*').eq('class_name', selectedClass).gte('date', startDate).lte('date', endDate);
 
@@ -659,7 +671,7 @@ async function loadJournal() {
             const isToday = (dateStr === todayStr);
             
             // Если это не сегодня и не директор — блокируем
-            const isLocked = !isToday && currentProfile.role !== 'director';
+            const isLocked = !isToday && currentProfile?.role !== 'director';
             
             if (isLocked) td.classList.add('day-locked-cell');
             
@@ -1066,7 +1078,8 @@ function renderMenuByRole(role) {
 
 async function restoreSession() {
     if (loadingScreen) loadingScreen.style.display = 'none';
-    await syncParentsFromServer();
+
+    await syncServerStateFromCloud(true);
 
     const savedName = localStorage.getItem(SESSION_NAME_KEY);
     if (!savedName) {
@@ -1077,7 +1090,10 @@ async function restoreSession() {
         return;
     }
 
-    const { data, error } = await supabaseClient.from('profiles').select('*').eq('first_name', savedName.split(' ')[1]).eq('last_name', savedName.split(' ')[0]);
+    const nameParts = savedName.trim().split(/\s+/);
+    const savedLastName = nameParts[0] || '';
+    const savedFirstName = nameParts.slice(1).join(' ') || '';
+    const { data, error } = await supabaseClient.from('profiles').select('*').eq('first_name', savedFirstName).eq('last_name', savedLastName);
     if (error || !data || data.length === 0) {
         localStorage.removeItem(SESSION_NAME_KEY);
         if (loadingScreen) loadingScreen.style.display = 'none';
@@ -1107,7 +1123,11 @@ async function restoreSession() {
                 authScreen.hidden = true;
                 mainMenuScreen.hidden = true;
                 journalScreen.hidden = true;
-                openAdminJournal(className, subject);
+                if (typeof openAdminJournal === 'function') {
+                    openAdminJournal(className, subject);
+                } else {
+                    showMainMenu(currentProfile);
+                }
             } catch {
                 showMainMenu(currentProfile);
             }
@@ -1396,10 +1416,10 @@ async function syncParentsFromServer() {
             memoryParentsCache = data.parents_list;
         }
         if (data.extra_db && typeof data.extra_db === 'object') {
-            saveExtraSchoolDb(data.extra_db);
+            saveExtraSchoolDb(data.extra_db, false);
         }
         if (data.school_config && typeof data.school_config === 'object') {
-            saveSchoolDatabaseConfig(data.school_config);
+            saveSchoolDatabaseConfig(data.school_config, false);
         }
     } catch (e) {
         console.error('Ошибка синхронизации с сервером:', e);
@@ -2882,7 +2902,9 @@ async function openAdminReportsModal(role) {
 
     const config = getSchoolDatabaseConfig();
     const extraDb = getExtraSchoolDb();
-    const allClasses = getAllSchoolClassNames(config);
+    const allClasses = Object.entries(config.lettersByGrade || {}).flatMap(([g, letters]) =>
+        (Array.isArray(letters) ? letters : []).map(l => `${g}-${l}`)
+    );
 
     const screen = document.createElement('div');
     screen.className = 'db-screen-overlay';
@@ -3002,8 +3024,8 @@ function openDatabaseModal(canEdit) {
                             phone: p.phone || '',
                             role: p.role || 'teacher',
                             password: p.password || '',
-                            homeroomClass: '',
-                            loadSlots: [],
+                            homeroomClass: p.homeroom_class || '',
+                            loadSlots: Array.isArray(p.load_slots) ? p.load_slots : [],
                             load: 'Не назначена'
                         });
                         changed = true;
@@ -3011,7 +3033,8 @@ function openDatabaseModal(canEdit) {
                 });
                 
                 if (changed) {
-                    saveExtraSchoolDb(extraDb);
+                    saveExtraSchoolDb(extraDb, false);
+                    if (activeTab === 'staff') renderTabContent();
                 }
             }
         } catch (e) {
