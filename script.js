@@ -245,17 +245,17 @@ function getSchoolDatabaseConfig() {
 let memorySchoolConfigCache = null;
 
 function saveSchoolDatabaseConfig(config, syncToServer = true) {
+    const safeConfig = (config && typeof config === 'object') ? config : {};
     const normalized = {
-        lettersByGrade: config.lettersByGrade || {},
-        subjectsByGrade: config.subjectsByGrade || {},
-        subjectsByClass: config.subjectsByClass || {},
-        hoursByClassSubject: config.hoursByClassSubject || {}
+        lettersByGrade: (safeConfig.lettersByGrade && typeof safeConfig.lettersByGrade === 'object') ? safeConfig.lettersByGrade : {},
+        subjectsByGrade: (safeConfig.subjectsByGrade && typeof safeConfig.subjectsByGrade === 'object') ? safeConfig.subjectsByGrade : {},
+        subjectsByClass: (safeConfig.subjectsByClass && typeof safeConfig.subjectsByClass === 'object') ? safeConfig.subjectsByClass : {},
+        hoursByClassSubject: (safeConfig.hoursByClassSubject && typeof safeConfig.hoursByClassSubject === 'object') ? safeConfig.hoursByClassSubject : {}
     };
     memorySchoolConfigCache = normalized;
-    if (syncToServer) {
-        pushAllImportantDataToServer(null, null, normalized).catch(() => {});
+    if (syncToServer && typeof pushAllImportantDataToServer === 'function') {
+        Promise.resolve(pushAllImportantDataToServer(null, null, normalized)).catch(() => {});
     }
-}
 }
 
 /* ========================================
