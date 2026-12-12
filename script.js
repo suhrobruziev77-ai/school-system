@@ -2499,10 +2499,7 @@ async function openMyClassJournal(className) {
     });
 
     html += '</tbody></table></div>';
-        });
-    });
-
-    html += '</tbody></table>';
+         
 
     const borderlineRows = [];
     students.forEach(s => {
