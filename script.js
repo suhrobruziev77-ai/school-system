@@ -242,19 +242,130 @@ function getSchoolDatabaseConfig() {
     }
 }
 
-let memorySchoolConfigCache = null;
+const SERVER_STORAGE_TABLE = 'school_app_state';
+const SERVER_STATE_ROW_ID = 'main_school_state';
+
+let serverStateCache = null;
+
+function cloneDefaultSchoolConfig() {
+    return {
+        lettersByGrade: JSON.parse(JSON.stringify(DEFAULT_SCHOOL_CONFIG.lettersByGrade)),
+        subjectsByGrade: JSON.parse(JSON.stringify(DEFAULT_SCHOOL_CONFIG.subjectsByGrade)),
+        subjectsByClass: {},
+        hoursByClassSubject: {}
+    };
+}
+
+function normalizeServerState(row) {
+    const payload = (row && typeof row.payload === 'object' && row.payload) ? row.payload : {};
+    const cfg = (payload.schoolConfig && typeof payload.schoolConfig === 'object') ? payload.schoolConfig : {};
+    const extra = (payload.extraDb && typeof payload.extraDb === 'object') ? payload.extraDb : {};
+    return {
+        schoolConfig: {
+            lettersByGrade: { ...cloneDefaultSchoolConfig().lettersByGrade, ...(cfg.lettersByGrade || {}) },
+            subjectsByGrade: { ...cloneDefaultSchoolConfig().subjectsByGrade, ...(cfg.subjectsByGrade || {}) },
+            subjectsByClass: (cfg.subjectsByClass && typeof cfg.subjectsByClass === 'object') ? cfg.subjectsByClass : {},
+            hoursByClassSubject: (cfg.hoursByClassSubject && typeof cfg.hoursByClassSubject === 'object') ? cfg.hoursByClassSubject : {}
+        },
+        extraDb: {
+            rooms: Array.isArray(extra.rooms) ? extra.rooms : ['Каб. 101', 'Каб. 204', 'Лаб. физики №3'],
+            staffNotes: Array.isArray(extra.staffNotes) ? extra.staffNotes : [],
+            regulations: Array.isArray(extra.regulations) ? extra.regulations : ['Регламент ведения электронного журнала', 'Правила формирования параллелей и предметов'],
+            deletedStaffKeys: Array.isArray(extra.deletedStaffKeys) ? extra.deletedStaffKeys : [],
+            news: Array.isArray(extra.news) ? extra.news : []
+        },
+        parents: Array.isArray(payload.parents) ? payload.parents : [],
+        sentParentReports: (payload.sentParentReports && typeof payload.sentParentReports === 'object') ? payload.sentParentReports : {}
+    };
+}
+
+function getLocalFallbackState() {
+    let localCfg = null;
+    let localExtra = null;
+    let localParents = [];
+    try { localCfg = JSON.parse(localStorage.getItem(SCHOOL_DATA_KEY)); } catch {}
+    try { localExtra = JSON.parse(localStorage.getItem(SCHOOL_EXTRA_DB_KEY)); } catch {}
+    try { localParents = JSON.parse(localStorage.getItem('school_parents_directory_records')) || []; } catch {}
+    return normalizeServerState({
+        payload: {
+            schoolConfig: localCfg || cloneDefaultSchoolConfig(),
+            extraDb: localExtra || {},
+            parents: Array.isArray(localParents) ? localParents : [],
+            sentParentReports: {}
+        }
+    });
+}
+
+async function syncServerStateFromCloud(force = false) {
+    if (serverStateCache && !force) return serverStateCache;
+    const fallback = getLocalFallbackState();
+    try {
+        const { data, error } = await supabaseClient
+            .from(SERVER_STORAGE_TABLE)
+            .select('id, payload')
+            .eq('id', SERVER_STATE_ROW_ID)
+            .maybeSingle();
+
+        if (error) {
+            serverStateCache = fallback;
+            return serverStateCache;
+        }
+
+        if (data && data.payload) {
+            serverStateCache = normalizeServerState(data);
+            return serverStateCache;
+        }
+
+        serverStateCache = fallback;
+        await persistServerStateToCloud(serverStateCache);
+        return serverStateCache;
+    } catch {
+        serverStateCache = fallback;
+        return serverStateCache;
+    }
+}
+
+async function persistServerStateToCloud(stateObj = null) {
+    const target = stateObj || serverStateCache || getLocalFallbackState();
+    serverStateCache = normalizeServerState({ payload: target });
+    try {
+        await supabaseClient
+            .from(SERVER_STORAGE_TABLE)
+            .upsert({
+                id: SERVER_STATE_ROW_ID,
+                payload: serverStateCache,
+                updated_at: new Date().toISOString()
+            }, { onConflict: 'id' });
+    } catch (err) {
+        console.error('Ошибка сохранения состояния на сервер:', err);
+    }
+}
+
+function getSchoolDatabaseConfig() {
+    const state = serverStateCache || getLocalFallbackState();
+    return normalizeServerState({ payload: { schoolConfig: state.schoolConfig } }).schoolConfig;
+}
 
 function saveSchoolDatabaseConfig(config, syncToServer = true) {
     const safeConfig = (config && typeof config === 'object') ? config : {};
-    const normalized = {
-        lettersByGrade: (safeConfig.lettersByGrade && typeof safeConfig.lettersByGrade === 'object') ? safeConfig.lettersByGrade : {},
-        subjectsByGrade: (safeConfig.subjectsByGrade && typeof safeConfig.subjectsByGrade === 'object') ? safeConfig.subjectsByGrade : {},
-        subjectsByClass: (safeConfig.subjectsByClass && typeof safeConfig.subjectsByClass === 'object') ? safeConfig.subjectsByClass : {},
-        hoursByClassSubject: (safeConfig.hoursByClassSubject && typeof safeConfig.hoursByClassSubject === 'object') ? safeConfig.hoursByClassSubject : {}
-    };
-    memorySchoolConfigCache = normalized;
-    if (syncToServer && typeof pushAllImportantDataToServer === 'function') {
-        Promise.resolve(pushAllImportantDataToServer(null, null, normalized)).catch(() => {});
+    const current = serverStateCache || getLocalFallbackState();
+    const nextState = normalizeServerState({
+        payload: {
+            ...current,
+            schoolConfig: {
+                lettersByGrade: (safeConfig.lettersByGrade && typeof safeConfig.lettersByGrade === 'object') ? safeConfig.lettersByGrade : {},
+                subjectsByGrade: (safeConfig.subjectsByGrade && typeof safeConfig.subjectsByGrade === 'object') ? safeConfig.subjectsByGrade : {},
+                subjectsByClass: (safeConfig.subjectsByClass && typeof safeConfig.subjectsByClass === 'object') ? safeConfig.subjectsByClass : {},
+                hoursByClassSubject: (safeConfig.hoursByClassSubject && typeof safeConfig.hoursByClassSubject === 'object') ? safeConfig.hoursByClassSubject : {}
+            }
+        }
+    });
+    serverStateCache = nextState;
+    try {
+        localStorage.setItem(SCHOOL_DATA_KEY, JSON.stringify(nextState.schoolConfig));
+    } catch {}
+    if (syncToServer) {
+        persistServerStateToCloud(nextState);
     }
 }
 
@@ -1093,6 +1204,8 @@ async function restoreSession() {
     const nameParts = savedName.trim().split(/\s+/);
     const savedLastName = nameParts[0] || '';
     const savedFirstName = nameParts.slice(1).join(' ') || '';
+    await syncServerStateFromCloud(true);
+
     const { data, error } = await supabaseClient.from('profiles').select('*').eq('first_name', savedFirstName).eq('last_name', savedLastName);
     if (error || !data || data.length === 0) {
         localStorage.removeItem(SESSION_NAME_KEY);
