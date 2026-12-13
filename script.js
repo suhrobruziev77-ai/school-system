@@ -49,6 +49,13 @@ let directoryFilters = {
     parentGroup: ''
 };
 
+let directorJournalMode = 'all';
+let allJournalsFilterState = {
+    grade: '',
+    group: '',
+    subject: ''
+};
+
 /* ========================================
    2. УВЕДОМЛЕНИЯ И ОБЩИЕ ХЕЛПЕРЫ
 ======================================== */
@@ -529,10 +536,123 @@ function getAvailableJournalClasses() {
     });
 }
 
+function canEditCurrentJournalView() {
+    if (!isDirectorAdminProfile(currentProfile)) return true;
+    return directorJournalMode === 'all';
+}
+
+function populateDirectorJournalFilters() {
+    const groupSel = document.getElementById('allJournalGroupFilter');
+    const subjSel = document.getElementById('allJournalSubjectFilter');
+    const gradeSel = document.getElementById('allJournalGradeFilter');
+    if (!groupSel || !subjSel || !gradeSel) return;
+
+    groupSel.innerHTML = '<option value="">Группа (А–П)</option>' +
+        GROUP_LETTERS_A_TO_P.map(l => `<option value="${l}" ${allJournalsFilterState.group === l ? 'selected' : ''}>Группа ${l}</option>`).join('');
+
+    const allClasses = getAvailableJournalClasses();
+    const subjectsSet = new Set(DEFAULT_LOAD_SUBJECTS);
+    allClasses.forEach(c => {
+        (c.subjects || []).forEach(s => {
+            const name = typeof s === 'string' ? s : s?.name;
+            if (name) subjectsSet.add(name);
+        });
+    });
+
+    subjSel.innerHTML = '<option value="">Все предметы</option>' +
+        Array.from(subjectsSet).sort((a, b) => a.localeCompare(b, 'ru')).map(name =>
+            `<option value="${name}" ${allJournalsFilterState.subject === name ? 'selected' : ''}>${name}</option>`
+        ).join('');
+}
+
 function initJournalControls() {
-    const classes = getAvailableJournalClasses();
+    const isDir = isDirectorAdminProfile(currentProfile);
+    const modeBar = document.getElementById('directorJournalModeBar');
+    const allFiltersBar = document.getElementById('directorAllJournalsFilters');
     const classSel = document.getElementById('journalClass');
     const subjSel = document.getElementById('journalSubject');
+
+    if (modeBar) {
+        modeBar.hidden = !isDir;
+        modeBar.querySelectorAll('.subtab-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.jmode === directorJournalMode);
+            btn.onclick = () => {
+                directorJournalMode = btn.dataset.jmode;
+                modeBar.querySelectorAll('.subtab-btn').forEach(b => b.classList.toggle('active', b === btn));
+                initJournalControls();
+            };
+        });
+    }
+
+    if (allFiltersBar) {
+        const showAllFilters = isDir && directorJournalMode === 'all';
+        allFiltersBar.hidden = !showAllFilters;
+        if (showAllFilters) {
+            populateDirectorJournalFilters();
+            const gEl = document.getElementById('allJournalGradeFilter');
+            const grEl = document.getElementById('allJournalGroupFilter');
+            const sEl = document.getElementById('allJournalSubjectFilter');
+
+            const applyAllFilters = () => {
+                allJournalsFilterState.grade = gEl.value;
+                allJournalsFilterState.group = grEl.value;
+                allJournalsFilterState.subject = sEl.value;
+
+                const filteredClasses = getAvailableJournalClasses().filter(c => {
+                    const parts = parseClassParts(c.className);
+                    if (allJournalsFilterState.grade && parts.grade !== allJournalsFilterState.grade) return false;
+                    if (allJournalsFilterState.group && parts.group !== allJournalsFilterState.group) return false;
+                    return true;
+                });
+
+                classSel.innerHTML = filteredClasses.length
+                    ? filteredClasses.map(c => `<option value="${c.className}">${c.className}</option>`).join('')
+                    : '<option value="">Нет классов</option>';
+
+                const chosen = filteredClasses.find(c => c.className === classSel.value) || filteredClasses[0];
+                if (chosen) {
+                    const subjOptions = allJournalsFilterState.subject
+                        ? [allJournalsFilterState.subject, ...(chosen.subjects || []).map(s => typeof s === 'string' ? s : s.name).filter(n => n !== allJournalsFilterState.subject)]
+                        : (chosen.subjects || []).map(s => typeof s === 'string' ? s : s.name);
+                    subjSel.innerHTML = subjOptions.length
+                        ? subjOptions.map(name => `<option value="${name}">${name}</option>`).join('')
+                        : '<option value="">Нет предметов</option>';
+                    if (allJournalsFilterState.subject && subjOptions.includes(allJournalsFilterState.subject)) {
+                        subjSel.value = allJournalsFilterState.subject;
+                    }
+                } else {
+                    subjSel.innerHTML = '<option value="">Нет предметов</option>';
+                }
+
+                loadJournalTable();
+            };
+
+            gEl.onchange = applyAllFilters;
+            grEl.onchange = applyAllFilters;
+            sEl.onchange = applyAllFilters;
+            classSel.onchange = () => {
+                const filteredClasses = getAvailableJournalClasses().filter(c => {
+                    const parts = parseClassParts(c.className);
+                    if (allJournalsFilterState.grade && parts.grade !== allJournalsFilterState.grade) return false;
+                    if (allJournalsFilterState.group && parts.group !== allJournalsFilterState.group) return false;
+                    return true;
+                });
+                const chosen = filteredClasses.find(c => c.className === classSel.value);
+                const list = (chosen?.subjects || []).map(s => typeof s === 'string' ? s : s.name);
+                subjSel.innerHTML = list.length
+                    ? list.map(name => `<option value="${name}">${name}</option>`).join('')
+                    : '<option value="">Нет предметов</option>';
+                loadJournalTable();
+            };
+            subjSel.onchange = loadJournalTable;
+            applyAllFilters();
+            return;
+        }
+    }
+
+    const classes = isDir
+        ? getTeacherAssignments().classes
+        : getAvailableJournalClasses();
 
     classSel.innerHTML = classes.length
         ? classes.map(c => `<option value="${c.className}">${c.className}</option>`).join('')
@@ -548,19 +668,6 @@ function initJournalControls() {
 
     classSel.onchange = updateSubjects;
     subjSel.onchange = loadJournalTable;
-
-    document.getElementById('prevMonthBtn').onclick = () => {
-        currentMonth--;
-        if (currentMonth < 0) { currentMonth = 11; currentYear--; }
-        loadJournalTable();
-    };
-
-    document.getElementById('nextMonthBtn').onclick = () => {
-        currentMonth++;
-        if (currentMonth > 11) { currentMonth = 0; currentYear++; }
-        loadJournalTable();
-    };
-
     updateSubjects();
 }
 
@@ -637,6 +744,10 @@ async function loadJournalTable() {
             }
 
             td.addEventListener('click', () => {
+                if (!canEditCurrentJournalView()) {
+                    showToast('В режиме «Журналы моих классов» изменение оценок отключено');
+                    return;
+                }
                 if (isLocked) {
                     showToast('Редактировать можно только сегодняшний день');
                     return;
@@ -810,41 +921,84 @@ function getSubjectsForGradeAndGroup(grade, group) {
     return DEFAULT_LOAD_SUBJECTS;
 }
 
-function openLoadPickerModal(initialSlots, onConfirm) {
+function openLoadPickerModal(initialPayload, onConfirm) {
     document.querySelectorAll('.modal-sheet-overlay').forEach(el => el.remove());
 
-    let selectedSlots = Array.isArray(initialSlots) ? [...initialSlots] : [];
+    const initObj = Array.isArray(initialPayload)
+        ? { slots: initialPayload, homeroomClass: '' }
+        : (initialPayload || { slots: [], homeroomClass: '' });
+
+    let selectedSlots = Array.isArray(initObj.slots) ? [...initObj.slots] : [];
+    let selectedGrades = new Set();
+    let selectedGroups = new Set();
+    let homeroomEnabled = Boolean(initObj.homeroomClass);
+    let homeroomClassValue = initObj.homeroomClass || '';
+
+    selectedSlots.forEach(sl => {
+        const parts = String(sl).split('•').map(p => p.trim());
+        if (parts[0]) {
+            const parsed = parseClassParts(parts[0]);
+            if (parsed.grade) selectedGrades.add(parsed.grade);
+            if (parsed.group) selectedGroups.add(parsed.group);
+        }
+    });
 
     const overlay = document.createElement('div');
     overlay.className = 'modal-sheet-overlay';
 
-    const gradesHtml = Array.from({ length: 11 }, (_, i) => `<option value="${i + 1}">${i + 1} класс</option>`).join('');
-    const groupsHtml = GROUP_LETTERS_A_TO_P.map(letter => `<option value="${letter}">Группа ${letter}</option>`).join('');
+    const gradesHtml = Array.from({ length: 11 }, (_, i) => {
+        const g = String(i + 1);
+        return `
+            <label class="slot-chip" style="cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
+                <input type="checkbox" class="load-grade-chk" value="${g}" ${selectedGrades.has(g) ? 'checked' : ''}>
+                <span>${g}</span>
+            </label>
+        `;
+    }).join('');
+
+    const groupsHtml = GROUP_LETTERS_A_TO_P.map(letter => `
+        <label class="slot-chip" style="cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
+            <input type="checkbox" class="load-group-chk" value="${letter}" ${selectedGroups.has(letter) ? 'checked' : ''}>
+            <span>${letter}</span>
+        </label>
+    `).join('');
+
+    const allClassOptionsHtml = Array.from({ length: 11 }, (_, i) => i + 1)
+        .flatMap(g => GROUP_LETTERS_A_TO_P.map(l => `${g}${l}`))
+        .map(cls => `<option value="${cls}" ${homeroomClassValue === cls ? 'selected' : ''}>${cls}</option>`)
+        .join('');
 
     overlay.innerHTML = `
         <div class="modal-sheet-card">
             <div class="grade-sheet-title">Выбор учебной нагрузки</div>
 
-            <div class="filter-bar">
-                <div class="field">
-                    <label for="loadFilterGrade">1. Класс (1–11)</label>
-                    <select id="loadFilterGrade">
-                        <option value="">Выберите класс</option>
-                        ${gradesHtml}
-                    </select>
-                </div>
-                <div class="field">
-                    <label for="loadFilterGroup">2. Группа (А–П)</label>
-                    <select id="loadFilterGroup">
-                        <option value="">Выберите группу</option>
-                        ${groupsHtml}
-                    </select>
-                </div>
+            <div class="field">
+                <label>1. Классы (1–11, можно несколько)</label>
+                <div id="loadGradesBox" class="selected-slots-box">${gradesHtml}</div>
+            </div>
+
+            <div class="field">
+                <label>2. Группы (А–П, можно несколько)</label>
+                <div id="loadGroupsBox" class="selected-slots-box">${groupsHtml}</div>
             </div>
 
             <div class="field">
                 <label>3. Предметы и часы</label>
-                <div id="loadSubjectsList" class="cards-list" style="max-height:240px; overflow-y:auto;"></div>
+                <div id="loadSubjectsList" class="cards-list" style="max-height:220px; overflow-y:auto;"></div>
+            </div>
+
+            <div class="field">
+                <label>4. Классное руководство</label>
+                <div class="load-option-card" style="flex-direction:column; align-items:stretch; gap:8px;">
+                    <label style="display:flex; align-items:center; gap:8px; margin:0; cursor:pointer;">
+                        <input type="checkbox" id="loadHomeroomConfirmChk" ${homeroomEnabled ? 'checked' : ''} style="width:20px; height:20px;">
+                        <span><strong>Подтвердить классное руководство</strong></span>
+                    </label>
+                    <select id="loadHomeroomClassSelect" ${homeroomEnabled ? '' : 'disabled'}>
+                        <option value="">Выберите класс для классного руководства</option>
+                        ${allClassOptionsHtml}
+                    </select>
+                </div>
             </div>
 
             <div class="field">
@@ -859,67 +1013,84 @@ function openLoadPickerModal(initialSlots, onConfirm) {
 
     document.body.appendChild(overlay);
 
-    const gradeSel = overlay.querySelector('#loadFilterGrade');
-    const groupSel = overlay.querySelector('#loadFilterGroup');
     const subjListEl = overlay.querySelector('#loadSubjectsList');
     const chipsEl = overlay.querySelector('#selectedLoadChips');
+    const hrChk = overlay.querySelector('#loadHomeroomConfirmChk');
+    const hrSel = overlay.querySelector('#loadHomeroomClassSelect');
 
     const renderChips = () => {
-        chipsEl.innerHTML = selectedSlots.length
-            ? selectedSlots.map(sl => `<span class="slot-chip">${sl}</span>`).join('')
+        const items = [...selectedSlots];
+        if (homeroomEnabled && hrSel.value) {
+            items.push(`Кл. рук.: ${hrSel.value} • 1 ч`);
+        }
+        chipsEl.innerHTML = items.length
+            ? items.map(sl => `<span class="slot-chip">${sl}</span>`).join('')
             : '<span class="item-meta">Нагрузка пока не выбрана</span>';
     };
 
     const renderSubjects = () => {
-        const grade = gradeSel.value;
-        const group = groupSel.value;
-        if (!grade || !group) {
-            subjListEl.innerHTML = '<div class="card" style="color:#94a3b8;">Выберите класс (1–11) и группу (А–П), чтобы увидеть предметы и часы</div>';
+        const grades = Array.from(selectedGrades);
+        const groups = Array.from(selectedGroups);
+
+        if (!grades.length || !groups.length) {
+            subjListEl.innerHTML = '<div class="card" style="color:#94a3b8;">Отметьте один или несколько классов (1–11) и групп (А–П), чтобы выбрать предметы и часы</div>';
             return;
         }
 
-        const classLabel = `${grade}${group}`;
-        const subjects = getSubjectsForGradeAndGroup(grade, group);
+        const targetClasses = [];
+        grades.forEach(g => {
+            groups.forEach(l => targetClasses.push(`${g}${l}`));
+        });
+
         const existingHoursMap = new Map();
         selectedSlots.forEach(sl => {
             const m = String(sl).match(/^([^\s•]+)\s*•\s*(.+?)\s*•\s*(\d+)\s*ч$/);
-            if (m && m[1].toUpperCase() === classLabel) {
-                existingHoursMap.set(m[2], Number(m[3]) || 1);
+            if (m) {
+                existingHoursMap.set(`${m[1].toUpperCase()}|${m[2]}`, Number(m[3]) || 1);
             }
         });
 
-        subjListEl.innerHTML = subjects.map((subj, idx) => {
-            const subjName = typeof subj === 'string' ? subj : (subj.name || '');
-            const checked = existingHoursMap.has(subjName);
-            const hrsVal = existingHoursMap.get(subjName) || 2;
-            return `
-                <div class="load-option-card">
-                    <label style="display:flex; align-items:center; gap:8px; margin:0; cursor:pointer; flex:1;">
-                        <input type="checkbox" class="load-subj-check" data-idx="${idx}" data-subj="${subjName}" ${checked ? 'checked' : ''} style="width:20px; height:20px;">
-                        <span><strong>${subjName}</strong> <span class="item-meta">(${classLabel})</span></span>
-                    </label>
-                    <input type="number" min="1" max="36" class="load-subj-hours" data-idx="${idx}" value="${hrsVal}" aria-label="Часы">
-                    <span class="item-meta">ч</span>
-                </div>
-            `;
-        }).join('');
+        const rows = [];
+        targetClasses.forEach(classLabel => {
+            const parts = parseClassParts(classLabel);
+            const subjects = getSubjectsForGradeAndGroup(parts.grade, parts.group);
+            subjects.forEach((subj, sIdx) => {
+                const subjName = typeof subj === 'string' ? subj : (subj.name || '');
+                const mapKey = `${classLabel}|${subjName}`;
+                const checked = existingHoursMap.has(mapKey);
+                const hrsVal = existingHoursMap.get(mapKey) || 2;
+                rows.push(`
+                    <div class="load-option-card">
+                        <label style="display:flex; align-items:center; gap:8px; margin:0; cursor:pointer; flex:1;">
+                            <input type="checkbox" class="load-subj-check" data-cls="${classLabel}" data-subj="${subjName}" ${checked ? 'checked' : ''} style="width:20px; height:20px;">
+                            <span><strong>${classLabel}</strong> • ${subjName}</span>
+                        </label>
+                        <input type="number" min="1" max="36" class="load-subj-hours" data-cls="${classLabel}" data-subj="${subjName}" value="${hrsVal}" aria-label="Часы">
+                        <span class="item-meta">ч</span>
+                    </div>
+                `);
+            });
+        });
+
+        subjListEl.innerHTML = rows.join('');
 
         const syncCheckedToSlots = () => {
-            const otherClassSlots = selectedSlots.filter(sl => {
+            const activeClassSet = new Set(targetClasses);
+            const preservedOutside = selectedSlots.filter(sl => {
                 const m = String(sl).match(/^([^\s•]+)\s*•/);
-                return !m || m[1].toUpperCase() !== classLabel;
+                return !m || !activeClassSet.has(m[1].toUpperCase());
             });
 
-            const currentClassSlots = [];
+            const newlySelected = [];
             subjListEl.querySelectorAll('.load-subj-check:checked').forEach(chk => {
-                const idx = chk.dataset.idx;
+                const clsLabel = chk.dataset.cls;
                 const subjName = chk.dataset.subj;
-                const hrsInput = subjListEl.querySelector(`.load-subj-hours[data-idx="${idx}"]`);
+                const hrsInput = subjListEl.querySelector(`.load-subj-hours[data-cls="${clsLabel}"][data-subj="${subjName}"]`);
                 const hrs = Math.max(1, Number(hrsInput?.value) || 1);
-                currentClassSlots.push(`${classLabel} • ${subjName} • ${hrs} ч`);
+                newlySelected.push(`${clsLabel} • ${subjName} • ${hrs} ч`);
             });
 
-            selectedSlots = [...otherClassSlots, ...currentClassSlots];
+            selectedSlots = [...preservedOutside, ...newlySelected];
             renderChips();
         };
 
@@ -928,14 +1099,40 @@ function openLoadPickerModal(initialSlots, onConfirm) {
         });
     };
 
-    gradeSel.addEventListener('change', renderSubjects);
-    groupSel.addEventListener('change', renderSubjects);
+    overlay.querySelectorAll('.load-grade-chk').forEach(chk => {
+        chk.addEventListener('change', () => {
+            if (chk.checked) selectedGrades.add(chk.value);
+            else selectedGrades.delete(chk.value);
+            renderSubjects();
+        });
+    });
+
+    overlay.querySelectorAll('.load-group-chk').forEach(chk => {
+        chk.addEventListener('change', () => {
+            if (chk.checked) selectedGroups.add(chk.value);
+            else selectedGroups.delete(chk.value);
+            renderSubjects();
+        });
+    });
+
+    hrChk.addEventListener('change', () => {
+        homeroomEnabled = hrChk.checked;
+        hrSel.disabled = !homeroomEnabled;
+        if (!homeroomEnabled) hrSel.value = '';
+        renderChips();
+    });
+
+    hrSel.addEventListener('change', renderChips);
 
     renderChips();
     renderSubjects();
 
     overlay.querySelector('#confirmLoadSlotsBtn').onclick = () => {
-        onConfirm(selectedSlots);
+        const finalHrClass = homeroomEnabled ? hrSel.value : '';
+        onConfirm({
+            slots: selectedSlots,
+            homeroomClass: finalHrClass
+        });
         overlay.remove();
     };
     overlay.querySelector('#cancelLoadSlotsBtn').onclick = () => overlay.remove();
@@ -946,6 +1143,7 @@ function openAddProfileSheet(category) {
     document.querySelectorAll('.grade-sheet-overlay').forEach(el => el.remove());
 
     let selectedLoadSlots = [];
+    let selectedHomeroomClass = '';
 
     const titles = {
         staff: 'Добавить сотрудника',
@@ -1053,9 +1251,10 @@ function openAddProfileSheet(category) {
         };
 
         roleSel.addEventListener('change', toggleLoadFieldByRole);
-        openLoadBtn.addEventListener('click', () => {
-            openLoadPickerModal(selectedLoadSlots, (chosenSlots) => {
-                selectedLoadSlots = chosenSlots;
+       openLoadBtn.addEventListener('click', () => {
+            openLoadPickerModal({ slots: selectedLoadSlots, homeroomClass: selectedHomeroomClass }, (chosenPayload) => {
+                selectedLoadSlots = Array.isArray(chosenPayload?.slots) ? chosenPayload.slots : [];
+                selectedHomeroomClass = chosenPayload?.homeroomClass || '';
                 refreshLoadPreview();
             });
         });
@@ -1087,6 +1286,7 @@ function openAddProfileSheet(category) {
                 const safeRole = rawRole === 'director' ? 'deputy' : rawRole;
                 const password = overlay.querySelector('#newProfilePassword')?.value.trim() || '123456';
                 const finalSlots = (safeRole === 'teacher' || safeRole === 'deputy') ? selectedLoadSlots : [];
+                const finalHrClass = (safeRole === 'teacher' || safeRole === 'deputy') ? selectedHomeroomClass : '';
 
                 const newStaffItem = {
                     id: `staff-${Date.now()}`,
@@ -1095,9 +1295,9 @@ function openAddProfileSheet(category) {
                     phone,
                     role: safeRole,
                     password,
-                    homeroomClass: '',
+                    homeroomClass: finalHrClass,
                     loadSlots: finalSlots,
-                    load: finalSlots.length ? finalSlots.join(', ') : 'Не назначена'
+                    load: finalSlots.length ? finalSlots.join(', ') : (finalHrClass ? `Кл. рук.: ${finalHrClass}` : 'Не назначена')
                 };
 
                 const existingNotes = Array.isArray(currentState.extraDb?.staffNotes) ? [...currentState.extraDb.staffNotes] : [];

@@ -24,12 +24,12 @@
             <form id="authForm" class="stack-form">
                 <div class="field" id="surnameField">
                     <label for="authSurname">Фамилия</label>
-                    <input type="text" id="authSurname" placeholder="Иванов" autocomplete="off" required>
+                    <input type="text" id="authSurname" placeholder="Фамилия" autocomplete="off" required>
                     <div id="profileSuggestions" class="suggestions" hidden></div>
                 </div>
                 <div class="field">
                     <label for="authName">Имя</label>
-                    <input type="text" id="authName" placeholder="Иван" autocomplete="off" required>
+                    <input type="text" id="authName" placeholder="Имя" autocomplete="off" required>
                 </div>
                 <div class="field">
                     <label for="authPassword">Пароль</label>
@@ -77,6 +77,33 @@
 
         <!-- ВКЛАДКА 2: ЖУРНАЛЫ -->
         <section id="journalsView" class="view-section" hidden>
+            <div id="directorJournalModeBar" class="subtab-bar" style="grid-template-columns: repeat(2, 1fr);" hidden>
+                <button type="button" class="subtab-btn active" data-jmode="all">Все журналы</button>
+                <button type="button" class="subtab-btn" data-jmode="teaching">Журналы моих классов</button>
+            </div>
+
+            <div id="directorAllJournalsFilters" class="filter-bar" style="grid-template-columns: repeat(3, 1fr);" hidden>
+                <select id="allJournalGradeFilter" class="select-input" aria-label="Класс 1-10">
+                    <option value="">Класс (1–10)</option>
+                    <option value="1">1 класс</option>
+                    <option value="2">2 класс</option>
+                    <option value="3">3 класс</option>
+                    <option value="4">4 класс</option>
+                    <option value="5">5 класс</option>
+                    <option value="6">6 класс</option>
+                    <option value="7">7 класс</option>
+                    <option value="8">8 класс</option>
+                    <option value="9">9 класс</option>
+                    <option value="10">10 класс</option>
+                </select>
+                <select id="allJournalGroupFilter" class="select-input" aria-label="Группа А-П">
+                    <option value="">Группа (А–П)</option>
+                </select>
+                <select id="allJournalSubjectFilter" class="select-input" aria-label="Предмет">
+                    <option value="">Все предметы</option>
+                </select>
+            </div>
+
             <div class="controls-bar">
                 <select id="journalClass" class="select-input" aria-label="Класс"></select>
                 <select id="journalSubject" class="select-input" aria-label="Предмет"></select>
