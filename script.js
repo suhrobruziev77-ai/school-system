@@ -15,6 +15,17 @@ const SESSION_NAME_KEY = 'teacher_mobile_session_name';
 const SAVED_PROFILES_KEY = 'teacher_mobile_saved_profiles';
 const MONTH_NAMES = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 
+const LOCKED_DIRECTOR_ACCOUNT = {
+    id: 'director-ruziev-soibjon',
+    last_name: 'Рузиев',
+    first_name: 'Соибжон',
+    role: 'director',
+    phone: '',
+    password: 'admin123',
+    loadSlots: [],
+    load: 'Руководство школой'
+};
+
 let currentProfile = null;
 let serverStateCache = null;
 let currentMonth = new Date().getMonth();
@@ -184,16 +195,10 @@ document.getElementById('authForm')?.addEventListener('submit', async (e) => {
 
         if (!profile) {
             const staffNotes = serverStateCache?.extraDb?.staffNotes || [];
-            const savedList = getSavedProfiles();
-            const fullInput = `${lastName} ${firstName}`.toLowerCase();
-            const matchedSaved = savedList.find(sp =>
-                String(sp.password || '').trim() === passClean &&
-                String(sp.name || '').trim().toLowerCase() === fullInput
-            );
             const matched = staffNotes.find(acc => {
                 const accKey = normalizePersonKey(acc.first_name, acc.last_name);
                 const samePerson = accKey === targetKey || accKey === reverseKey;
-                const samePass = String(acc.password || '').trim() === passClean || Boolean(matchedSaved);
+                const samePass = String(acc.password || '').trim() === passClean;
                 return samePerson && samePass;
             });
             if (matched) {
@@ -204,6 +209,25 @@ document.getElementById('authForm')?.addEventListener('submit', async (e) => {
                     role: matched.role || 'teacher',
                     load_slots: matched.loadSlots || [],
                     homeroom_class: matched.homeroomClass || ''
+                };
+            }
+        }
+
+        const dirKey = normalizePersonKey(LOCKED_DIRECTOR_ACCOUNT.first_name, LOCKED_DIRECTOR_ACCOUNT.last_name);
+        if (!profile && (targetKey === dirKey || reverseKey === dirKey)) {
+            const storedDir = (serverStateCache?.extraDb?.staffNotes || []).find(item =>
+                item && (item.id === LOCKED_DIRECTOR_ACCOUNT.id ||
+                    (item.role === 'director' && normalizePersonKey(item.first_name, item.last_name) === dirKey))
+            );
+            const dirPass = String((storedDir && storedDir.password) || LOCKED_DIRECTOR_ACCOUNT.password).trim();
+            if (passClean === dirPass) {
+                profile = {
+                    id: (storedDir && storedDir.id) || LOCKED_DIRECTOR_ACCOUNT.id,
+                    first_name: LOCKED_DIRECTOR_ACCOUNT.first_name,
+                    last_name: LOCKED_DIRECTOR_ACCOUNT.last_name,
+                    role: 'director',
+                    load_slots: (storedDir && storedDir.loadSlots) || [],
+                    homeroom_class: (storedDir && storedDir.homeroomClass) || ''
                 };
             }
         }
