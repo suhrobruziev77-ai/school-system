@@ -49,13 +49,28 @@
         </header>
 
         <nav class="tabbar" role="tablist">
-            <button type="button" class="tab-btn active" data-view="journalView">Журнал</button>
-            <button type="button" class="tab-btn" data-view="studentsView">Ученики</button>
-            <button type="button" class="tab-btn" data-view="loadView">Нагрузка</button>
+            <button type="button" class="tab-btn active" id="directoryTabBtn" data-view="directoryView">Список сотрудников/учащихся/родителей</button>
+            <button type="button" class="tab-btn" id="journalsTabBtn" data-view="journalsView">Журналы</button>
+            <button type="button" class="tab-btn" id="otherTabBtn" data-view="otherView">Прочее</button>
         </nav>
 
-        <!-- ВКЛАДКА 1: ЖУРНАЛ -->
-        <section id="journalView" class="view-section">
+        <!-- ВКЛАДКА 1: СПИСКИ / МОЙ КОЛЛЕКТИВ И КЛАСС -->
+        <section id="directoryView" class="view-section">
+            <div id="adminDirectorySubtabs" class="subtab-bar">
+                <button type="button" class="subtab-btn active" data-dir="staff">Сотрудники</button>
+                <button type="button" class="subtab-btn" data-dir="students">Учащиеся</button>
+                <button type="button" class="subtab-btn" data-dir="parents">Родители</button>
+            </div>
+
+            <div class="section-head">
+                <h2 id="directorySectionTitle">Сотрудники</h2>
+                <button type="button" id="sendWhatsAppBtn" class="btn btn-whatsapp btn-sm" hidden>Отчёт в WhatsApp</button>
+            </div>
+            <div id="directoryListContainer" class="cards-list"></div>
+        </section>
+
+        <!-- ВКЛАДКА 2: ЖУРНАЛЫ -->
+        <section id="journalsView" class="view-section" hidden>
             <div class="controls-bar">
                 <select id="journalClass" class="select-input" aria-label="Класс"></select>
                 <select id="journalSubject" class="select-input" aria-label="Предмет"></select>
@@ -79,13 +94,9 @@
             </div>
         </section>
 
-        <!-- ВКЛАДКА 2: УЧЕНИКИ (КЛАССНОЕ РУКОВОДСТВО / ВЫБРАННЫЙ КЛАСС) -->
-        <section id="studentsView" class="view-section" hidden>
-            <div class="section-head">
-                <h2 id="studentsClassTitle">Список учеников</h2>
-                <button type="button" id="sendWhatsAppBtn" class="btn btn-whatsapp btn-sm" hidden>Отчёт в WhatsApp</button>
-            </div>
-            <div id="studentsListContainer" class="cards-list"></div>
+        <!-- ВКЛАДКА 3: ПРОЧЕЕ -->
+        <section id="otherView" class="view-section" hidden>
+            <div class="card" style="color:#94a3b8;">Раздел «Прочее»</div>
         </section>
 
         <!-- ВКЛАДКА 3: МОЯ НАГРУЗКА -->

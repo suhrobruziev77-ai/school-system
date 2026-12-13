@@ -271,9 +271,39 @@ input:focus, select:focus {
 }
 
 .tab-btn {
-    height: 38px;
+    min-height: 44px;
+    padding: 6px 8px;
     border: 1px solid var(--border);
     background: var(--surface);
+    color: var(--muted);
+    border-radius: 10px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.25;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+}
+
+.tab-btn.active {
+    background: rgba(59, 130, 246, 0.2);
+    color: #93c5fd;
+    border-color: rgba(96, 165, 250, 0.45);
+}
+
+.subtab-bar {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+}
+
+.subtab-btn {
+    height: 38px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
     color: var(--muted);
     border-radius: 10px;
     font-size: 13px;
@@ -281,10 +311,10 @@ input:focus, select:focus {
     cursor: pointer;
 }
 
-.tab-btn.active {
-    background: rgba(59, 130, 246, 0.2);
-    color: #93c5fd;
-    border-color: rgba(96, 165, 250, 0.45);
+.subtab-btn.active {
+    background: rgba(59, 130, 246, 0.22);
+    color: #bfdbfe;
+    border-color: rgba(96, 165, 250, 0.5);
 }
 
 .view-section {

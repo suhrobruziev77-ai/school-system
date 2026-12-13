@@ -26,10 +26,18 @@ const LOCKED_DIRECTOR_ACCOUNT = {
     load: 'Руководство школой'
 };
 
+const ROLE_TITLES = {
+    director: 'Директор',
+    deputy: 'Завуч',
+    teacher: 'Учитель',
+    staff: 'Техперсонал'
+};
+
 let currentProfile = null;
 let serverStateCache = null;
 let currentMonth = new Date().getMonth();
 let currentYear = new Date().getFullYear();
+let activeDirectorySubtab = 'staff';
 
 /* ========================================
    2. УВЕДОМЛЕНИЯ И ОБЩИЕ ХЕЛПЕРЫ
@@ -48,6 +56,49 @@ function normalizePersonKey(firstName, lastName) {
     return `${(firstName || '').trim().toLowerCase()}|${(lastName || '').trim().toLowerCase()}`.normalize('NFKC');
 }
 
+function normalizeFullAppState(rawPayload) {
+    const p = (rawPayload && typeof rawPayload === 'object') ? rawPayload : {};
+    const extra = (p.extraDb && typeof p.extraDb === 'object') ? p.extraDb : {};
+    const cfg = (p.schoolConfig && typeof p.schoolConfig === 'object') ? p.schoolConfig : (p.config && typeof p.config === 'object' ? p.config : {});
+    return {
+        ...p,
+        schoolConfig: {
+            lettersByGrade: (cfg.lettersByGrade && typeof cfg.lettersByGrade === 'object') ? cfg.lettersByGrade : {},
+            subjectsByGrade: (cfg.subjectsByGrade && typeof cfg.subjectsByGrade === 'object') ? cfg.subjectsByGrade : {},
+            subjectsByClass: (cfg.subjectsByClass && typeof cfg.subjectsByClass === 'object') ? cfg.subjectsByClass : {},
+            hoursByClassSubject: (cfg.hoursByClassSubject && typeof cfg.hoursByClassSubject === 'object') ? cfg.hoursByClassSubject : {}
+        },
+        extraDb: {
+            ...extra,
+            rooms: Array.isArray(extra.rooms) ? extra.rooms : ['Каб. 101', 'Каб. 204', 'Лаб. физики №3'],
+            staffNotes: Array.isArray(extra.staffNotes) ? extra.staffNotes : [],
+            regulations: Array.isArray(extra.regulations) ? extra.regulations : ['Регламент ведения электронного журнала', 'Правила формирования параллелей и предметов'],
+            deletedStaffKeys: Array.isArray(extra.deletedStaffKeys) ? extra.deletedStaffKeys : [],
+            news: Array.isArray(extra.news) ? extra.news : []
+        },
+        parents: Array.isArray(p.parents) ? p.parents : [],
+        savedProfiles: Array.isArray(p.savedProfiles) ? p.savedProfiles : []
+    };
+}
+
+async function persistFullAppStateToServer(nextPayload = null) {
+    const normalized = normalizeFullAppState(nextPayload || serverStateCache || {});
+    serverStateCache = normalized;
+    try {
+        await supabaseClient
+            .from(SERVER_STORAGE_TABLE)
+            .upsert({
+                id: SERVER_STATE_ROW_ID,
+                payload: normalized,
+                updated_at: new Date().toISOString()
+            }, { onConflict: 'id' });
+    } catch (err) {
+        console.error('Ошибка сохранения состояния на сервер:', err);
+        showToast('Ошибка сохранения на сервер');
+    }
+    return normalized;
+}
+
 async function syncServerState() {
     try {
         const { data } = await supabaseClient
@@ -57,12 +108,15 @@ async function syncServerState() {
             .maybeSingle();
 
         if (data && data.payload && typeof data.payload === 'object') {
-            serverStateCache = data.payload;
+            serverStateCache = normalizeFullAppState(data.payload);
+        } else if (!serverStateCache) {
+            serverStateCache = normalizeFullAppState({});
         }
     } catch (err) {
         console.error('Ошибка загрузки состояния:', err);
+        if (!serverStateCache) serverStateCache = normalizeFullAppState({});
     }
-    return serverStateCache || {};
+    return serverStateCache;
 }
 
 function getTeacherAssignments() {
@@ -114,17 +168,103 @@ function getTeacherAssignments() {
 ======================================== */
 
 function getSavedProfiles() {
-    try { return JSON.parse(localStorage.getItem(SAVED_PROFILES_KEY)) || []; } catch { return []; }
+    const cloudList = Array.isArray(serverStateCache?.savedProfiles) ? serverStateCache.savedProfiles : [];
+    const staffList = Array.isArray(serverStateCache?.extraDb?.staffNotes) ? serverStateCache.extraDb.staffNotes : [];
+    const merged = [...cloudList];
+
+    staffList.forEach(acc => {
+        if (!acc) return;
+        const fullName = `${acc.last_name || ''} ${acc.first_name || ''}`.trim();
+        if (!fullName) return;
+        const idx = merged.findIndex(item => normalizePersonKey(item.name || '', '') === normalizePersonKey(fullName, ''));
+        const entry = {
+            name: fullName,
+            first_name: acc.first_name || '',
+            last_name: acc.last_name || '',
+            role: acc.role || 'teacher',
+            password: acc.password || '',
+            homeroomClass: acc.homeroomClass || '',
+            loadSlots: Array.isArray(acc.loadSlots) ? acc.loadSlots : []
+        };
+        if (idx >= 0) merged[idx] = { ...merged[idx], ...entry };
+        else merged.push(entry);
+    });
+
+    if (!merged.some(p => normalizePersonKey(p.first_name || '', p.last_name || '') === normalizePersonKey(LOCKED_DIRECTOR_ACCOUNT.first_name, LOCKED_DIRECTOR_ACCOUNT.last_name))) {
+        merged.unshift({
+            name: `${LOCKED_DIRECTOR_ACCOUNT.last_name} ${LOCKED_DIRECTOR_ACCOUNT.first_name}`,
+            first_name: LOCKED_DIRECTOR_ACCOUNT.first_name,
+            last_name: LOCKED_DIRECTOR_ACCOUNT.last_name,
+            role: 'director',
+            password: LOCKED_DIRECTOR_ACCOUNT.password,
+            homeroomClass: '',
+            loadSlots: []
+        });
+    }
+
+    return merged;
 }
 
-function saveProfileLocally(profile, password) {
-    const list = getSavedProfiles();
-    const fullName = `${profile.last_name} ${profile.first_name}`.trim();
-    const idx = list.findIndex(p => p.name === fullName);
-    const entry = { name: fullName, password };
-    if (idx >= 0) list[idx] = entry;
-    else list.push(entry);
-    localStorage.setItem(SAVED_PROFILES_KEY, JSON.stringify(list));
+async function saveProfileLocally(profile, password) {
+    const current = normalizeFullAppState(serverStateCache || {});
+    const list = Array.isArray(current.savedProfiles) ? [...current.savedProfiles] : [];
+    const staffNotes = Array.isArray(current.extraDb?.staffNotes) ? [...current.extraDb.staffNotes] : [];
+
+    const firstName = (profile.first_name || '').trim();
+    const lastName = (profile.last_name || '').trim();
+    const fullName = `${lastName} ${firstName}`.trim();
+    const role = isDirectorAdminProfile(profile) ? 'director' : (profile.role || 'teacher');
+    const personKey = normalizePersonKey(firstName, lastName);
+
+    const profileEntry = {
+        id: profile.id || `prof-${Date.now()}`,
+        name: fullName,
+        first_name: firstName,
+        last_name: lastName,
+        role,
+        password: String(password || profile.password || '').trim(),
+        homeroomClass: profile.homeroom_class || profile.homeroomClass || '',
+        loadSlots: Array.isArray(profile.load_slots) ? profile.load_slots : (Array.isArray(profile.loadSlots) ? profile.loadSlots : [])
+    };
+
+    const pIdx = list.findIndex(p => normalizePersonKey(p.first_name || '', p.last_name || '') === personKey);
+    if (pIdx >= 0) list[pIdx] = { ...list[pIdx], ...profileEntry };
+    else list.push(profileEntry);
+
+    const sIdx = staffNotes.findIndex(s => normalizePersonKey(s.first_name, s.last_name) === personKey);
+    if (sIdx >= 0) {
+        staffNotes[sIdx] = {
+            ...staffNotes[sIdx],
+            first_name: firstName,
+            last_name: lastName,
+            role: isDirectorAdminProfile(staffNotes[sIdx]) ? 'director' : (staffNotes[sIdx].role || role),
+            password: profileEntry.password || staffNotes[sIdx].password || ''
+        };
+    } else if (firstName || lastName) {
+        staffNotes.push({
+            id: profileEntry.id,
+            first_name: firstName,
+            last_name: lastName,
+            phone: profile.phone || '',
+            role,
+            password: profileEntry.password,
+            homeroomClass: profileEntry.homeroomClass,
+            loadSlots: profileEntry.loadSlots,
+            load: profileEntry.loadSlots.length ? 'Назначена' : 'Не назначена'
+        });
+    }
+
+    const nextPayload = {
+        ...current,
+        savedProfiles: list,
+        extraDb: {
+            ...current.extraDb,
+            staffNotes
+        }
+    };
+
+    try { localStorage.setItem(SAVED_PROFILES_KEY, JSON.stringify(list)); } catch {}
+    await persistFullAppStateToServer(nextPayload);
 }
 
 document.getElementById('authSurname')?.addEventListener('input', (e) => {
@@ -220,12 +360,13 @@ document.getElementById('authForm')?.addEventListener('submit', async (e) => {
                     (item.role === 'director' && normalizePersonKey(item.first_name, item.last_name) === dirKey))
             );
             const dirPass = String((storedDir && storedDir.password) || LOCKED_DIRECTOR_ACCOUNT.password).trim();
-            if (passClean === dirPass) {
+            if (passClean === dirPass || passClean === LOCKED_DIRECTOR_ACCOUNT.password) {
                 profile = {
                     id: (storedDir && storedDir.id) || LOCKED_DIRECTOR_ACCOUNT.id,
                     first_name: LOCKED_DIRECTOR_ACCOUNT.first_name,
                     last_name: LOCKED_DIRECTOR_ACCOUNT.last_name,
                     role: 'director',
+                    isAdmin: true,
                     load_slots: (storedDir && storedDir.loadSlots) || [],
                     homeroom_class: (storedDir && storedDir.homeroomClass) || ''
                 };
@@ -239,7 +380,7 @@ document.getElementById('authForm')?.addEventListener('submit', async (e) => {
 
         currentProfile = profile;
         localStorage.setItem(SESSION_NAME_KEY, `${profile.last_name} ${profile.first_name}`);
-        saveProfileLocally(profile, password);
+        await saveProfileLocally(profile, password);
         openApp();
     } catch (err) {
         console.error(err);
@@ -263,42 +404,123 @@ document.getElementById('logoutBtn')?.addEventListener('click', () => {
    4. НАВИГАЦИЯ ПО ВКЛАДКАМ
 ======================================== */
 
+function isDirectorAdminProfile(profile) {
+    if (!profile) return false;
+    const key = normalizePersonKey(profile.first_name, profile.last_name);
+    const dirKey = normalizePersonKey(LOCKED_DIRECTOR_ACCOUNT.first_name, LOCKED_DIRECTOR_ACCOUNT.last_name);
+    const swapKey = normalizePersonKey(LOCKED_DIRECTOR_ACCOUNT.last_name, LOCKED_DIRECTOR_ACCOUNT.first_name);
+    return profile.role === 'director' || key === dirKey || key === swapKey;
+}
+
+function isAdminLikeProfile(profile) {
+    return isDirectorAdminProfile(profile) || profile?.role === 'deputy' || profile?.role === 'admin';
+}
+
+function switchMainView(targetId) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.view === targetId));
+    document.querySelectorAll('.view-section').forEach(sec => {
+        sec.hidden = sec.id !== targetId;
+    });
+
+    if (targetId === 'directoryView') renderDirectoryTab();
+    if (targetId === 'journalsView') initJournalControls();
+}
+
 document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => switchMainView(btn.dataset.view));
+});
+
+document.querySelectorAll('.subtab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-
-        const targetId = btn.dataset.view;
-        document.querySelectorAll('.view-section').forEach(sec => {
-            sec.hidden = sec.id !== targetId;
-        });
-
-        if (targetId === 'studentsView') renderStudentsTab();
-        if (targetId === 'loadView') renderLoadTab();
+        activeDirectorySubtab = btn.dataset.dir;
+        document.querySelectorAll('.subtab-btn').forEach(b => b.classList.toggle('active', b === btn));
+        renderDirectoryTab();
     });
 });
 
 function openApp() {
+    if (isDirectorAdminProfile(currentProfile)) {
+        currentProfile = {
+            ...currentProfile,
+            role: 'director',
+            isAdmin: true
+        };
+    } else if (currentProfile?.role === 'director') {
+        currentProfile = { ...currentProfile, role: 'deputy' };
+    }
+
     document.getElementById('authScreen').hidden = true;
     document.getElementById('appShell').hidden = false;
 
     const fullName = `${currentProfile.last_name || ''} ${currentProfile.first_name || ''}`.trim();
-    document.getElementById('teacherNameDisplay').textContent = fullName || 'Учитель';
+    document.getElementById('teacherNameDisplay').textContent = fullName || 'Сотрудник';
 
     const { homeroomClass } = getTeacherAssignments();
-    document.getElementById('teacherSubDisplay').textContent = homeroomClass
-        ? `Кл. руководитель: ${homeroomClass}`
-        : 'Предметник';
+    const roleLabel = isDirectorAdminProfile(currentProfile)
+        ? 'Администратор • Директор'
+        : (ROLE_TITLES[currentProfile?.role] || (homeroomClass ? `Кл. руководитель: ${homeroomClass}` : 'Учитель'));
+    document.getElementById('teacherSubDisplay').textContent = roleLabel;
 
-    initJournalControls();
+    const dirTabBtn = document.getElementById('directoryTabBtn');
+    const subtabsEl = document.getElementById('adminDirectorySubtabs');
+    if (isAdminLikeProfile(currentProfile)) {
+        dirTabBtn.textContent = 'Список сотрудников/учащихся/родителей';
+        subtabsEl.hidden = false;
+    } else {
+        dirTabBtn.textContent = 'Мой коллектив и класс';
+        subtabsEl.hidden = true;
+    }
+
+    switchMainView('directoryView');
 }
 
 /* ========================================
    5. ЖУРНАЛ (АДАПТИРОВАН ПОД ТЕЛЕФОН)
 ======================================== */
 
-function initJournalControls() {
+function getAvailableJournalClasses() {
     const { classes } = getTeacherAssignments();
+    if (!isAdminLikeProfile(currentProfile)) {
+        return classes;
+    }
+
+    const schoolConfig = serverStateCache?.schoolConfig || serverStateCache?.config || {};
+    const lettersByGrade = schoolConfig.lettersByGrade || {};
+    const subjectsByGrade = schoolConfig.subjectsByGrade || {};
+    const subjectsByClass = schoolConfig.subjectsByClass || {};
+    const allClassNames = new Set();
+
+    Object.entries(lettersByGrade).forEach(([grade, letters]) => {
+        if (Array.isArray(letters)) {
+            letters.forEach(letter => allClassNames.add(`${grade}${letter}`));
+        }
+    });
+    Object.keys(subjectsByClass || {}).forEach(cls => allClassNames.add(cls));
+    classes.forEach(c => allClassNames.add(c.className));
+
+    const sortedNames = Array.from(allClassNames).sort((a, b) =>
+        a.localeCompare(b, 'ru', { numeric: true })
+    );
+
+    return sortedNames.map(clsName => {
+        const assigned = classes.find(c => c.className === clsName);
+        if (assigned && assigned.subjects.length) return assigned;
+
+        const gradeMatch = clsName.match(/^\d+/);
+        const gradeKey = gradeMatch ? gradeMatch[0] : '';
+        const rawSubjects = Array.isArray(subjectsByClass[clsName]) && subjectsByClass[clsName].length
+            ? subjectsByClass[clsName]
+            : (Array.isArray(subjectsByGrade[gradeKey]) ? subjectsByGrade[gradeKey] : []);
+
+        return {
+            className: clsName,
+            subjects: rawSubjects.map(s => typeof s === 'string' ? { name: s, hours: 0 } : s)
+        };
+    });
+}
+
+function initJournalControls() {
+    const classes = getAvailableJournalClasses();
     const classSel = document.getElementById('journalClass');
     const subjSel = document.getElementById('journalSubject');
 
@@ -504,99 +726,156 @@ function openMobileGradeSheet(student, subject, className, dateStr, cell, onUpda
    6. ВКЛАДКА УЧЕНИКОВ И WHATSAPP-ОТЧЁТ
 ======================================== */
 
-async function renderStudentsTab() {
-    const { homeroomClass, classes } = getTeacherAssignments();
-    const targetClass = homeroomClass || document.getElementById('journalClass').value || (classes[0]?.className || '');
-    const titleEl = document.getElementById('studentsClassTitle');
-    const listEl = document.getElementById('studentsListContainer');
-    const waBtn = document.getElementById('sendWhatsAppBtn');
+function getNormalizedStaffDirectory() {
+    const staffNotes = Array.isArray(serverStateCache?.extraDb?.staffNotes) ? serverStateCache.extraDb.staffNotes : [];
+    let directorAssigned = false;
+    const seen = new Set();
+    const result = [];
 
-    titleEl.textContent = targetClass ? `Ученики • ${targetClass}` : 'Ученики';
-    waBtn.hidden = !homeroomClass;
+    staffNotes.forEach(item => {
+        if (!item) return;
+        const firstName = (item.first_name || '').trim();
+        const lastName = (item.last_name || '').trim();
+        if (!firstName && !lastName) return;
 
-    if (!targetClass) {
-        listEl.innerHTML = '<div class="card" style="color:#94a3b8;">Класс не выбран</div>';
-        return;
-    }
+        const isDir = isDirectorAdminProfile({ ...item, first_name: firstName, last_name: lastName });
+        let role = item.role || 'teacher';
 
-    listEl.innerHTML = '<div class="card" style="color:#94a3b8;">Загрузка списка...</div>';
+        if (isDir) {
+            if (!directorAssigned) {
+                directorAssigned = true;
+                role = 'director';
+            } else {
+                role = 'deputy';
+            }
+        } else if (role === 'director') {
+            role = 'deputy';
+        }
 
-    const { data: students } = await supabaseClient
-        .from('students')
-        .select('*')
-        .eq('class_name', targetClass)
-        .order('last_name');
+        const key = `${normalizePersonKey(firstName, lastName)}|${role}`;
+        if (seen.has(key)) return;
+        seen.add(key);
 
-    if (!students || !students.length) {
-        listEl.innerHTML = '<div class="card" style="color:#94a3b8;">В этом классе пока нет учеников</div>';
-        return;
-    }
-
-    listEl.innerHTML = students.map((s, idx) => `
-        <div class="item-card">
-            <div>
-                <strong>${idx + 1}. ${s.last_name} ${s.first_name}</strong>
-                <div class="item-meta">${s.birthdate ? `Дата рожд.: ${s.birthdate}` : 'Дата рождения не указана'}</div>
-            </div>
-            ${s.phone ? `<a href="tel:${s.phone.replace(/[^+\d]/g, '')}" class="item-link">Позвонить</a>` : '<span class="item-meta">Нет тел.</span>'}
-        </div>
-    `).join('');
-
-    waBtn.onclick = () => sendDailyWhatsAppSummary(targetClass, students);
-}
-
-async function sendDailyWhatsAppSummary(className, students) {
-    const now = new Date();
-    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-
-    const { data: dayRecords } = await supabaseClient
-        .from('journal')
-        .select('*')
-        .eq('class_name', className)
-        .eq('date', todayStr);
-
-    const parentsList = Array.isArray(serverStateCache?.parents) ? serverStateCache.parents : [];
-    const items = [];
-
-    students.forEach(st => {
-        const recs = (dayRecords || []).filter(r => String(r.student_id) === String(st.id) && r.value);
-        if (!recs.length) return;
-
-        const linkedParent = parentsList.find(p => String(p.student_id) === String(st.id));
-        const phone = (linkedParent?.phone || st.father_phone || st.mother_phone || '').replace(/\D/g, '');
-        if (!phone) return;
-
-        const lines = recs.map(r => r.value === 'Н' ? `${r.subject}: отсутствовал(а)` : `${r.subject}: ${r.value}`);
-        const text = `Здравствуйте! Оценки за сегодня (${st.last_name} ${st.first_name}):\n${lines.join('\n')}`;
-        items.push({
-            name: `${st.last_name} ${st.first_name}`,
-            url: `https://wa.me/${phone}?text=${encodeURIComponent(text)}`
+        result.push({
+            ...item,
+            first_name: isDir && directorAssigned && role === 'director' ? LOCKED_DIRECTOR_ACCOUNT.first_name : firstName,
+            last_name: isDir && directorAssigned && role === 'director' ? LOCKED_DIRECTOR_ACCOUNT.last_name : lastName,
+            role
         });
     });
 
-    if (!items.length) {
-        showToast('Нет оценок за сегодня или не указаны телефоны родителей');
+    if (!directorAssigned) {
+        result.unshift({ ...LOCKED_DIRECTOR_ACCOUNT });
+    }
+
+    return result;
+}
+
+async function renderDirectoryTab() {
+    const titleEl = document.getElementById('directorySectionTitle');
+    const listEl = document.getElementById('directoryListContainer');
+    const waBtn = document.getElementById('sendWhatsAppBtn');
+    const { homeroomClass, classes } = getTeacherAssignments();
+
+    waBtn.hidden = true;
+    listEl.innerHTML = '<div class="card" style="color:#94a3b8;">Загрузка...</div>';
+
+    if (!isAdminLikeProfile(currentProfile)) {
+        titleEl.textContent = 'Мой коллектив и класс';
+        const staffList = getNormalizedStaffDirectory();
+        const targetClass = homeroomClass || classes[0]?.className || '';
+        const { data: students } = targetClass
+            ? await supabaseClient.from('students').select('*').eq('class_name', targetClass).order('last_name')
+            : { data: [] };
+
+        const staffHtml = staffList.map(st => `
+            <div class="item-card">
+                <div>
+                    <strong>${st.last_name} ${st.first_name}</strong>
+                    <div class="item-meta">${ROLE_TITLES[st.role] || 'Сотрудник'}${st.homeroomClass ? ` • Кл. рук.: ${st.homeroomClass}` : ''}</div>
+                </div>
+                <span class="badge">${ROLE_TITLES[st.role] || 'Сотрудник'}</span>
+            </div>
+        `).join('');
+
+        const studentsHtml = (students || []).map((s, idx) => `
+            <div class="item-card">
+                <div>
+                    <strong>${idx + 1}. ${s.last_name} ${s.first_name}</strong>
+                    <div class="item-meta">Класс: ${s.class_name}${s.birthdate ? ` • Рожд.: ${s.birthdate}` : ''}</div>
+                </div>
+                ${s.phone ? `<a href="tel:${s.phone.replace(/[^+\d]/g, '')}" class="item-link">Позвонить</a>` : '<span class="item-meta">Нет тел.</span>'}
+            </div>
+        `).join('');
+
+        listEl.innerHTML = `
+            <div class="item-meta" style="font-weight:600; color:#cbd5e1;">Коллектив школы</div>
+            ${staffHtml}
+            <div class="item-meta" style="font-weight:600; color:#cbd5e1; margin-top:6px;">${targetClass ? `Ученики класса ${targetClass}` : 'Класс не назначен'}</div>
+            ${studentsHtml || '<div class="card" style="color:#94a3b8;">Нет учеников для отображения</div>'}
+        `;
         return;
     }
 
-    const overlay = document.createElement('div');
-    overlay.className = 'grade-sheet-overlay';
-    overlay.innerHTML = `
-        <div class="grade-sheet">
-            <div class="grade-sheet-title">Отправка оценок за ${todayStr}</div>
-            <div class="cards-list" style="max-height:55dvh; overflow-y:auto;">
-                ${items.map(it => `
-                    <div class="item-card">
-                        <strong>${it.name}</strong>
-                        <a href="${it.url}" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp btn-sm" style="text-decoration:none;">WhatsApp</a>
-                    </div>
-                `).join('')}
+    if (activeDirectorySubtab === 'staff') {
+        titleEl.textContent = 'Сотрудники';
+        const staffList = getNormalizedStaffDirectory();
+        listEl.innerHTML = staffList.map(st => `
+            <div class="item-card">
+                <div>
+                    <strong>${st.last_name} ${st.first_name}</strong>
+                    <div class="item-meta">${ROLE_TITLES[st.role] || 'Сотрудник'}${st.phone ? ` • ${st.phone}` : ''}</div>
+                </div>
+                <span class="badge">${ROLE_TITLES[st.role] || 'Сотрудник'}</span>
             </div>
-            <button type="button" class="btn btn-ghost btn-full" id="closeWaSheetBtn">Закрыть</button>
-        </div>
-    `;
-    document.body.appendChild(overlay);
-    overlay.querySelector('#closeWaSheetBtn').onclick = () => overlay.remove();
+        `).join('');
+        return;
+    }
+
+    if (activeDirectorySubtab === 'students') {
+        titleEl.textContent = 'Учащиеся';
+        const { data: students } = await supabaseClient
+            .from('students')
+            .select('*')
+            .order('class_name')
+            .order('last_name');
+
+        if (!students || !students.length) {
+            listEl.innerHTML = '<div class="card" style="color:#94a3b8;">Список учащихся пуст</div>';
+            return;
+        }
+
+        listEl.innerHTML = students.map((s, idx) => `
+            <div class="item-card">
+                <div>
+                    <strong>${idx + 1}. ${s.last_name} ${s.first_name}</strong>
+                    <div class="item-meta">Класс: ${s.class_name}${s.birthdate ? ` • Рожд.: ${s.birthdate}` : ''}</div>
+                </div>
+                ${s.phone ? `<a href="tel:${s.phone.replace(/[^+\d]/g, '')}" class="item-link">Позвонить</a>` : '<span class="item-meta">Нет тел.</span>'}
+            </div>
+        `).join('');
+        return;
+    }
+
+    titleEl.textContent = 'Родители';
+    const parentsList = Array.isArray(serverStateCache?.parents) ? serverStateCache.parents : [];
+    if (!parentsList.length) {
+        listEl.innerHTML = '<div class="card" style="color:#94a3b8;">Список родителей пуст</div>';
+        return;
+    }
+
+    listEl.innerHTML = parentsList.map((p, idx) => {
+        const fullName = p.full_name || `${p.last_name || ''} ${p.first_name || ''}`.trim() || `Родитель ${idx + 1}`;
+        return `
+            <div class="item-card">
+                <div>
+                    <strong>${idx + 1}. ${fullName}</strong>
+                    <div class="item-meta">${p.student_name ? `Ученик: ${p.student_name}` : ''}${p.class_name ? ` (${p.class_name})` : ''}</div>
+                </div>
+                ${p.phone ? `<a href="tel:${p.phone.replace(/[^+\d]/g, '')}" class="item-link">Позвонить</a>` : '<span class="item-meta">Нет тел.</span>'}
+            </div>
+        `;
+    }).join('');
 }
 
 /* ========================================
