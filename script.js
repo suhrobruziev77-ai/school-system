@@ -166,23 +166,36 @@ document.getElementById('authForm')?.addEventListener('submit', async (e) => {
     try {
         await syncServerState();
 
-        const { data: sbProfile } = await supabaseClient
+        const targetKey = normalizePersonKey(firstName, lastName);
+        const reverseKey = normalizePersonKey(lastName, firstName);
+        const passClean = String(password || '').trim();
+
+        const { data: matchedProfiles } = await supabaseClient
             .from('profiles')
             .select('*')
-            .eq('first_name', firstName)
-            .eq('last_name', lastName)
-            .eq('password', password)
-            .maybeSingle();
+            .or(`and(first_name.ilike.${firstName},last_name.ilike.${lastName}),and(first_name.ilike.${lastName},last_name.ilike.${firstName})`);
 
-        let profile = sbProfile;
+        let profile = (matchedProfiles || []).find(p => {
+            const pKey = normalizePersonKey(p.first_name, p.last_name);
+            const samePerson = pKey === targetKey || pKey === reverseKey;
+            const samePass = String(p.password || '').trim() === passClean;
+            return samePerson && samePass;
+        }) || null;
 
         if (!profile) {
             const staffNotes = serverStateCache?.extraDb?.staffNotes || [];
-            const targetKey = normalizePersonKey(firstName, lastName);
-            const matched = staffNotes.find(acc =>
-                String(acc.password || '').trim() === password.trim() &&
-                normalizePersonKey(acc.first_name, acc.last_name) === targetKey
+            const savedList = getSavedProfiles();
+            const fullInput = `${lastName} ${firstName}`.toLowerCase();
+            const matchedSaved = savedList.find(sp =>
+                String(sp.password || '').trim() === passClean &&
+                String(sp.name || '').trim().toLowerCase() === fullInput
             );
+            const matched = staffNotes.find(acc => {
+                const accKey = normalizePersonKey(acc.first_name, acc.last_name);
+                const samePerson = accKey === targetKey || accKey === reverseKey;
+                const samePass = String(acc.password || '').trim() === passClean || Boolean(matchedSaved);
+                return samePerson && samePass;
+            });
             if (matched) {
                 profile = {
                     id: matched.id,
