@@ -482,6 +482,10 @@ function isAdminLikeProfile(profile) {
     return isDirectorAdminProfile(profile) || profile?.role === 'deputy' || profile?.role === 'admin';
 }
 
+function openJournalScreen() {
+    switchMainView('journalsView');
+}
+
 function switchMainView(targetId) {
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.view === targetId));
     document.querySelectorAll('.view-section').forEach(sec => {
@@ -614,12 +618,159 @@ function populateDirectorJournalFilters() {
         ).join('');
 }
 
+function ensureTeacherJournalModeControls() {
+    const journalsView = document.getElementById('journalsView');
+    if (!journalsView) return null;
+
+    let bar = journalsView.querySelector('#teacherJournalModeBar');
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.id = 'teacherJournalModeBar';
+        bar.className = 'subtab-bar';
+        bar.style.gridTemplateColumns = 'repeat(2, 1fr)';
+        bar.innerHTML = `
+            <button type="button" class="subtab-btn active" id="teacherSubjectsJournalBtn">Журналы моих предметов</button>
+            <button type="button" class="subtab-btn" id="teacherMyClassJournalBtn">Журнал моего класса</button>
+        `;
+        const controlsBar = journalsView.querySelector('.controls-bar');
+        if (controlsBar) journalsView.insertBefore(bar, controlsBar);
+        else journalsView.prepend(bar);
+    }
+
+    return {
+        bar,
+        subjectsBtn: bar.querySelector('#teacherSubjectsJournalBtn'),
+        myClassBtn: bar.querySelector('#teacherMyClassJournalBtn')
+    };
+}
+
+function renderTeacherClassSummaryJournal(className) {
+    const headRow = document.getElementById('journalHeadRow');
+    const bodyEl = document.getElementById('journalBody');
+    const monthTitle = document.getElementById('journalMonthTitle');
+
+    if (monthTitle) monthTitle.textContent = `Журнал класса ${className}`;
+    while (headRow.children.length > 1) headRow.removeChild(headRow.lastChild);
+
+    ['I чет', 'II чет', 'I полуг', 'III чет', 'IV чет', 'II полуг', 'Год'].forEach(label => {
+        const th = document.createElement('th');
+        th.textContent = label;
+        headRow.appendChild(th);
+    });
+
+    bodyEl.innerHTML = '<tr><td colspan="8" style="padding:20px; color:#94a3b8;">Загрузка журнала класса...</td></tr>';
+
+    const cfg = serverStateCache?.schoolConfig || {};
+    const gradeNum = String(parseClassParts(className).grade || '');
+    const rawSubjects = Array.isArray(cfg.subjectsByClass?.[className]) && cfg.subjectsByClass[className].length
+        ? cfg.subjectsByClass[className]
+        : (Array.isArray(cfg.subjectsByGrade?.[gradeNum]) && cfg.subjectsByGrade[gradeNum].length
+            ? cfg.subjectsByGrade[gradeNum]
+            : DEFAULT_LOAD_SUBJECTS);
+
+    const subjectsList = rawSubjects.map(s => typeof s === 'string' ? s : s?.name).filter(Boolean);
+
+    Promise.all([
+        supabaseClient.from('students').select('*').eq('class_name', className).order('last_name'),
+        supabaseClient.from('journal').select('*').eq('class_name', className)
+    ]).then(([{ data: students }, { data: records }]) => {
+        const stuList = students || [];
+        if (!stuList.length) {
+            bodyEl.innerHTML = `<tr><td colspan="8" style="padding:20px; color:#94a3b8;">В классе ${className} нет учеников</td></tr>`;
+            return;
+        }
+
+        const now = new Date();
+        const startYr = now.getMonth() >= 8 ? now.getFullYear() : now.getFullYear() - 1;
+        const periods = [
+            [`${startYr}-09`, `${startYr}-10`],
+            [`${startYr}-11`, `${startYr}-12`],
+            [`${startYr}-09`, `${startYr}-10`, `${startYr}-11`, `${startYr}-12`],
+            [`${startYr + 1}-01`, `${startYr + 1}-02`, `${startYr + 1}-03`],
+            [`${startYr + 1}-04`, `${startYr + 1}-05`],
+            [`${startYr + 1}-01`, `${startYr + 1}-02`, `${startYr + 1}-03`, `${startYr + 1}-04`, `${startYr + 1}-05`],
+            [`${startYr}-09`, `${startYr}-10`, `${startYr}-11`, `${startYr}-12`, `${startYr + 1}-01`, `${startYr + 1}-02`, `${startYr + 1}-03`, `${startYr + 1}-04`, `${startYr + 1}-05`]
+        ];
+
+        const calcAvg = (stuId, subjName, months) => {
+            let sum = 0;
+            let cnt = 0;
+            months.forEach(ym => {
+                (records || []).forEach(r => {
+                    if (
+                        String(r.student_id) === String(stuId) &&
+                        String(r.subject || '') === String(subjName) &&
+                        String(r.date || '').startsWith(ym) &&
+                        r.value !== 'Н' &&
+                        !Number.isNaN(Number(r.value))
+                    ) {
+                        sum += Number(r.value);
+                        cnt++;
+                    }
+                });
+            });
+            return cnt ? Math.round(sum / cnt) : '—';
+        };
+
+        bodyEl.innerHTML = '';
+        stuList.forEach(stu => {
+            subjectsList.forEach((subj, idx) => {
+                const tr = document.createElement('tr');
+                const stuTd = document.createElement('td');
+                stuTd.className = 'sticky-col';
+                stuTd.textContent = idx === 0 ? `${stu.last_name} ${stu.first_name} • ${subj}` : `↳ ${subj}`;
+                tr.appendChild(stuTd);
+
+                periods.forEach(months => {
+                    const td = document.createElement('td');
+                    td.className = 'journal-cell locked';
+                    const val = calcAvg(stu.id, subj, months);
+                    td.textContent = val;
+                    if (val !== '—') td.style.fontWeight = '700';
+                    tr.appendChild(td);
+                });
+
+                bodyEl.appendChild(tr);
+            });
+        });
+    });
+}
+
 function initJournalControls() {
     const isDir = isDirectorAdminProfile(currentProfile);
+    const isTeacher = !isAdminLikeProfile(currentProfile);
     const modeBar = document.getElementById('directorJournalModeBar');
     const allFiltersBar = document.getElementById('directorAllJournalsFilters');
     const classSel = document.getElementById('journalClass');
     const subjSel = document.getElementById('journalSubject');
+    const controlsBar = document.querySelector('#journalsView .controls-bar');
+    const teacherControls = ensureTeacherJournalModeControls();
+
+    if (teacherControls?.bar) {
+        teacherControls.bar.hidden = !isTeacher;
+        if (isTeacher) {
+            const { homeroomClass, classes } = getTeacherAssignments();
+            const targetHr = homeroomClass || classes[0]?.className || '';
+            teacherControls.subjectsBtn.classList.add('active');
+            teacherControls.myClassBtn.classList.remove('active');
+            if (controlsBar) controlsBar.hidden = false;
+
+            teacherControls.subjectsBtn.onclick = () => {
+                teacherControls.subjectsBtn.classList.add('active');
+                teacherControls.myClassBtn.classList.remove('active');
+                if (controlsBar) controlsBar.hidden = false;
+                loadJournalTable();
+            };
+
+            teacherControls.myClassBtn.onclick = () => {
+                if (!targetHr) return showToast('Классное руководство не назначено');
+                teacherControls.myClassBtn.classList.add('active');
+                teacherControls.subjectsBtn.classList.remove('active');
+                if (controlsBar) controlsBar.hidden = true;
+                renderTeacherClassSummaryJournal(targetHr);
+            };
+        }
+    }
 
     if (modeBar) {
         modeBar.hidden = !isDir;
