@@ -37,7 +37,17 @@ let currentProfile = null;
 let serverStateCache = null;
 let currentMonth = new Date().getMonth();
 let currentYear = new Date().getFullYear();
+const GROUP_LETTERS_A_TO_P = ['А', 'Б', 'В', 'Г', 'Д', 'Е', 'Ё', 'Ж', 'З', 'И', 'Й', 'К', 'Л', 'М', 'Н', 'О', 'П'];
+const DEFAULT_LOAD_SUBJECTS = ['Математика', 'Русский язык', 'Английский язык', 'История', 'География', 'Биология', 'Физика', 'Химия', 'Информатика', 'Физкультура'];
+
 let activeDirectorySubtab = 'staff';
+let directoryFilters = {
+    staffRole: '',
+    studentGrade: '',
+    studentGroup: '',
+    parentGrade: '',
+    parentGroup: ''
+};
 
 /* ========================================
    2. УВЕДОМЛЕНИЯ И ОБЩИЕ ХЕЛПЕРЫ
@@ -771,8 +781,171 @@ function getNormalizedStaffDirectory() {
     return result;
 }
 
+function parseClassParts(rawClass) {
+    const clean = String(rawClass || '').trim().toUpperCase();
+    const match = clean.match(/^(\d{1,2})\s*[-–—]?\s*([А-ЯЁA-Z]?)$/i);
+    if (!match) return { grade: '', group: '' };
+    return {
+        grade: match[1] || '',
+        group: (match[2] || '').toUpperCase()
+    };
+}
+
+function getSubjectsForGradeAndGroup(grade, group) {
+    const cfg = serverStateCache?.schoolConfig || {};
+    const subjectsByClass = cfg.subjectsByClass || {};
+    const subjectsByGrade = cfg.subjectsByGrade || {};
+    const classKey = group ? `${grade}${group}` : '';
+    const dashKey = group ? `${grade}-${group}` : '';
+
+    const fromClass = Array.isArray(subjectsByClass[classKey])
+        ? subjectsByClass[classKey]
+        : (Array.isArray(subjectsByClass[dashKey]) ? subjectsByClass[dashKey] : []);
+
+    if (fromClass.length) return fromClass;
+
+    const fromGrade = Array.isArray(subjectsByGrade[grade]) ? subjectsByGrade[grade] : [];
+    if (fromGrade.length) return fromGrade;
+
+    return DEFAULT_LOAD_SUBJECTS;
+}
+
+function openLoadPickerModal(initialSlots, onConfirm) {
+    document.querySelectorAll('.modal-sheet-overlay').forEach(el => el.remove());
+
+    let selectedSlots = Array.isArray(initialSlots) ? [...initialSlots] : [];
+
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-sheet-overlay';
+
+    const gradesHtml = Array.from({ length: 11 }, (_, i) => `<option value="${i + 1}">${i + 1} класс</option>`).join('');
+    const groupsHtml = GROUP_LETTERS_A_TO_P.map(letter => `<option value="${letter}">Группа ${letter}</option>`).join('');
+
+    overlay.innerHTML = `
+        <div class="modal-sheet-card">
+            <div class="grade-sheet-title">Выбор учебной нагрузки</div>
+
+            <div class="filter-bar">
+                <div class="field">
+                    <label for="loadFilterGrade">1. Класс (1–11)</label>
+                    <select id="loadFilterGrade">
+                        <option value="">Выберите класс</option>
+                        ${gradesHtml}
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="loadFilterGroup">2. Группа (А–П)</label>
+                    <select id="loadFilterGroup">
+                        <option value="">Выберите группу</option>
+                        ${groupsHtml}
+                    </select>
+                </div>
+            </div>
+
+            <div class="field">
+                <label>3. Предметы и часы</label>
+                <div id="loadSubjectsList" class="cards-list" style="max-height:240px; overflow-y:auto;"></div>
+            </div>
+
+            <div class="field">
+                <label>Выбранная нагрузка</label>
+                <div id="selectedLoadChips" class="selected-slots-box"></div>
+            </div>
+
+            <button type="button" class="btn btn-primary btn-full" id="confirmLoadSlotsBtn">Применить нагрузку</button>
+            <button type="button" class="btn btn-ghost btn-full" id="cancelLoadSlotsBtn">Закрыть окно</button>
+        </div>
+    `;
+
+    document.body.appendChild(overlay);
+
+    const gradeSel = overlay.querySelector('#loadFilterGrade');
+    const groupSel = overlay.querySelector('#loadFilterGroup');
+    const subjListEl = overlay.querySelector('#loadSubjectsList');
+    const chipsEl = overlay.querySelector('#selectedLoadChips');
+
+    const renderChips = () => {
+        chipsEl.innerHTML = selectedSlots.length
+            ? selectedSlots.map(sl => `<span class="slot-chip">${sl}</span>`).join('')
+            : '<span class="item-meta">Нагрузка пока не выбрана</span>';
+    };
+
+    const renderSubjects = () => {
+        const grade = gradeSel.value;
+        const group = groupSel.value;
+        if (!grade || !group) {
+            subjListEl.innerHTML = '<div class="card" style="color:#94a3b8;">Выберите класс (1–11) и группу (А–П), чтобы увидеть предметы и часы</div>';
+            return;
+        }
+
+        const classLabel = `${grade}${group}`;
+        const subjects = getSubjectsForGradeAndGroup(grade, group);
+        const existingHoursMap = new Map();
+        selectedSlots.forEach(sl => {
+            const m = String(sl).match(/^([^\s•]+)\s*•\s*(.+?)\s*•\s*(\d+)\s*ч$/);
+            if (m && m[1].toUpperCase() === classLabel) {
+                existingHoursMap.set(m[2], Number(m[3]) || 1);
+            }
+        });
+
+        subjListEl.innerHTML = subjects.map((subj, idx) => {
+            const subjName = typeof subj === 'string' ? subj : (subj.name || '');
+            const checked = existingHoursMap.has(subjName);
+            const hrsVal = existingHoursMap.get(subjName) || 2;
+            return `
+                <div class="load-option-card">
+                    <label style="display:flex; align-items:center; gap:8px; margin:0; cursor:pointer; flex:1;">
+                        <input type="checkbox" class="load-subj-check" data-idx="${idx}" data-subj="${subjName}" ${checked ? 'checked' : ''} style="width:20px; height:20px;">
+                        <span><strong>${subjName}</strong> <span class="item-meta">(${classLabel})</span></span>
+                    </label>
+                    <input type="number" min="1" max="36" class="load-subj-hours" data-idx="${idx}" value="${hrsVal}" aria-label="Часы">
+                    <span class="item-meta">ч</span>
+                </div>
+            `;
+        }).join('');
+
+        const syncCheckedToSlots = () => {
+            const otherClassSlots = selectedSlots.filter(sl => {
+                const m = String(sl).match(/^([^\s•]+)\s*•/);
+                return !m || m[1].toUpperCase() !== classLabel;
+            });
+
+            const currentClassSlots = [];
+            subjListEl.querySelectorAll('.load-subj-check:checked').forEach(chk => {
+                const idx = chk.dataset.idx;
+                const subjName = chk.dataset.subj;
+                const hrsInput = subjListEl.querySelector(`.load-subj-hours[data-idx="${idx}"]`);
+                const hrs = Math.max(1, Number(hrsInput?.value) || 1);
+                currentClassSlots.push(`${classLabel} • ${subjName} • ${hrs} ч`);
+            });
+
+            selectedSlots = [...otherClassSlots, ...currentClassSlots];
+            renderChips();
+        };
+
+        subjListEl.querySelectorAll('.load-subj-check, .load-subj-hours').forEach(el => {
+            el.addEventListener('change', syncCheckedToSlots);
+        });
+    };
+
+    gradeSel.addEventListener('change', renderSubjects);
+    groupSel.addEventListener('change', renderSubjects);
+
+    renderChips();
+    renderSubjects();
+
+    overlay.querySelector('#confirmLoadSlotsBtn').onclick = () => {
+        onConfirm(selectedSlots);
+        overlay.remove();
+    };
+    overlay.querySelector('#cancelLoadSlotsBtn').onclick = () => overlay.remove();
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+}
+
 function openAddProfileSheet(category) {
     document.querySelectorAll('.grade-sheet-overlay').forEach(el => el.remove());
+
+    let selectedLoadSlots = [];
 
     const titles = {
         staff: 'Добавить сотрудника',
@@ -789,6 +962,14 @@ function openAddProfileSheet(category) {
                     <option value="deputy">Завуч</option>
                     <option value="staff">Техперсонал</option>
                 </select>
+            </div>
+            <div class="field" id="staffLoadFieldWrap">
+                <label for="openLoadPickerBtn">Нагрузка</label>
+                <button type="button" id="openLoadPickerBtn" class="btn btn-ghost btn-full" style="justify-content:space-between; border:1px solid var(--border);">
+                    <span id="staffLoadSummaryText">Назначить нагрузку (класс, группа, часы)</span>
+                    <span>→</span>
+                </button>
+                <div id="staffLoadPreviewChips" class="selected-slots-box"></div>
             </div>
             <div class="field">
                 <label for="newProfilePassword">Пароль для входа</label>
@@ -820,7 +1001,7 @@ function openAddProfileSheet(category) {
     const overlay = document.createElement('div');
     overlay.className = 'grade-sheet-overlay';
     overlay.innerHTML = `
-        <div class="grade-sheet">
+        <div class="grade-sheet" style="max-height:88dvh; overflow-y:auto;">
             <div class="grade-sheet-title">${titles[category] || 'Добавить профиль'}</div>
             <form id="addProfileForm" class="stack-form">
                 <div class="field">
@@ -842,6 +1023,45 @@ function openAddProfileSheet(category) {
         </div>
     `;
     document.body.appendChild(overlay);
+
+    if (category === 'staff') {
+        const roleSel = overlay.querySelector('#newProfileRole');
+        const loadWrap = overlay.querySelector('#staffLoadFieldWrap');
+        const openLoadBtn = overlay.querySelector('#openLoadPickerBtn');
+        const summaryText = overlay.querySelector('#staffLoadSummaryText');
+        const previewChips = overlay.querySelector('#staffLoadPreviewChips');
+
+        const toggleLoadFieldByRole = () => {
+            const roleVal = roleSel.value;
+            const allowed = roleVal === 'teacher' || roleVal === 'deputy';
+            loadWrap.hidden = !allowed;
+            if (!allowed) {
+                selectedLoadSlots = [];
+                previewChips.innerHTML = '';
+                summaryText.textContent = 'Назначить нагрузку (класс, группа, часы)';
+            }
+        };
+
+        const refreshLoadPreview = () => {
+            if (!selectedLoadSlots.length) {
+                summaryText.textContent = 'Назначить нагрузку (класс, группа, часы)';
+                previewChips.innerHTML = '';
+                return;
+            }
+            summaryText.textContent = `Выбрано слотов: ${selectedLoadSlots.length}`;
+            previewChips.innerHTML = selectedLoadSlots.map(s => `<span class="slot-chip">${s}</span>`).join('');
+        };
+
+        roleSel.addEventListener('change', toggleLoadFieldByRole);
+        openLoadBtn.addEventListener('click', () => {
+            openLoadPickerModal(selectedLoadSlots, (chosenSlots) => {
+                selectedLoadSlots = chosenSlots;
+                refreshLoadPreview();
+            });
+        });
+
+        toggleLoadFieldByRole();
+    }
 
     overlay.querySelector('#cancelAddProfileBtn').onclick = () => overlay.remove();
     overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
@@ -866,6 +1086,7 @@ function openAddProfileSheet(category) {
                 const rawRole = overlay.querySelector('#newProfileRole')?.value || 'teacher';
                 const safeRole = rawRole === 'director' ? 'deputy' : rawRole;
                 const password = overlay.querySelector('#newProfilePassword')?.value.trim() || '123456';
+                const finalSlots = (safeRole === 'teacher' || safeRole === 'deputy') ? selectedLoadSlots : [];
 
                 const newStaffItem = {
                     id: `staff-${Date.now()}`,
@@ -875,8 +1096,8 @@ function openAddProfileSheet(category) {
                     role: safeRole,
                     password,
                     homeroomClass: '',
-                    loadSlots: [],
-                    load: 'Не назначена'
+                    loadSlots: finalSlots,
+                    load: finalSlots.length ? finalSlots.join(', ') : 'Не назначена'
                 };
 
                 const existingNotes = Array.isArray(currentState.extraDb?.staffNotes) ? [...currentState.extraDb.staffNotes] : [];
@@ -889,7 +1110,9 @@ function openAddProfileSheet(category) {
                         last_name: lastName,
                         phone: phone || existingNotes[idx].phone || '',
                         role: isDirectorAdminProfile(existingNotes[idx]) ? 'director' : safeRole,
-                        password
+                        password,
+                        loadSlots: finalSlots,
+                        load: finalSlots.length ? finalSlots.join(', ') : (existingNotes[idx].load || 'Не назначена')
                     };
                 } else {
                     existingNotes.push(newStaffItem);
@@ -904,7 +1127,7 @@ function openAddProfileSheet(category) {
                     role: safeRole,
                     password,
                     homeroomClass: '',
-                    loadSlots: []
+                    loadSlots: finalSlots
                 };
                 const sIdx = existingSaved.findIndex(p => normalizePersonKey(p.first_name || '', p.last_name || '') === targetKey);
                 if (sIdx >= 0) existingSaved[sIdx] = { ...existingSaved[sIdx], ...savedEntry };
@@ -925,10 +1148,11 @@ function openAddProfileSheet(category) {
                     last_name: lastName,
                     phone,
                     role: safeRole,
-                    password
+                    password,
+                    load_slots: finalSlots
                 }).then(() => {}).catch(() => {});
 
-                showToast('Сотрудник сохранён на сервере');
+                showToast('Сотрудник и нагрузка сохранены на сервере');
             } else if (category === 'students') {
                 const className = overlay.querySelector('#newStudentClass')?.value.trim() || '';
                 const birthdate = overlay.querySelector('#newStudentBirth')?.value.trim() || '';
@@ -992,6 +1216,70 @@ function openAddProfileSheet(category) {
     });
 }
 
+function renderDirectoryFiltersBar() {
+    const bar = document.getElementById('directoryFiltersBar');
+    if (!bar) return;
+
+    if (!isAdminLikeProfile(currentProfile)) {
+        bar.hidden = true;
+        bar.innerHTML = '';
+        return;
+    }
+
+    bar.hidden = false;
+
+    if (activeDirectorySubtab === 'staff') {
+        bar.className = 'filter-bar single-col';
+        bar.innerHTML = `
+            <select id="filterStaffRole" aria-label="Фильтр по должности">
+                <option value="">Все должности</option>
+                <option value="director" ${directoryFilters.staffRole === 'director' ? 'selected' : ''}>Директор</option>
+                <option value="deputy" ${directoryFilters.staffRole === 'deputy' ? 'selected' : ''}>Завуч</option>
+                <option value="teacher" ${directoryFilters.staffRole === 'teacher' ? 'selected' : ''}>Учитель</option>
+                <option value="staff" ${directoryFilters.staffRole === 'staff' ? 'selected' : ''}>Техперсонал</option>
+            </select>
+        `;
+        bar.querySelector('#filterStaffRole').onchange = (e) => {
+            directoryFilters.staffRole = e.target.value;
+            renderDirectoryTab();
+        };
+        return;
+    }
+
+    const isStudents = activeDirectorySubtab === 'students';
+    const gradeVal = isStudents ? directoryFilters.studentGrade : directoryFilters.parentGrade;
+    const groupVal = isStudents ? directoryFilters.studentGroup : directoryFilters.parentGroup;
+
+    bar.className = 'filter-bar';
+    bar.innerHTML = `
+        <select id="filterClassGrade" aria-label="Фильтр по классу">
+            <option value="">Все классы</option>
+            ${Array.from({ length: 11 }, (_, i) => {
+                const g = String(i + 1);
+                return `<option value="${g}" ${gradeVal === g ? 'selected' : ''}>${g} класс</option>`;
+            }).join('')}
+        </select>
+        <select id="filterClassGroup" aria-label="Фильтр по группе">
+            <option value="">Все группы</option>
+            ${GROUP_LETTERS_A_TO_P.map(letter =>
+                `<option value="${letter}" ${groupVal === letter ? 'selected' : ''}>Группа ${letter}</option>`
+            ).join('')}
+        </select>
+    `;
+
+    bar.querySelector('#filterClassGrade').onchange = (e) => {
+        if (isStudents) directoryFilters.studentGrade = e.target.value;
+        else directoryFilters.parentGrade = e.target.value;
+        renderDirectoryTab();
+    };
+
+    bar.querySelector('#filterClassGroup').onchange = (e) => {
+        if (isStudents) directoryFilters.studentGroup = e.target.value;
+        else directoryFilters.parentGroup = e.target.value;
+        renderDirectoryTab();
+    };
+}
+
 async function renderDirectoryTab() {
     const titleEl = document.getElementById('directorySectionTitle');
     const listEl = document.getElementById('directoryListContainer');
@@ -1002,6 +1290,7 @@ async function renderDirectoryTab() {
     waBtn.hidden = true;
     addBtn.hidden = !isAdminLikeProfile(currentProfile);
     addBtn.onclick = () => openAddProfileSheet(activeDirectorySubtab);
+    renderDirectoryFiltersBar();
     listEl.innerHTML = '<div class="card" style="color:#94a3b8;">Загрузка...</div>';
 
     if (!isAdminLikeProfile(currentProfile)) {
@@ -1022,10 +1311,10 @@ async function renderDirectoryTab() {
             </div>
         `).join('');
 
-        const studentsHtml = (students || []).map((s, idx) => `
+        const studentsHtml = (students || []).map(s => `
             <div class="item-card">
                 <div>
-                    <strong>${idx + 1}. ${s.last_name} ${s.first_name}</strong>
+                    <strong>${s.last_name} ${s.first_name}</strong>
                     <div class="item-meta">Класс: ${s.class_name}${s.birthdate ? ` • Рожд.: ${s.birthdate}` : ''}</div>
                 </div>
                 ${s.phone ? `<a href="tel:${s.phone.replace(/[^+\d]/g, '')}" class="item-link">Позвонить</a>` : '<span class="item-meta">Нет тел.</span>'}
@@ -1043,16 +1332,27 @@ async function renderDirectoryTab() {
 
     if (activeDirectorySubtab === 'staff') {
         titleEl.textContent = 'Сотрудники';
-        const staffList = getNormalizedStaffDirectory();
-        listEl.innerHTML = staffList.map(st => `
-            <div class="item-card">
-                <div>
-                    <strong>${st.last_name} ${st.first_name}</strong>
-                    <div class="item-meta">${ROLE_TITLES[st.role] || 'Сотрудник'}${st.phone ? ` • ${st.phone}` : ''}</div>
+        const staffList = getNormalizedStaffDirectory().filter(st =>
+            !directoryFilters.staffRole || st.role === directoryFilters.staffRole
+        );
+
+        if (!staffList.length) {
+            listEl.innerHTML = '<div class="card" style="color:#94a3b8;">По выбранной должности сотрудников не найдено</div>';
+            return;
+        }
+
+        listEl.innerHTML = staffList.map(st => {
+            const loadInfo = Array.isArray(st.loadSlots) && st.loadSlots.length ? ` • ${st.loadSlots.join(', ')}` : '';
+            return `
+                <div class="item-card">
+                    <div>
+                        <strong>${st.last_name} ${st.first_name}</strong>
+                        <div class="item-meta">${ROLE_TITLES[st.role] || 'Сотрудник'}${st.phone ? ` • ${st.phone}` : ''}${loadInfo}</div>
+                    </div>
+                    <span class="badge">${ROLE_TITLES[st.role] || 'Сотрудник'}</span>
                 </div>
-                <span class="badge">${ROLE_TITLES[st.role] || 'Сотрудник'}</span>
-            </div>
-        `).join('');
+            `;
+        }).join('');
         return;
     }
 
@@ -1067,15 +1367,22 @@ async function renderDirectoryTab() {
         const localStudents = Array.isArray(serverStateCache?.students) ? serverStateCache.students : [];
         const mergedStudents = (students && students.length) ? students : localStudents;
 
-        if (!mergedStudents.length) {
+        const filteredStudents = mergedStudents.filter(s => {
+            const parts = parseClassParts(s.class_name);
+            if (directoryFilters.studentGrade && parts.grade !== directoryFilters.studentGrade) return false;
+            if (directoryFilters.studentGroup && parts.group !== directoryFilters.studentGroup) return false;
+            return true;
+        });
+
+        if (!filteredStudents.length) {
             listEl.innerHTML = '<div class="card" style="color:#94a3b8;">Список учащихся пуст</div>';
             return;
         }
 
-        listEl.innerHTML = mergedStudents.map((s, idx) => `
+        listEl.innerHTML = filteredStudents.map(s => `
             <div class="item-card">
                 <div>
-                    <strong>${idx + 1}. ${s.last_name} ${s.first_name}</strong>
+                    <strong>${s.last_name} ${s.first_name}</strong>
                     <div class="item-meta">Класс: ${s.class_name}${s.birthdate ? ` • Рожд.: ${s.birthdate}` : ''}</div>
                 </div>
                 ${s.phone ? `<a href="tel:${s.phone.replace(/[^+\d]/g, '')}" class="item-link">Позвонить</a>` : '<span class="item-meta">Нет тел.</span>'}
@@ -1086,17 +1393,24 @@ async function renderDirectoryTab() {
 
     titleEl.textContent = 'Родители';
     const parentsList = Array.isArray(serverStateCache?.parents) ? serverStateCache.parents : [];
-    if (!parentsList.length) {
+    const filteredParents = parentsList.filter(p => {
+        const parts = parseClassParts(p.class_name);
+        if (directoryFilters.parentGrade && parts.grade !== directoryFilters.parentGrade) return false;
+        if (directoryFilters.parentGroup && parts.group !== directoryFilters.parentGroup) return false;
+        return true;
+    });
+
+    if (!filteredParents.length) {
         listEl.innerHTML = '<div class="card" style="color:#94a3b8;">Список родителей пуст</div>';
         return;
     }
 
-    listEl.innerHTML = parentsList.map((p, idx) => {
+    listEl.innerHTML = filteredParents.map((p, idx) => {
         const fullName = p.full_name || `${p.last_name || ''} ${p.first_name || ''}`.trim() || `Родитель ${idx + 1}`;
         return `
             <div class="item-card">
                 <div>
-                    <strong>${idx + 1}. ${fullName}</strong>
+                    <strong>${fullName}</strong>
                     <div class="item-meta">${p.student_name ? `Ученик: ${p.student_name}` : ''}${p.class_name ? ` (${p.class_name})` : ''}</div>
                 </div>
                 ${p.phone ? `<a href="tel:${p.phone.replace(/[^+\d]/g, '')}" class="item-link">Позвонить</a>` : '<span class="item-meta">Нет тел.</span>'}

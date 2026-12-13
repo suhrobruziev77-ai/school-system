@@ -317,6 +317,75 @@ input:focus, select:focus {
     border-color: rgba(96, 165, 250, 0.5);
 }
 
+.filter-bar {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+}
+
+.filter-bar.single-col {
+    grid-template-columns: 1fr;
+}
+
+.modal-sheet-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.8);
+    z-index: 2700;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+}
+
+.modal-sheet-card {
+    width: 100%;
+    max-width: 540px;
+    max-height: 88dvh;
+    overflow-y: auto;
+    background: #131c31;
+    border-top: 1px solid var(--border);
+    border-radius: 18px 18px 0 0;
+    padding: 16px 16px calc(20px + env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.selected-slots-box {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.slot-chip {
+    background: rgba(59, 130, 246, 0.18);
+    color: #bfdbfe;
+    border: 1px solid rgba(96, 165, 250, 0.4);
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.load-option-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+}
+
+.load-option-card input[type="number"] {
+    width: 74px;
+    height: 36px;
+    padding: 0 8px;
+    font-size: 14px;
+    text-align: center;
+}
+
 .view-section {
     padding: 14px;
     display: flex;
