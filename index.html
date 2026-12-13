@@ -3,165 +3,75 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <meta name="theme-color" content="#101827">
-    <title>School Management System</title>
+    <meta name="theme-color" content="#0f172a">
+    <meta name="mobile-web-app-capable" content="yes">
+    <title>Журнал Учителя</title>
     <link rel="stylesheet" href="style.css">
-    
-    <!-- PWA -->
-    <link rel="manifest" href="/manifest.json">
-    <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/2602/2602412.png">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="School System">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
+    <div id="customToast" class="toast"></div>
 
-    <main class="welcome-screen">
+    <!-- ЭКРАН ВХОДА -->
+    <main id="authScreen" class="screen screen-center">
+        <div class="card auth-card">
+            <div class="badge">ШКОЛЬНЫЙ ЖУРНАЛ</div>
+            <h1>Вход для учителя</h1>
+            <p class="subtitle">Введите данные, выданные администрацией</p>
 
-        <!-- ЭКРАН ЗАГРУЗКИ -->
-        <div id="loadingScreen" style="position: fixed; inset: 0; background: #101827; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center;">
-            <div style="width: 50px; height: 50px; border: 4px solid rgba(96, 165, 250, 0.2); border-top: 4px solid #3b82f6; border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 20px;"></div>
-            <div style="color: #60a5fa; font-size: 16px; font-weight: 500;">Загрузка...</div>
-        </div>
-
-        <!-- ПРИВЕТСТВЕННЫЙ ЭКРАН -->
-        <section class="welcome-card" id="welcomeScreen">
-            <div class="school-icon">✦</div>
-            <div class="welcome-label">SCHOOL MANAGEMENT SYSTEM</div>
-            <h1>Добро пожаловать</h1>
-            <p class="welcome-description">
-                Единая система управления частной школой.
-                Всё необходимое для эффективной работы — в одном месте.
-            </p>
-            <button class="login-button" id="loginButton" type="button">
-                Войти в систему <span>→</span>
-            </button>
-            <div class="welcome-footer">
-                <span></span>
-                СОЗДАЛ С.РУЗИЕВ
-                <span></span>
-            </div>
-        </section>
-
-        <!-- ОКНО АВТОРИЗАЦИИ -->
-        <section class="auth-card" id="authScreen" hidden>
-
-            <button class="back-button" id="backButton" type="button">
-                <span>←</span> Назад
-            </button>
-
-            <div class="auth-icon">✦</div>
-            <div class="welcome-label">SCHOOL MANAGEMENT SYSTEM</div>
-            <h1>Добро пожаловать!</h1>
-            <p class="auth-description">
-                Войдите в свой аккаунт или создайте новый
-            </p>
-
-            <!-- ФОРМА -->
-            <form id="authForm" autocomplete="on">
-
-                <!-- ФАМИЛИЯ -->
-                <div class="auth-field" id="surnameField" style="position: relative;">
+            <form id="authForm" class="stack-form">
+                <div class="field" id="surnameField">
                     <label for="authSurname">Фамилия</label>
-                    <input type="text" id="authSurname" placeholder="Фамилия"
-                           autocomplete="family-name" required>
-                    <div class="profile-suggestions" id="profileSuggestions" hidden style="position: absolute; top: 100%; left: 0; right: 0; z-index: 100;"></div>
+                    <input type="text" id="authSurname" placeholder="Иванов" autocomplete="off" required>
+                    <div id="profileSuggestions" class="suggestions" hidden></div>
                 </div>
-
-                <!-- ИМЯ -->
-                <div class="auth-field" id="nameField">
+                <div class="field">
                     <label for="authName">Имя</label>
-                    <input type="text" id="authName" placeholder="Имя"
-                           autocomplete="given-name" required>
+                    <input type="text" id="authName" placeholder="Иван" autocomplete="off" required>
                 </div>
-
-                <!-- НОМЕР ТЕЛЕФОНА (скрыт) -->
-                <div class="auth-field" id="phoneField" hidden>
-                    <label for="authPhone">Номер телефона</label>
-                    <input type="tel" id="authPhone"
-                           placeholder="+992 12 345 6789" autocomplete="tel">
-                </div>
-
-                <!-- ПАРОЛЬ -->
-                <div class="auth-field">
+                <div class="field">
                     <label for="authPassword">Пароль</label>
-                    <input type="password" id="authPassword"
-                           placeholder="Введите пароль"
-                           autocomplete="current-password" required minlength="2">
+                    <input type="password" id="authPassword" placeholder="••••••" required>
                 </div>
-
-                <!-- ДОПОЛНИТЕЛЬНЫЕ НАСТРОЙКИ ВХОДА -->
-                <div class="auth-options" id="loginOptions">
-                    <span class="secure-label">Защищённый доступ</span>
-                </div>
-
-                <!-- КНОПКА ОТПРАВКИ -->
-                <button class="auth-submit" type="submit" id="authSubmit">
-                    Войти в систему <span>→</span>
-                </button>
+                <button type="submit" id="authSubmit" class="btn btn-primary btn-full">Войти</button>
             </form>
-        </section>
+        </div>
+    </main>
 
-        <!-- ГЛАВНОЕ МЕНЮ -->
-        <section class="main-menu-screen" id="mainMenuScreen" hidden>
-            <div class="main-menu-header" style="display: flex; align-items: center; justify-content: space-between; width: 100%; margin-bottom: 30px;">
-                <div style="display: flex; align-items: center; gap: 15px;">
-                    <button class="settings-button" id="settingsButton" type="button" aria-label="Настройки" title="Настройки">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-                            <circle cx="10" cy="7" r="4"/>
-                            <path d="m19.4 15 .3.2a1.7 1.7 0 0 1-1.7 2.9l-.3-.2"/>
-                            <path d="m16.6 15 .3-.2a1.7 1.7 0 0 1 1.7 2.9l-.3.2"/>
-                            <path d="M18 13.5v1"/>
-                            <path d="M18 18.5v1"/>
-                        </svg>
-                    </button>
-                    <h1 style="margin: 0;">Главное меню</h1>
-                </div>
-                <span id="userNameDisplay" style="color: #60a5fa; font-weight: 500; font-size: 18px; white-space: nowrap;"></span>
+    <!-- РАБОЧИЙ ЭКРАН УЧИТЕЛЯ -->
+    <div id="appShell" class="app-shell" hidden>
+        <header class="topbar">
+            <div class="topbar-user">
+                <strong id="teacherNameDisplay">Учитель</strong>
+                <span id="teacherSubDisplay" class="topbar-sub">Электронный журнал</span>
+            </div>
+            <button type="button" id="logoutBtn" class="btn btn-ghost btn-sm">Выйти</button>
+        </header>
+
+        <nav class="tabbar" role="tablist">
+            <button type="button" class="tab-btn active" data-view="journalView">Журнал</button>
+            <button type="button" class="tab-btn" data-view="studentsView">Ученики</button>
+            <button type="button" class="tab-btn" data-view="loadView">Нагрузка</button>
+        </nav>
+
+        <!-- ВКЛАДКА 1: ЖУРНАЛ -->
+        <section id="journalView" class="view-section">
+            <div class="controls-bar">
+                <select id="journalClass" class="select-input" aria-label="Класс"></select>
+                <select id="journalSubject" class="select-input" aria-label="Предмет"></select>
             </div>
 
-            <!-- Сетка для плиток -->
-            <div id="tilesGrid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 20px;"></div>
-        </section>
-
-        <!-- ЭКРАН ЖУРНАЛА -->
-        <section class="main-menu-screen" id="journalScreen" hidden style="display: flex; flex-direction: column; padding: 25px 20px;">
-            
-            <!-- Шапка журнала -->
-            <div class="main-menu-header" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; width: 100%;">
-                <div style="display: flex; align-items: center; gap: 15px;">
-                    <button class="back-button" id="backFromJournal" type="button" style="margin: 0;">
-                        <span>←</span> Назад
-                    </button>
-                    <h1 style="margin: 0; font-size: 24px;">Журнал</h1>
-                </div>
-                
-                <div style="display: flex; align-items: flex-start; gap: 15px;">
-                    <div style="display:flex; align-items:center; gap:10px;">
-                        <button type="button" class="db-edit-btn" id="prevMonthBtn" style="padding:4px 10px; font-size:14px;">←</button>
-                        <span id="journalMonthTitle" style="color: #93c5fd; font-weight: 600; font-size: 16px; min-width:130px; text-align:center;"></span>
-                        <button type="button" class="db-edit-btn" id="nextMonthBtn" style="padding:4px 10px; font-size:14px;">→</button>
-                    </div>
-                    
-                    <div style="display: flex; flex-direction: column; gap: 8px; align-items: flex-end;">
-                        <select id="journalClass" class="class-modal-select" style="width: 150px; height: 40px; padding: 0 10px;">
-                            <!-- Список заполняется автоматически -->
-                        </select>
-
-                        <select id="journalSubject" class="class-modal-select" style="width: 150px; height: 40px; padding: 0 10px;">
-                            <!-- Список заполняется автоматически -->
-                        </select>
-                    </div>
-                </div>
+            <div class="month-nav">
+                <button type="button" id="prevMonthBtn" class="btn btn-icon" aria-label="Предыдущий месяц">←</button>
+                <span id="journalMonthTitle" class="month-title">Месяц</span>
+                <button type="button" id="nextMonthBtn" class="btn btn-icon" aria-label="Следующий месяц">→</button>
             </div>
 
-            <!-- Таблица журнала -->
-            <div style="overflow: auto; background: rgba(255, 255, 255, 0.02); border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.05); max-height: calc(100vh - 180px);">
-                <table id="journalTable" style="width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap;">
-                    <thead style="background: rgba(59, 130, 246, 0.1); color: #93c5fd; position: sticky; top: 0; z-index: 10;">
+            <div class="table-wrapper">
+                <table class="journal-table">
+                    <thead>
                         <tr id="journalHeadRow">
-                            <th style="padding: 12px 15px; border-bottom: 1px solid rgba(255,255,255,0.1); position: sticky; left: 0; background: #101827; z-index: 12;">Ученик</th>
+                            <th class="sticky-col">Ученик</th>
                         </tr>
                     </thead>
                     <tbody id="journalBody"></tbody>
@@ -169,66 +79,25 @@
             </div>
         </section>
 
-        <!-- ОКНО ПОДТВЕРЖДЕНИЯ СОХРАНЕНИЯ -->
-        <div class="confirm-overlay" id="saveConfirmModal" hidden>
-            <div class="confirm-card">
-                <div class="confirm-icon">?</div>
-                <h2>Сохранить профиль?</h2>
-                <p>Сохранить профиль на этом устройстве?</p>
-                <div class="confirm-buttons">
-                    <button type="button" id="confirmSaveYes">Да</button>
-                    <button type="button" id="confirmSaveNo">Нет</button>
-                </div>
+        <!-- ВКЛАДКА 2: УЧЕНИКИ (КЛАССНОЕ РУКОВОДСТВО / ВЫБРАННЫЙ КЛАСС) -->
+        <section id="studentsView" class="view-section" hidden>
+            <div class="section-head">
+                <h2 id="studentsClassTitle">Список учеников</h2>
+                <button type="button" id="sendWhatsAppBtn" class="btn btn-whatsapp btn-sm" hidden>Отчёт в WhatsApp</button>
             </div>
-        </div>
+            <div id="studentsListContainer" class="cards-list"></div>
+        </section>
 
-        <!-- ПАНЕЛЬ ПРОФИЛЯ (выезжает слева) -->
-        <div id="profileSidebar" style="
-            position: fixed; top: 0; left: -300px; width: 280px; height: 100vh;
-            background: #1e293b; border-right: 1px solid rgba(255,255,255,0.1);
-            z-index: 2500; transition: left 0.3s ease; padding: 20px;
-            display: flex; flex-direction: column; gap: 15px;
-            box-shadow: 4px 0 20px rgba(0,0,0,0.5);
-        ">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                <h3 style="margin: 0; color: white; font-size: 18px;">Мой профиль</h3>
-                <button id="closeProfileSidebar" style="background: none; border: none; color: #94a3b8; font-size: 20px; cursor: pointer;">✕</button>
+        <!-- ВКЛАДКА 3: МОЯ НАГРУЗКА -->
+        <section id="loadView" class="view-section" hidden>
+            <div class="section-head">
+                <h2>Моя нагрузка</h2>
+                <span id="totalHoursBadge" class="badge">0 ч</span>
             </div>
-            
-            <div id="sidebarUserName" style="color: #60a5fa; font-weight: 600; font-size: 16px; padding: 10px; background: rgba(59, 130, 246, 0.1); border-radius: 8px; text-align: center;"></div>
+            <div id="loadListContainer" class="cards-list"></div>
+        </section>
+    </div>
 
-            <hr style="border-color: rgba(255,255,255,0.1); width: 100%; margin: 10px 0;">
-
-            <button id="logoutBtn" type="button" style="
-                width: 100%; padding: 12px; border-radius: 8px;
-                background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3);
-                color: #f87171; font-size: 15px; font-weight: 600; cursor: pointer;
-                display: flex; align-items: center; justify-content: center; gap: 8px;
-            ">
-                🚪 Выйти из профиля
-            </button>
-        </div>
-        
-        <div id="profileOverlay" style="
-            position: fixed; inset: 0; background: rgba(0,0,0,0.5);
-            z-index: 2400; display: none; backdrop-filter: blur(3px);
-        "></div>
-        
-        <div class="custom-toast" id="customToast" role="status" aria-live="polite"></div>
-
-    </main>
-
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="script.js" defer></script>
-    
-    <script>
-        if ('serviceWorker' in navigator) {
-            window.addEventListener('load', () => {
-                navigator.serviceWorker.register('/sw.js')
-                    .then(registration => console.log('SW зарегистрирован:', registration.scope))
-                    .catch(error => console.log('Ошибка SW:', error));
-            });
-        }
-    </script>
+    <script src="script.js"></script>
 </body>
 </html>
