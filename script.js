@@ -38,6 +38,7 @@ let serverStateCache = null;
 let currentMonth = new Date().getMonth();
 let currentYear = new Date().getFullYear();
 const GROUP_LETTERS_A_TO_P = ['А', 'Б', 'В', 'Г', 'Д', 'Е', 'Ё', 'Ж', 'З', 'И', 'Й', 'К', 'Л', 'М', 'Н', 'О', 'П'];
+const GROUP_LETTERS_LOWER_A_TO_P = ['а', 'б', 'в', 'г', 'д', 'е', 'ё', 'ж', 'з', 'и', 'й', 'к', 'л', 'м', 'н', 'о', 'п'];
 const DEFAULT_LOAD_SUBJECTS = ['Математика', 'Русский язык', 'Английский язык', 'История', 'География', 'Биология', 'Физика', 'Химия', 'Информатика', 'Физкультура'];
 
 let activeDirectorySubtab = 'staff';
@@ -939,32 +940,24 @@ function openLoadPickerModal(initialPayload, onConfirm) {
         if (parts[0]) {
             const parsed = parseClassParts(parts[0]);
             if (parsed.grade) selectedGrades.add(parsed.grade);
-            if (parsed.group) selectedGroups.add(parsed.group);
+            if (parsed.group) selectedGroups.add(parsed.group.toLowerCase());
         }
     });
 
     const overlay = document.createElement('div');
     overlay.className = 'modal-sheet-overlay';
 
-    const gradesHtml = Array.from({ length: 11 }, (_, i) => {
+    const gradesSelectHtml = Array.from({ length: 11 }, (_, i) => {
         const g = String(i + 1);
-        return `
-            <label class="slot-chip" style="cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
-                <input type="checkbox" class="load-grade-chk" value="${g}" ${selectedGrades.has(g) ? 'checked' : ''}>
-                <span>${g}</span>
-            </label>
-        `;
+        return `<option value="${g}" ${selectedGrades.has(g) ? 'selected' : ''}>${g} класс</option>`;
     }).join('');
 
-    const groupsHtml = GROUP_LETTERS_A_TO_P.map(letter => `
-        <label class="slot-chip" style="cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
-            <input type="checkbox" class="load-group-chk" value="${letter}" ${selectedGroups.has(letter) ? 'checked' : ''}>
-            <span>${letter}</span>
-        </label>
-    `).join('');
+    const groupsSelectHtml = GROUP_LETTERS_LOWER_A_TO_P.map(letter =>
+        `<option value="${letter}" ${selectedGroups.has(letter) ? 'selected' : ''}>группа ${letter}</option>`
+    ).join('');
 
     const allClassOptionsHtml = Array.from({ length: 11 }, (_, i) => i + 1)
-        .flatMap(g => GROUP_LETTERS_A_TO_P.map(l => `${g}${l}`))
+        .flatMap(g => GROUP_LETTERS_LOWER_A_TO_P.map(l => `${g}${l}`))
         .map(cls => `<option value="${cls}" ${homeroomClassValue === cls ? 'selected' : ''}>${cls}</option>`)
         .join('');
 
@@ -972,14 +965,19 @@ function openLoadPickerModal(initialPayload, onConfirm) {
         <div class="modal-sheet-card">
             <div class="grade-sheet-title">Выбор учебной нагрузки</div>
 
-            <div class="field">
-                <label>1. Классы (1–11, можно несколько)</label>
-                <div id="loadGradesBox" class="selected-slots-box">${gradesHtml}</div>
-            </div>
-
-            <div class="field">
-                <label>2. Группы (А–П, можно несколько)</label>
-                <div id="loadGroupsBox" class="selected-slots-box">${groupsHtml}</div>
+            <div class="filter-bar">
+                <div class="field">
+                    <label for="loadFilterGradesSelect">1. Классы (1–11)</label>
+                    <select id="loadFilterGradesSelect" multiple size="4">
+                        ${gradesSelectHtml}
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="loadFilterGroupsSelect">2. Группы (а–п)</label>
+                    <select id="loadFilterGroupsSelect" multiple size="4">
+                        ${groupsSelectHtml}
+                    </select>
+                </div>
             </div>
 
             <div class="field">
@@ -1013,10 +1011,17 @@ function openLoadPickerModal(initialPayload, onConfirm) {
 
     document.body.appendChild(overlay);
 
+    const gradesSel = overlay.querySelector('#loadFilterGradesSelect');
+    const groupsSel = overlay.querySelector('#loadFilterGroupsSelect');
     const subjListEl = overlay.querySelector('#loadSubjectsList');
     const chipsEl = overlay.querySelector('#selectedLoadChips');
     const hrChk = overlay.querySelector('#loadHomeroomConfirmChk');
     const hrSel = overlay.querySelector('#loadHomeroomClassSelect');
+
+    const syncSetsFromSelects = () => {
+        selectedGrades = new Set(Array.from(gradesSel.selectedOptions).map(o => o.value));
+        selectedGroups = new Set(Array.from(groupsSel.selectedOptions).map(o => o.value.toLowerCase()));
+    };
 
     const renderChips = () => {
         const items = [...selectedSlots];
@@ -1033,7 +1038,7 @@ function openLoadPickerModal(initialPayload, onConfirm) {
         const groups = Array.from(selectedGroups);
 
         if (!grades.length || !groups.length) {
-            subjListEl.innerHTML = '<div class="card" style="color:#94a3b8;">Отметьте один или несколько классов (1–11) и групп (А–П), чтобы выбрать предметы и часы</div>';
+            subjListEl.innerHTML = '<div class="card" style="color:#94a3b8;">Выберите класс (1–11) и группу (а–п) в выпадающих списках, чтобы выбрать предметы и часы</div>';
             return;
         }
 
@@ -1046,17 +1051,17 @@ function openLoadPickerModal(initialPayload, onConfirm) {
         selectedSlots.forEach(sl => {
             const m = String(sl).match(/^([^\s•]+)\s*•\s*(.+?)\s*•\s*(\d+)\s*ч$/);
             if (m) {
-                existingHoursMap.set(`${m[1].toUpperCase()}|${m[2]}`, Number(m[3]) || 1);
+                existingHoursMap.set(`${m[1].toLowerCase()}|${m[2]}`, Number(m[3]) || 1);
             }
         });
 
         const rows = [];
         targetClasses.forEach(classLabel => {
             const parts = parseClassParts(classLabel);
-            const subjects = getSubjectsForGradeAndGroup(parts.grade, parts.group);
-            subjects.forEach((subj, sIdx) => {
+            const subjects = getSubjectsForGradeAndGroup(parts.grade, parts.group.toUpperCase());
+            subjects.forEach((subj) => {
                 const subjName = typeof subj === 'string' ? subj : (subj.name || '');
-                const mapKey = `${classLabel}|${subjName}`;
+                const mapKey = `${classLabel.toLowerCase()}|${subjName}`;
                 const checked = existingHoursMap.has(mapKey);
                 const hrsVal = existingHoursMap.get(mapKey) || 2;
                 rows.push(`
@@ -1075,10 +1080,10 @@ function openLoadPickerModal(initialPayload, onConfirm) {
         subjListEl.innerHTML = rows.join('');
 
         const syncCheckedToSlots = () => {
-            const activeClassSet = new Set(targetClasses);
+            const activeClassSet = new Set(targetClasses.map(c => c.toLowerCase()));
             const preservedOutside = selectedSlots.filter(sl => {
                 const m = String(sl).match(/^([^\s•]+)\s*•/);
-                return !m || !activeClassSet.has(m[1].toUpperCase());
+                return !m || !activeClassSet.has(m[1].toLowerCase());
             });
 
             const newlySelected = [];
@@ -1099,20 +1104,14 @@ function openLoadPickerModal(initialPayload, onConfirm) {
         });
     };
 
-    overlay.querySelectorAll('.load-grade-chk').forEach(chk => {
-        chk.addEventListener('change', () => {
-            if (chk.checked) selectedGrades.add(chk.value);
-            else selectedGrades.delete(chk.value);
-            renderSubjects();
-        });
+    gradesSel.addEventListener('change', () => {
+        syncSetsFromSelects();
+        renderSubjects();
     });
 
-    overlay.querySelectorAll('.load-group-chk').forEach(chk => {
-        chk.addEventListener('change', () => {
-            if (chk.checked) selectedGroups.add(chk.value);
-            else selectedGroups.delete(chk.value);
-            renderSubjects();
-        });
+    groupsSel.addEventListener('change', () => {
+        syncSetsFromSelects();
+        renderSubjects();
     });
 
     hrChk.addEventListener('change', () => {
