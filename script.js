@@ -934,6 +934,8 @@ function openLoadPickerModal(initialPayload, onConfirm) {
     let selectedGroups = new Set();
     let homeroomEnabled = Boolean(initObj.homeroomClass);
     let homeroomClassValue = initObj.homeroomClass || '';
+    let gradesDropdownOpen = false;
+    let groupsDropdownOpen = false;
 
     selectedSlots.forEach(sl => {
         const parts = String(sl).split('•').map(p => p.trim());
@@ -947,54 +949,168 @@ function openLoadPickerModal(initialPayload, onConfirm) {
     const overlay = document.createElement('div');
     overlay.className = 'modal-sheet-overlay';
 
-    const gradesSelectHtml = Array.from({ length: 11 }, (_, i) => {
+   let selectedClassCombos = new Set();
+    let hrFilterGrade = '';
+    let hrFilterGroup = '';
+
+    const initHrParts = parseClassParts(homeroomClassValue);
+    if (initHrParts.grade) hrFilterGrade = initHrParts.grade;
+    if (initHrParts.group) hrFilterGroup = initHrParts.group.toUpperCase();
+
+    const editingPersonKey = normalizePersonKey(
+        document.getElementById('newProfileFirstName')?.value || '',
+        document.getElementById('newProfileLastName')?.value || ''
+    );
+
+    const occupiedSubjectHours = new Map();
+    const occupiedHomeroomClasses = new Set();
+
+    getNormalizedStaffDirectory().forEach(st => {
+        if (!st) return;
+        const stKey = normalizePersonKey(st.first_name || '', st.last_name || '');
+        const isSelf = editingPersonKey && editingPersonKey !== '|' && stKey === editingPersonKey;
+        if (isSelf) return;
+
+        const stHrClass = String(st.homeroomClass || st.homeroom_class || '').trim();
+        if (stHrClass) {
+            const parsedHr = parseClassParts(stHrClass);
+            if (parsedHr.grade && parsedHr.group) {
+                occupiedHomeroomClasses.add(`${parsedHr.grade}${parsedHr.group.toUpperCase()}`);
+            }
+        }
+
+        const stSlots = Array.isArray(st.loadSlots) ? st.loadSlots : (Array.isArray(st.load_slots) ? st.load_slots : []);
+        stSlots.forEach(sl => {
+            const m = String(sl).match(/^([^\s•]+)\s*•\s*(.+?)\s*•\s*(\d+)\s*ч$/);
+            if (!m) return;
+            const p = parseClassParts(m[1]);
+            const normCls = p.grade && p.group ? `${p.grade}${p.group.toUpperCase()}` : m[1].trim().toUpperCase();
+            const subjName = m[2].trim();
+            const hrs = Number(m[3]) || 0;
+            const mapKey = `${normCls}|${subjName}`;
+            occupiedSubjectHours.set(mapKey, (occupiedSubjectHours.get(mapKey) || 0) + hrs);
+        });
+    });
+
+    selectedSlots.forEach(sl => {
+        const parts = String(sl).split('•').map(p => p.trim());
+        if (parts[0]) {
+            const parsed = parseClassParts(parts[0]);
+            if (parsed.grade) selectedGrades.add(parsed.grade);
+            if (parsed.grade && parsed.group) {
+                selectedClassCombos.add(`${parsed.grade}${parsed.group.toUpperCase()}`);
+            }
+        }
+    });
+
+    const gradesItemsHtml = Array.from({ length: 11 }, (_, i) => {
         const g = String(i + 1);
-        return `<option value="${g}" ${selectedGrades.has(g) ? 'selected' : ''}>${g} класс</option>`;
+        return `
+            <label style="display:inline-flex; align-items:center; gap:5px; padding:4px 8px; border-radius:8px; background:var(--surface-2); border:1px solid var(--border); font-size:12px; cursor:pointer; margin:0;">
+                <input type="checkbox" class="load-grade-chk" value="${g}" ${selectedGrades.has(g) ? 'checked' : ''} style="width:14px; height:14px;">
+                <span>${g}</span>
+            </label>
+        `;
     }).join('');
 
-    const groupsSelectHtml = GROUP_LETTERS_LOWER_A_TO_P.map(letter =>
-        `<option value="${letter}" ${selectedGroups.has(letter) ? 'selected' : ''}>группа ${letter}</option>`
+    const buildGroupsItemsHtml = () => {
+        const grades = Array.from(selectedGrades).sort((a, b) => Number(a) - Number(b));
+        if (!grades.length) {
+            return '<span class="item-meta" style="font-size:12px;">Сначала выберите цифру класса</span>';
+        }
+        return grades.flatMap(g =>
+            GROUP_LETTERS_A_TO_P.map(letter => {
+                const combo = `${g}${letter}`;
+                const checked = selectedClassCombos.has(combo);
+                return `
+                    <label style="display:inline-flex; align-items:center; gap:5px; padding:4px 8px; border-radius:8px; background:var(--surface-2); border:1px solid var(--border); font-size:12px; cursor:pointer; margin:0;">
+                        <input type="checkbox" class="load-group-chk" value="${combo}" ${checked ? 'checked' : ''} style="width:14px; height:14px;">
+                        <span>${combo}</span>
+                    </label>
+                `;
+            })
+        ).join('');
+    };
+
+    const hrGradesOptionsHtml = Array.from({ length: 11 }, (_, i) => {
+        const g = String(i + 1);
+        return `<option value="${g}" ${hrFilterGrade === g ? 'selected' : ''}>${g}</option>`;
+    }).join('');
+
+    const hrGroupsOptionsHtml = GROUP_LETTERS_A_TO_P.map(letter =>
+        `<option value="${letter}" ${hrFilterGroup === letter ? 'selected' : ''}>${letter}</option>`
     ).join('');
 
-    const allClassOptionsHtml = Array.from({ length: 11 }, (_, i) => i + 1)
-        .flatMap(g => GROUP_LETTERS_LOWER_A_TO_P.map(l => `${g}${l}`))
-        .map(cls => `<option value="${cls}" ${homeroomClassValue === cls ? 'selected' : ''}>${cls}</option>`)
-        .join('');
+    const buildHrClassOptionsHtml = (gradeFilter, groupFilter, currentVal) => {
+        const normalizedCurrent = (() => {
+            const p = parseClassParts(currentVal);
+            return p.grade && p.group ? `${p.grade}${p.group.toUpperCase()}` : '';
+        })();
+        const list = Array.from({ length: 11 }, (_, i) => i + 1)
+            .flatMap(g => GROUP_LETTERS_A_TO_P.map(l => `${g}${l}`))
+            .filter(cls => {
+                if (occupiedHomeroomClasses.has(cls) && cls !== normalizedCurrent) return false;
+                const p = parseClassParts(cls);
+                if (gradeFilter && p.grade !== gradeFilter) return false;
+                if (groupFilter && p.group !== groupFilter) return false;
+                return true;
+            });
+        return `<option value="">Выберите класс</option>` + list.map(cls =>
+            `<option value="${cls}" ${normalizedCurrent === cls ? 'selected' : ''}>${cls}</option>`
+        ).join('');
+    };
 
     overlay.innerHTML = `
-        <div class="modal-sheet-card">
+        <div class="modal-sheet-card" style="margin:auto; border-radius:18px; max-height:84dvh;">
             <div class="grade-sheet-title">Выбор учебной нагрузки</div>
 
             <div class="filter-bar">
                 <div class="field">
-                    <label for="loadFilterGradesSelect">1. Классы (1–11)</label>
-                    <select id="loadFilterGradesSelect" multiple size="4">
-                        ${gradesSelectHtml}
-                    </select>
+                    <label for="toggleLoadGradesBtn">1. Классы (1–11)</label>
+                    <button type="button" id="toggleLoadGradesBtn" class="btn btn-ghost btn-full" style="justify-content:space-between; border:1px solid var(--border);">
+                        <span id="loadGradesBtnText">Выберите классы</span>
+                        <span>▾</span>
+                    </button>
+                    <div id="loadGradesDropdown" class="selected-slots-box" style="padding:8px; border-radius:10px; background:var(--surface); border:1px solid var(--border); max-height:112px; overflow-y:auto;" hidden>
+                        ${gradesItemsHtml}
+                    </div>
                 </div>
                 <div class="field">
-                    <label for="loadFilterGroupsSelect">2. Группы (а–п)</label>
-                    <select id="loadFilterGroupsSelect" multiple size="4">
-                        ${groupsSelectHtml}
-                    </select>
+                    <label for="toggleLoadGroupsBtn">2. группы (А–П)</label>
+                    <button type="button" id="toggleLoadGroupsBtn" class="btn btn-ghost btn-full" style="justify-content:space-between; border:1px solid var(--border);">
+                        <span id="loadGroupsBtnText">Выберите группы</span>
+                        <span>▾</span>
+                    </button>
+                    <div id="loadGroupsDropdown" class="selected-slots-box" style="padding:8px; border-radius:10px; background:var(--surface); border:1px solid var(--border); max-height:112px; overflow-y:auto;" hidden>
+                        ${buildGroupsItemsHtml()}
+                    </div>
                 </div>
             </div>
 
             <div class="field">
-                <label>3. Предметы и часы</label>
-                <div id="loadSubjectsList" class="cards-list" style="max-height:220px; overflow-y:auto;"></div>
+                <label style="font-size:12px;">3. Предметы и часы</label>
+                <div id="loadSubjectsList" class="cards-list" style="max-height:132px; overflow-y:auto; font-size:12px; gap:6px;"></div>
             </div>
 
-            <div class="field">
-                <label>4. Классное руководство</label>
-                <div class="load-option-card" style="flex-direction:column; align-items:stretch; gap:8px;">
-                    <label style="display:flex; align-items:center; gap:8px; margin:0; cursor:pointer;">
-                        <input type="checkbox" id="loadHomeroomConfirmChk" ${homeroomEnabled ? 'checked' : ''} style="width:20px; height:20px;">
-                        <span><strong>Подтвердить классное руководство</strong></span>
+            <div class="field" style="margin-bottom:8px;">
+                <label style="font-size:12px; margin-bottom:4px;">4. Классное руководство</label>
+                <div class="load-option-card" style="flex-direction:column; align-items:stretch; gap:6px; padding:8px 10px;">
+                    <label style="display:flex; align-items:center; gap:6px; margin:0; cursor:pointer; font-size:12px;">
+                        <input type="checkbox" id="loadHomeroomConfirmChk" ${homeroomEnabled ? 'checked' : ''} style="width:15px; height:15px;">
+                        <span><strong>Классное руководство</strong></span>
                     </label>
-                    <select id="loadHomeroomClassSelect" ${homeroomEnabled ? '' : 'disabled'}>
-                        <option value="">Выберите класс для классного руководства</option>
-                        ${allClassOptionsHtml}
+                    <div class="filter-bar" style="gap:6px;">
+                        <select id="loadHrGradeFilter" ${homeroomEnabled ? '' : 'disabled'} style="padding:5px 6px; font-size:12px;" aria-label="Фильтр класса">
+                            <option value="">Класс</option>
+                            ${hrGradesOptionsHtml}
+                        </select>
+                        <select id="loadHrGroupFilter" ${homeroomEnabled ? '' : 'disabled'} style="padding:5px 6px; font-size:12px;" aria-label="Фильтр группы">
+                            <option value="">Группа</option>
+                            ${hrGroupsOptionsHtml}
+                        </select>
+                    </div>
+                    <select id="loadHomeroomClassSelect" ${homeroomEnabled ? '' : 'disabled'} style="padding:6px 8px; font-size:12px;">
+                        ${buildHrClassOptionsHtml(hrFilterGrade, hrFilterGroup, homeroomClassValue)}
                     </select>
                 </div>
             </div>
@@ -1011,16 +1127,37 @@ function openLoadPickerModal(initialPayload, onConfirm) {
 
     document.body.appendChild(overlay);
 
-    const gradesSel = overlay.querySelector('#loadFilterGradesSelect');
-    const groupsSel = overlay.querySelector('#loadFilterGroupsSelect');
+    const toggleGradesBtn = overlay.querySelector('#toggleLoadGradesBtn');
+    const toggleGroupsBtn = overlay.querySelector('#toggleLoadGroupsBtn');
+    const gradesDropdown = overlay.querySelector('#loadGradesDropdown');
+    const groupsDropdown = overlay.querySelector('#loadGroupsDropdown');
+    const gradesBtnText = overlay.querySelector('#loadGradesBtnText');
+    const groupsBtnText = overlay.querySelector('#loadGroupsBtnText');
     const subjListEl = overlay.querySelector('#loadSubjectsList');
     const chipsEl = overlay.querySelector('#selectedLoadChips');
     const hrChk = overlay.querySelector('#loadHomeroomConfirmChk');
+    const hrGradeSel = overlay.querySelector('#loadHrGradeFilter');
+    const hrGroupSel = overlay.querySelector('#loadHrGroupFilter');
     const hrSel = overlay.querySelector('#loadHomeroomClassSelect');
 
-    const syncSetsFromSelects = () => {
-        selectedGrades = new Set(Array.from(gradesSel.selectedOptions).map(o => o.value));
-        selectedGroups = new Set(Array.from(groupsSel.selectedOptions).map(o => o.value.toLowerCase()));
+    const bindGroupCheckboxes = () => {
+        groupsDropdown.querySelectorAll('.load-group-chk').forEach(chk => {
+            chk.addEventListener('change', () => {
+                if (chk.checked) selectedClassCombos.add(chk.value);
+                else selectedClassCombos.delete(chk.value);
+                renderSubjects();
+            });
+        });
+    };
+
+    const updateFilterButtonLabels = () => {
+        const gArr = Array.from(selectedGrades).sort((a, b) => Number(a) - Number(b));
+        const activeCombos = Array.from(selectedClassCombos).filter(c => {
+            const p = parseClassParts(c);
+            return selectedGrades.has(p.grade);
+        });
+        gradesBtnText.textContent = gArr.length ? `Классы: ${gArr.join(', ')}` : 'Выберите классы';
+        groupsBtnText.textContent = activeCombos.length ? `группы: ${activeCombos.join(', ')}` : 'Выберите группы';
     };
 
     const renderChips = () => {
@@ -1033,65 +1170,86 @@ function openLoadPickerModal(initialPayload, onConfirm) {
             : '<span class="item-meta">Нагрузка пока не выбрана</span>';
     };
 
-    const renderSubjects = () => {
-        const grades = Array.from(selectedGrades);
-        const groups = Array.from(selectedGroups);
+    const getMaxAllowedHours = (normCls, subjName) => {
+        const cfgHours = serverStateCache?.schoolConfig?.hoursByClassSubject || {};
+        const rawCap = cfgHours[`${normCls}|${subjName}`] ?? cfgHours[normCls];
+        const capNum = Number(rawCap);
+        if (!Number.isFinite(capNum) || capNum <= 0) return 36;
+        const alreadyUsed = occupiedSubjectHours.get(`${normCls}|${subjName}`) || 0;
+        return Math.max(0, capNum - alreadyUsed);
+    };
 
-        if (!grades.length || !groups.length) {
-            subjListEl.innerHTML = '<div class="card" style="color:#94a3b8;">Выберите класс (1–11) и группу (а–п) в выпадающих списках, чтобы выбрать предметы и часы</div>';
+    const renderSubjects = () => {
+        updateFilterButtonLabels();
+        const targetClasses = Array.from(selectedClassCombos).filter(c => {
+            const p = parseClassParts(c);
+            return selectedGrades.has(p.grade);
+        });
+
+        if (!selectedGrades.size || !targetClasses.length) {
+            subjListEl.innerHTML = '<div class="card" style="color:#94a3b8; padding:8px; font-size:12px;">Выберите цифру класса и нужные группы (например, 7А, 7Б), чтобы увидеть предметы и часы</div>';
             return;
         }
-
-        const targetClasses = [];
-        grades.forEach(g => {
-            groups.forEach(l => targetClasses.push(`${g}${l}`));
-        });
 
         const existingHoursMap = new Map();
         selectedSlots.forEach(sl => {
             const m = String(sl).match(/^([^\s•]+)\s*•\s*(.+?)\s*•\s*(\d+)\s*ч$/);
             if (m) {
-                existingHoursMap.set(`${m[1].toLowerCase()}|${m[2]}`, Number(m[3]) || 1);
+                existingHoursMap.set(`${m[1].toUpperCase()}|${m[2]}`, Number(m[3]) || 1);
             }
         });
 
         const rows = [];
         targetClasses.forEach(classLabel => {
             const parts = parseClassParts(classLabel);
-            const subjects = getSubjectsForGradeAndGroup(parts.grade, parts.group.toUpperCase());
+            const normCls = parts.grade && parts.group ? `${parts.grade}${parts.group.toUpperCase()}` : classLabel.toUpperCase();
+            const displayLabel = `${parts.grade}${parts.group.toLowerCase()}`;
+            const subjects = getSubjectsForGradeAndGroup(parts.grade, parts.group);
             subjects.forEach((subj) => {
                 const subjName = typeof subj === 'string' ? subj : (subj.name || '');
-                const mapKey = `${classLabel.toLowerCase()}|${subjName}`;
+                const mapKey = `${normCls}|${subjName}`;
+                const remHours = getMaxAllowedHours(normCls, subjName);
+                if (remHours <= 0) return;
+
                 const checked = existingHoursMap.has(mapKey);
-                const hrsVal = existingHoursMap.get(mapKey) || 2;
+                const hrsVal = Math.min(remHours, existingHoursMap.get(mapKey) || 2);
                 rows.push(`
-                    <div class="load-option-card">
-                        <label style="display:flex; align-items:center; gap:8px; margin:0; cursor:pointer; flex:1;">
-                            <input type="checkbox" class="load-subj-check" data-cls="${classLabel}" data-subj="${subjName}" ${checked ? 'checked' : ''} style="width:20px; height:20px;">
-                            <span><strong>${classLabel}</strong> • ${subjName}</span>
+                    <div class="load-option-card" style="padding:6px 8px; gap:6px;">
+                        <label style="display:flex; align-items:center; gap:6px; margin:0; cursor:pointer; flex:1; font-size:12px;">
+                            <input type="checkbox" class="load-subj-check" data-cls="${displayLabel}" data-subj="${subjName}" ${checked ? 'checked' : ''} style="width:15px; height:15px;">
+                            <span><strong>${displayLabel}</strong> • ${subjName}</span>
                         </label>
-                        <input type="number" min="1" max="36" class="load-subj-hours" data-cls="${classLabel}" data-subj="${subjName}" value="${hrsVal}" aria-label="Часы">
-                        <span class="item-meta">ч</span>
+                        <input type="number" min="1" max="${remHours}" class="load-subj-hours" data-cls="${displayLabel}" data-subj="${subjName}" value="${hrsVal}" aria-label="Часы" style="width:48px; padding:4px 6px; font-size:12px;">
+                        <span class="item-meta" style="font-size:11px;">ч</span>
                     </div>
                 `);
             });
         });
 
-        subjListEl.innerHTML = rows.join('');
+        subjListEl.innerHTML = rows.length
+            ? rows.join('')
+            : '<div class="card" style="color:#94a3b8; padding:8px; font-size:12px;">Для выбранных классов и групп свободных предметов и часов не осталось</div>';
 
         const syncCheckedToSlots = () => {
-            const activeClassSet = new Set(targetClasses.map(c => c.toLowerCase()));
+            const activeClassSet = new Set(targetClasses.map(c => c.toUpperCase()));
             const preservedOutside = selectedSlots.filter(sl => {
                 const m = String(sl).match(/^([^\s•]+)\s*•/);
-                return !m || !activeClassSet.has(m[1].toLowerCase());
+                return !m || !activeClassSet.has(m[1].toUpperCase());
             });
 
             const newlySelected = [];
             subjListEl.querySelectorAll('.load-subj-check:checked').forEach(chk => {
                 const clsLabel = chk.dataset.cls;
                 const subjName = chk.dataset.subj;
+                const p = parseClassParts(clsLabel);
+                const normCls = p.grade && p.group ? `${p.grade}${p.group.toUpperCase()}` : clsLabel.toUpperCase();
+                const remHours = getMaxAllowedHours(normCls, subjName);
+                if (remHours <= 0) return;
+
                 const hrsInput = subjListEl.querySelector(`.load-subj-hours[data-cls="${clsLabel}"][data-subj="${subjName}"]`);
-                const hrs = Math.max(1, Number(hrsInput?.value) || 1);
+                const rawHrs = Math.max(1, Number(hrsInput?.value) || 1);
+                const hrs = Math.min(remHours, rawHrs);
+                if (hrsInput && Number(hrsInput.value) !== hrs) hrsInput.value = hrs;
                 newlySelected.push(`${clsLabel} • ${subjName} • ${hrs} ч`);
             });
 
@@ -1104,14 +1262,68 @@ function openLoadPickerModal(initialPayload, onConfirm) {
         });
     };
 
-    gradesSel.addEventListener('change', () => {
-        syncSetsFromSelects();
-        renderSubjects();
+    const refreshHrClassOptions = () => {
+        const currentVal = hrSel.value;
+        hrSel.innerHTML = buildHrClassOptionsHtml(hrFilterGrade, hrFilterGroup, currentVal);
+        if (currentVal && !Array.from(hrSel.options).some(o => o.value === currentVal)) {
+            hrSel.value = '';
+        }
+        renderChips();
+    };
+
+    toggleGradesBtn.addEventListener('click', () => {
+        gradesDropdownOpen = !gradesDropdownOpen;
+        gradesDropdown.hidden = !gradesDropdownOpen;
     });
 
-    groupsSel.addEventListener('change', () => {
-        syncSetsFromSelects();
-        renderSubjects();
+    toggleGroupsBtn.addEventListener('click', () => {
+        groupsDropdownOpen = !groupsDropdownOpen;
+        groupsDropdown.hidden = !groupsDropdownOpen;
+    });
+
+    overlay.querySelectorAll('.load-grade-chk').forEach(chk => {
+        chk.addEventListener('change', () => {
+            if (chk.checked) selectedGrades.add(chk.value);
+            else {
+                selectedGrades.delete(chk.value);
+                Array.from(selectedClassCombos).forEach(combo => {
+                    if (parseClassParts(combo).grade === chk.value) {
+                        selectedClassCombos.delete(combo);
+                    }
+                });
+            }
+            groupsDropdown.innerHTML = buildGroupsItemsHtml();
+            bindGroupCheckboxes();
+            renderSubjects();
+        });
+    });
+
+    bindGroupCheckboxes();
+
+    hrGradeSel.addEventListener('change', () => {
+        hrFilterGrade = hrGradeSel.value;
+        refreshHrClassOptions();
+    });
+
+    hrGroupSel.addEventListener('change', () => {
+        hrFilterGroup = hrGroupSel.value;
+        refreshHrClassOptions();
+    });
+
+    hrChk.addEventListener('change', () => {
+        homeroomEnabled = hrChk.checked;
+        hrGradeSel.disabled = !homeroomEnabled;
+        hrGroupSel.disabled = !homeroomEnabled;
+        hrSel.disabled = !homeroomEnabled;
+        if (!homeroomEnabled) {
+            hrFilterGrade = '';
+            hrFilterGroup = '';
+            hrGradeSel.value = '';
+            hrGroupSel.value = '';
+            hrSel.value = '';
+            refreshHrClassOptions();
+        }
+        renderChips();
     });
 
     hrChk.addEventListener('change', () => {
