@@ -103,13 +103,17 @@ async function persistFullAppStateToServer(nextPayload = null) {
     const normalized = normalizeFullAppState(nextPayload || serverStateCache || {});
     serverStateCache = normalized;
     try {
-        await supabaseClient
+        const { error } = await supabaseClient
             .from(SERVER_STORAGE_TABLE)
             .upsert({
                 id: SERVER_STATE_ROW_ID,
                 payload: normalized,
                 updated_at: new Date().toISOString()
             }, { onConflict: 'id' });
+        if (error) {
+            console.error('Ошибка записи состояния в Supabase:', error);
+            showToast('Не удалось сохранить на сервер');
+        }
     } catch (err) {
         console.error('Ошибка сохранения состояния на сервер:', err);
         showToast('Ошибка сохранения на сервер');
@@ -119,11 +123,15 @@ async function persistFullAppStateToServer(nextPayload = null) {
 
 async function syncServerState() {
     try {
-        const { data } = await supabaseClient
+        const { data, error } = await supabaseClient
             .from(SERVER_STORAGE_TABLE)
             .select('payload')
             .eq('id', SERVER_STATE_ROW_ID)
             .maybeSingle();
+
+        if (error) {
+            console.error('Ошибка чтения состояния из Supabase:', error);
+        }
 
         if (data && data.payload && typeof data.payload === 'object') {
             serverStateCache = normalizeFullAppState(data.payload);
@@ -186,9 +194,11 @@ function getTeacherAssignments() {
 ======================================== */
 
 function getSavedProfiles() {
+    let localList = [];
+    try { localList = JSON.parse(localStorage.getItem(SAVED_PROFILES_KEY)) || []; } catch { localList = []; }
     const cloudList = Array.isArray(serverStateCache?.savedProfiles) ? serverStateCache.savedProfiles : [];
     const staffList = Array.isArray(serverStateCache?.extraDb?.staffNotes) ? serverStateCache.extraDb.staffNotes : [];
-    const merged = [...cloudList];
+    const merged = [...localList, ...cloudList];
 
     staffList.forEach(acc => {
         if (!acc) return;
@@ -223,14 +233,52 @@ function getSavedProfiles() {
     return merged;
 }
 
-async function saveProfileLocally(profile, password) {
-    const current = normalizeFullAppState(serverStateCache || {});
-    const list = Array.isArray(current.savedProfiles) ? [...current.savedProfiles] : [];
-    const staffNotes = Array.isArray(current.extraDb?.staffNotes) ? [...current.extraDb.staffNotes] : [];
+function showSaveLoginCredentialsModal(fullName, password) {
+    return new Promise((resolve) => {
+        document.querySelectorAll('.save-login-modal-overlay').forEach(el => el.remove());
 
+        const overlay = document.createElement('div');
+        overlay.className = 'grade-sheet-overlay save-login-modal-overlay';
+        overlay.innerHTML = `
+            <div class="grade-sheet">
+                <div class="grade-sheet-title">Сохранить данные профиля для входа?</div>
+                <div class="item-meta" style="margin-bottom:14px;">
+                    Профиль: <strong>${fullName}</strong>${password ? ` • Пароль: <strong>${password}</strong>` : ''}
+                </div>
+                <button type="button" id="confirmSaveLoginBtn" class="btn btn-primary btn-full">Сохранить данные для входа</button>
+                <button type="button" id="skipSaveLoginBtn" class="btn btn-ghost btn-full">Не сохранять</button>
+            </div>
+        `;
+
+        document.body.appendChild(overlay);
+
+        const finish = (accepted) => {
+            overlay.remove();
+            resolve(accepted);
+        };
+
+        overlay.querySelector('#confirmSaveLoginBtn').onclick = () => finish(true);
+        overlay.querySelector('#skipSaveLoginBtn').onclick = () => finish(false);
+        overlay.addEventListener('click', (e) => {
+            if (e.target === overlay) finish(false);
+        });
+    });
+}
+
+async function saveProfileLocally(profile, password, skipConfirm = false) {
     const firstName = (profile.first_name || '').trim();
     const lastName = (profile.last_name || '').trim();
     const fullName = `${lastName} ${firstName}`.trim();
+    const passClean = String(password || profile.password || '').trim();
+
+    if (!skipConfirm && fullName) {
+        const confirmed = await showSaveLoginCredentialsModal(fullName, passClean);
+        if (!confirmed) return;
+    }
+
+    const current = normalizeFullAppState(serverStateCache || {});
+    const list = Array.isArray(current.savedProfiles) ? [...current.savedProfiles] : [];
+    const staffNotes = Array.isArray(current.extraDb?.staffNotes) ? [...current.extraDb.staffNotes] : [];
     const role = isDirectorAdminProfile(profile) ? 'director' : (profile.role || 'teacher');
     const personKey = normalizePersonKey(firstName, lastName);
 
@@ -240,7 +288,7 @@ async function saveProfileLocally(profile, password) {
         first_name: firstName,
         last_name: lastName,
         role,
-        password: String(password || profile.password || '').trim(),
+        password: passClean,
         homeroomClass: profile.homeroom_class || profile.homeroomClass || '',
         loadSlots: Array.isArray(profile.load_slots) ? profile.load_slots : (Array.isArray(profile.loadSlots) ? profile.loadSlots : [])
     };
@@ -965,6 +1013,17 @@ function openLoadPickerModal(initialPayload, onConfirm) {
     const occupiedSubjectHours = new Map();
     const occupiedHomeroomClasses = new Set();
 
+    const registerOccupiedSlot = (sl) => {
+        const m = String(sl).match(/^([^\s•]+)\s*•\s*(.+?)\s*•\s*(\d+)\s*ч$/);
+        if (!m) return;
+        const p = parseClassParts(m[1]);
+        const normCls = p.grade && p.group ? `${p.grade}${p.group.toUpperCase()}` : m[1].trim().toUpperCase();
+        const subjName = m[2].trim();
+        const hrs = Number(m[3]) || 0;
+        const mapKey = `${normCls}|${subjName}`;
+        occupiedSubjectHours.set(mapKey, (occupiedSubjectHours.get(mapKey) || 0) + hrs);
+    };
+
     getNormalizedStaffDirectory().forEach(st => {
         if (!st) return;
         const stKey = normalizePersonKey(st.first_name || '', st.last_name || '');
@@ -980,16 +1039,26 @@ function openLoadPickerModal(initialPayload, onConfirm) {
         }
 
         const stSlots = Array.isArray(st.loadSlots) ? st.loadSlots : (Array.isArray(st.load_slots) ? st.load_slots : []);
-        stSlots.forEach(sl => {
-            const m = String(sl).match(/^([^\s•]+)\s*•\s*(.+?)\s*•\s*(\d+)\s*ч$/);
-            if (!m) return;
-            const p = parseClassParts(m[1]);
-            const normCls = p.grade && p.group ? `${p.grade}${p.group.toUpperCase()}` : m[1].trim().toUpperCase();
-            const subjName = m[2].trim();
-            const hrs = Number(m[3]) || 0;
-            const mapKey = `${normCls}|${subjName}`;
-            occupiedSubjectHours.set(mapKey, (occupiedSubjectHours.get(mapKey) || 0) + hrs);
-        });
+        stSlots.forEach(registerOccupiedSlot);
+    });
+
+    const allSavedProfiles = Array.isArray(serverStateCache?.savedProfiles) ? serverStateCache.savedProfiles : [];
+    allSavedProfiles.forEach(pr => {
+        if (!pr) return;
+        const prKey = normalizePersonKey(pr.first_name || '', pr.last_name || '');
+        const isSelf = editingPersonKey && editingPersonKey !== '|' && prKey === editingPersonKey;
+        if (isSelf) return;
+
+        const prHrClass = String(pr.homeroomClass || pr.homeroom_class || '').trim();
+        if (prHrClass) {
+            const parsedHr = parseClassParts(prHrClass);
+            if (parsedHr.grade && parsedHr.group) {
+                occupiedHomeroomClasses.add(`${parsedHr.grade}${parsedHr.group.toUpperCase()}`);
+            }
+        }
+
+        const prSlots = Array.isArray(pr.loadSlots) ? pr.loadSlots : (Array.isArray(pr.load_slots) ? pr.load_slots : []);
+        prSlots.forEach(registerOccupiedSlot);
     });
 
     selectedSlots.forEach(sl => {
@@ -1174,8 +1243,10 @@ function openLoadPickerModal(initialPayload, onConfirm) {
         const cfgHours = serverStateCache?.schoolConfig?.hoursByClassSubject || {};
         const rawCap = cfgHours[`${normCls}|${subjName}`] ?? cfgHours[normCls];
         const capNum = Number(rawCap);
-        if (!Number.isFinite(capNum) || capNum <= 0) return 36;
         const alreadyUsed = occupiedSubjectHours.get(`${normCls}|${subjName}`) || 0;
+        if (!Number.isFinite(capNum) || capNum <= 0) {
+            return alreadyUsed > 0 ? Math.max(0, 36 - alreadyUsed) : 36;
+        }
         return Math.max(0, capNum - alreadyUsed);
     };
 
@@ -1208,6 +1279,7 @@ function openLoadPickerModal(initialPayload, onConfirm) {
             subjects.forEach((subj) => {
                 const subjName = typeof subj === 'string' ? subj : (subj.name || '');
                 const mapKey = `${normCls}|${subjName}`;
+                const alreadyUsed = occupiedSubjectHours.get(mapKey) || 0;
                 const remHours = getMaxAllowedHours(normCls, subjName);
                 if (remHours <= 0) return;
 
@@ -1217,7 +1289,7 @@ function openLoadPickerModal(initialPayload, onConfirm) {
                     <div class="load-option-card" style="padding:6px 8px; gap:6px;">
                         <label style="display:flex; align-items:center; gap:6px; margin:0; cursor:pointer; flex:1; font-size:12px;">
                             <input type="checkbox" class="load-subj-check" data-cls="${displayLabel}" data-subj="${subjName}" ${checked ? 'checked' : ''} style="width:15px; height:15px;">
-                            <span><strong>${displayLabel}</strong> • ${subjName}</span>
+                            <span><strong>${displayLabel}</strong> • ${subjName}${alreadyUsed > 0 ? ` <span class="item-meta">(занято ${alreadyUsed}ч)</span>` : ''}</span>
                         </label>
                         <input type="number" min="1" max="${remHours}" class="load-subj-hours" data-cls="${displayLabel}" data-subj="${subjName}" value="${hrsVal}" aria-label="Часы" style="width:48px; padding:4px 6px; font-size:12px;">
                         <span class="item-meta" style="font-size:11px;">ч</span>
@@ -1350,14 +1422,15 @@ function openLoadPickerModal(initialPayload, onConfirm) {
     overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
 }
 
-function openAddProfileSheet(category) {
+function openAddProfileSheet(category, existingStaff = null) {
     document.querySelectorAll('.grade-sheet-overlay').forEach(el => el.remove());
 
-    let selectedLoadSlots = [];
-    let selectedHomeroomClass = '';
+    const isEditingStaff = category === 'staff' && Boolean(existingStaff);
+    let selectedLoadSlots = isEditingStaff && Array.isArray(existingStaff.loadSlots) ? [...existingStaff.loadSlots] : [];
+    let selectedHomeroomClass = isEditingStaff ? (existingStaff.homeroomClass || '') : '';
 
     const titles = {
-        staff: 'Добавить сотрудника',
+        staff: isEditingStaff ? 'Редактировать сотрудника' : 'Добавить сотрудника',
         students: 'Добавить учащегося',
         parents: 'Добавить родителя'
     };
@@ -1366,10 +1439,11 @@ function openAddProfileSheet(category) {
         ? `
             <div class="field">
                 <label for="newProfileRole">Должность</label>
-                <select id="newProfileRole">
-                    <option value="teacher">Учитель</option>
-                    <option value="deputy">Завуч</option>
-                    <option value="staff">Техперсонал</option>
+                <select id="newProfileRole" ${isEditingStaff && isDirectorAdminProfile(existingStaff) ? 'disabled' : ''}>
+                    <option value="teacher" ${existingStaff?.role === 'teacher' ? 'selected' : ''}>Учитель</option>
+                    <option value="deputy" ${existingStaff?.role === 'deputy' ? 'selected' : ''}>Завуч</option>
+                    <option value="staff" ${existingStaff?.role === 'staff' ? 'selected' : ''}>Техперсонал</option>
+                    ${isEditingStaff && isDirectorAdminProfile(existingStaff) ? '<option value="director" selected>Директор</option>' : ''}
                 </select>
             </div>
             <div class="field" id="staffLoadFieldWrap">
@@ -1382,7 +1456,7 @@ function openAddProfileSheet(category) {
             </div>
             <div class="field">
                 <label for="newProfilePassword">Пароль для входа</label>
-                <input type="text" id="newProfilePassword" placeholder="Например, 123456">
+                <input type="text" id="newProfilePassword" placeholder="Например, 123456" value="${existingStaff?.password || ''}">
             </div>
         `
         : category === 'students'
@@ -1415,15 +1489,15 @@ function openAddProfileSheet(category) {
             <form id="addProfileForm" class="stack-form">
                 <div class="field">
                     <label for="newProfileLastName">Фамилия</label>
-                    <input type="text" id="newProfileLastName" placeholder="Фамилия" required>
+                    <input type="text" id="newProfileLastName" placeholder="Фамилия" value="${existingStaff?.last_name || ''}" required>
                 </div>
                 <div class="field">
                     <label for="newProfileFirstName">Имя</label>
-                    <input type="text" id="newProfileFirstName" placeholder="Имя" required>
+                    <input type="text" id="newProfileFirstName" placeholder="Имя" value="${existingStaff?.first_name || ''}" required>
                 </div>
                 <div class="field">
                     <label for="newProfilePhone">Телефон</label>
-                    <input type="tel" id="newProfilePhone" placeholder="+992...">
+                    <input type="tel" id="newProfilePhone" placeholder="+992..." value="${existingStaff?.phone || ''}">
                 </div>
                 ${roleSelectHtml}
                 <button type="submit" id="saveNewProfileBtn" class="btn btn-primary btn-full">Сохранить на сервере</button>
@@ -1440,29 +1514,34 @@ function openAddProfileSheet(category) {
         const summaryText = overlay.querySelector('#staffLoadSummaryText');
         const previewChips = overlay.querySelector('#staffLoadPreviewChips');
 
-        const toggleLoadFieldByRole = () => {
-            const roleVal = roleSel.value;
-            const allowed = roleVal === 'teacher' || roleVal === 'deputy';
-            loadWrap.hidden = !allowed;
-            if (!allowed) {
-                selectedLoadSlots = [];
-                previewChips.innerHTML = '';
-                summaryText.textContent = 'Назначить нагрузку (класс, группа, часы)';
-            }
-        };
-
         const refreshLoadPreview = () => {
-            if (!selectedLoadSlots.length) {
+            const chipItems = [...selectedLoadSlots];
+            if (selectedHomeroomClass) chipItems.push(`Кл. рук.: ${selectedHomeroomClass}`);
+            if (!chipItems.length) {
                 summaryText.textContent = 'Назначить нагрузку (класс, группа, часы)';
                 previewChips.innerHTML = '';
                 return;
             }
-            summaryText.textContent = `Выбрано слотов: ${selectedLoadSlots.length}`;
-            previewChips.innerHTML = selectedLoadSlots.map(s => `<span class="slot-chip">${s}</span>`).join('');
+            summaryText.textContent = `Выбрано позиций: ${chipItems.length}`;
+            previewChips.innerHTML = chipItems.map(s => `<span class="slot-chip">${s}</span>`).join('');
+        };
+
+        const toggleLoadFieldByRole = () => {
+            const roleVal = roleSel.value;
+            const allowed = roleVal === 'teacher' || roleVal === 'deputy' || roleVal === 'director';
+            loadWrap.hidden = !allowed;
+            if (!allowed) {
+                selectedLoadSlots = [];
+                selectedHomeroomClass = '';
+                previewChips.innerHTML = '';
+                summaryText.textContent = 'Назначить нагрузку (класс, группа, часы)';
+            } else {
+                refreshLoadPreview();
+            }
         };
 
         roleSel.addEventListener('change', toggleLoadFieldByRole);
-       openLoadBtn.addEventListener('click', () => {
+        openLoadBtn.addEventListener('click', () => {
             openLoadPickerModal({ slots: selectedLoadSlots, homeroomClass: selectedHomeroomClass }, (chosenPayload) => {
                 selectedLoadSlots = Array.isArray(chosenPayload?.slots) ? chosenPayload.slots : [];
                 selectedHomeroomClass = chosenPayload?.homeroomClass || '';
@@ -1493,14 +1572,15 @@ function openAddProfileSheet(category) {
             const currentState = normalizeFullAppState(serverStateCache || {});
 
             if (category === 'staff') {
-                const rawRole = overlay.querySelector('#newProfileRole')?.value || 'teacher';
-                const safeRole = rawRole === 'director' ? 'deputy' : rawRole;
+                const isDirEdit = isEditingStaff && isDirectorAdminProfile(existingStaff);
+                const rawRole = isDirEdit ? 'director' : (overlay.querySelector('#newProfileRole')?.value || 'teacher');
+                const safeRole = (!isDirEdit && rawRole === 'director') ? 'deputy' : rawRole;
                 const password = overlay.querySelector('#newProfilePassword')?.value.trim() || '123456';
-                const finalSlots = (safeRole === 'teacher' || safeRole === 'deputy') ? selectedLoadSlots : [];
-                const finalHrClass = (safeRole === 'teacher' || safeRole === 'deputy') ? selectedHomeroomClass : '';
+                const finalSlots = (safeRole === 'teacher' || safeRole === 'deputy' || safeRole === 'director') ? selectedLoadSlots : [];
+                const finalHrClass = (safeRole === 'teacher' || safeRole === 'deputy' || safeRole === 'director') ? selectedHomeroomClass : '';
 
                 const newStaffItem = {
-                    id: `staff-${Date.now()}`,
+                    id: existingStaff?.id || `staff-${Date.now()}`,
                     first_name: firstName,
                     last_name: lastName,
                     phone,
@@ -1512,18 +1592,24 @@ function openAddProfileSheet(category) {
                 };
 
                 const existingNotes = Array.isArray(currentState.extraDb?.staffNotes) ? [...currentState.extraDb.staffNotes] : [];
+                const oldKey = existingStaff ? normalizePersonKey(existingStaff.first_name, existingStaff.last_name) : '';
                 const targetKey = normalizePersonKey(firstName, lastName);
-                const idx = existingNotes.findIndex(n => normalizePersonKey(n.first_name, n.last_name) === targetKey);
+                const idx = existingNotes.findIndex(n =>
+                    (existingStaff?.id && n.id === existingStaff.id) ||
+                    normalizePersonKey(n.first_name, n.last_name) === targetKey ||
+                    (oldKey && oldKey !== '|' && normalizePersonKey(n.first_name, n.last_name) === oldKey)
+                );
                 if (idx >= 0) {
                     existingNotes[idx] = {
                         ...existingNotes[idx],
                         first_name: firstName,
                         last_name: lastName,
-                        phone: phone || existingNotes[idx].phone || '',
-                        role: isDirectorAdminProfile(existingNotes[idx]) ? 'director' : safeRole,
+                        phone,
+                        role: isDirectorAdminProfile(existingNotes[idx]) || isDirEdit ? 'director' : safeRole,
                         password,
+                        homeroomClass: finalHrClass,
                         loadSlots: finalSlots,
-                        load: finalSlots.length ? finalSlots.join(', ') : (existingNotes[idx].load || 'Не назначена')
+                        load: finalSlots.length ? finalSlots.join(', ') : (finalHrClass ? `Кл. рук.: ${finalHrClass}` : 'Не назначена')
                     };
                 } else {
                     existingNotes.push(newStaffItem);
@@ -1537,10 +1623,14 @@ function openAddProfileSheet(category) {
                     last_name: lastName,
                     role: safeRole,
                     password,
-                    homeroomClass: '',
+                    homeroomClass: finalHrClass,
                     loadSlots: finalSlots
                 };
-                const sIdx = existingSaved.findIndex(p => normalizePersonKey(p.first_name || '', p.last_name || '') === targetKey);
+                const sIdx = existingSaved.findIndex(p =>
+                    (existingStaff?.id && p.id === existingStaff.id) ||
+                    normalizePersonKey(p.first_name || '', p.last_name || '') === targetKey ||
+                    (oldKey && oldKey !== '|' && normalizePersonKey(p.first_name || '', p.last_name || '') === oldKey)
+                );
                 if (sIdx >= 0) existingSaved[sIdx] = { ...existingSaved[sIdx], ...savedEntry };
                 else existingSaved.push(savedEntry);
 
@@ -1553,6 +1643,8 @@ function openAddProfileSheet(category) {
                     }
                 });
 
+                try { localStorage.setItem(SAVED_PROFILES_KEY, JSON.stringify(existingSaved)); } catch {}
+
                 await supabaseClient.from('profiles').upsert({
                     id: newStaffItem.id,
                     first_name: firstName,
@@ -1563,7 +1655,7 @@ function openAddProfileSheet(category) {
                     load_slots: finalSlots
                 }).then(() => {}).catch(() => {});
 
-                showToast('Сотрудник и нагрузка сохранены на сервере');
+                showToast(isEditingStaff ? 'Данные сотрудника обновлены на сервере' : 'Сотрудник и нагрузка сохранены на сервере');
             } else if (category === 'students') {
                 const className = overlay.querySelector('#newStudentClass')?.value.trim() || '';
                 const birthdate = overlay.querySelector('#newStudentBirth')?.value.trim() || '';
@@ -1741,7 +1833,7 @@ async function renderDirectoryTab() {
         return;
     }
 
-    if (activeDirectorySubtab === 'staff') {
+   if (activeDirectorySubtab === 'staff') {
         titleEl.textContent = 'Сотрудники';
         const staffList = getNormalizedStaffDirectory().filter(st =>
             !directoryFilters.staffRole || st.role === directoryFilters.staffRole
@@ -1752,18 +1844,30 @@ async function renderDirectoryTab() {
             return;
         }
 
-        listEl.innerHTML = staffList.map(st => {
+        listEl.innerHTML = staffList.map((st, idx) => {
             const loadInfo = Array.isArray(st.loadSlots) && st.loadSlots.length ? ` • ${st.loadSlots.join(', ')}` : '';
+            const hrInfo = st.homeroomClass ? ` • Кл. рук.: ${st.homeroomClass}` : '';
             return `
                 <div class="item-card">
                     <div>
                         <strong>${st.last_name} ${st.first_name}</strong>
-                        <div class="item-meta">${ROLE_TITLES[st.role] || 'Сотрудник'}${st.phone ? ` • ${st.phone}` : ''}${loadInfo}</div>
+                        <div class="item-meta">${ROLE_TITLES[st.role] || 'Сотрудник'}${st.phone ? ` • ${st.phone}` : ''}${hrInfo}${loadInfo}</div>
                     </div>
-                    <span class="badge">${ROLE_TITLES[st.role] || 'Сотрудник'}</span>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <span class="badge">${ROLE_TITLES[st.role] || 'Сотрудник'}</span>
+                        <button type="button" class="item-link edit-staff-btn" data-staff-idx="${idx}">Изменить</button>
+                    </div>
                 </div>
             `;
         }).join('');
+
+        listEl.querySelectorAll('.edit-staff-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const idx = Number(btn.dataset.staffIdx);
+                const targetStaff = staffList[idx];
+                if (targetStaff) openAddProfileSheet('staff', targetStaff);
+            });
+        });
         return;
     }
 
