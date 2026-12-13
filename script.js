@@ -771,13 +771,237 @@ function getNormalizedStaffDirectory() {
     return result;
 }
 
+function openAddProfileSheet(category) {
+    document.querySelectorAll('.grade-sheet-overlay').forEach(el => el.remove());
+
+    const titles = {
+        staff: 'Добавить сотрудника',
+        students: 'Добавить учащегося',
+        parents: 'Добавить родителя'
+    };
+
+    const roleSelectHtml = category === 'staff'
+        ? `
+            <div class="field">
+                <label for="newProfileRole">Должность</label>
+                <select id="newProfileRole">
+                    <option value="teacher">Учитель</option>
+                    <option value="deputy">Завуч</option>
+                    <option value="staff">Техперсонал</option>
+                </select>
+            </div>
+            <div class="field">
+                <label for="newProfilePassword">Пароль для входа</label>
+                <input type="text" id="newProfilePassword" placeholder="Например, 123456">
+            </div>
+        `
+        : category === 'students'
+            ? `
+                <div class="field">
+                    <label for="newStudentClass">Класс</label>
+                    <input type="text" id="newStudentClass" placeholder="Например, 7А" required>
+                </div>
+                <div class="field">
+                    <label for="newStudentBirth">Дата рождения</label>
+                    <input type="text" id="newStudentBirth" placeholder="2012-05-14">
+                </div>
+            `
+            : `
+                <div class="field">
+                    <label for="newParentStudent">ФИО учащегося</label>
+                    <input type="text" id="newParentStudent" placeholder="Иванов Иван">
+                </div>
+                <div class="field">
+                    <label for="newParentClass">Класс учащегося</label>
+                    <input type="text" id="newParentClass" placeholder="7А">
+                </div>
+            `;
+
+    const overlay = document.createElement('div');
+    overlay.className = 'grade-sheet-overlay';
+    overlay.innerHTML = `
+        <div class="grade-sheet">
+            <div class="grade-sheet-title">${titles[category] || 'Добавить профиль'}</div>
+            <form id="addProfileForm" class="stack-form">
+                <div class="field">
+                    <label for="newProfileLastName">Фамилия</label>
+                    <input type="text" id="newProfileLastName" placeholder="Фамилия" required>
+                </div>
+                <div class="field">
+                    <label for="newProfileFirstName">Имя</label>
+                    <input type="text" id="newProfileFirstName" placeholder="Имя" required>
+                </div>
+                <div class="field">
+                    <label for="newProfilePhone">Телефон</label>
+                    <input type="tel" id="newProfilePhone" placeholder="+992...">
+                </div>
+                ${roleSelectHtml}
+                <button type="submit" id="saveNewProfileBtn" class="btn btn-primary btn-full">Сохранить на сервере</button>
+                <button type="button" class="btn btn-ghost btn-full" id="cancelAddProfileBtn">Отмена</button>
+            </form>
+        </div>
+    `;
+    document.body.appendChild(overlay);
+
+    overlay.querySelector('#cancelAddProfileBtn').onclick = () => overlay.remove();
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+
+    overlay.querySelector('#addProfileForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const saveBtn = overlay.querySelector('#saveNewProfileBtn');
+        const lastName = overlay.querySelector('#newProfileLastName').value.trim();
+        const firstName = overlay.querySelector('#newProfileFirstName').value.trim();
+        const phone = overlay.querySelector('#newProfilePhone').value.trim();
+
+        if (!lastName || !firstName) return showToast('Укажите фамилию и имя');
+
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Сохранение...';
+
+        try {
+            await syncServerState();
+            const currentState = normalizeFullAppState(serverStateCache || {});
+
+            if (category === 'staff') {
+                const rawRole = overlay.querySelector('#newProfileRole')?.value || 'teacher';
+                const safeRole = rawRole === 'director' ? 'deputy' : rawRole;
+                const password = overlay.querySelector('#newProfilePassword')?.value.trim() || '123456';
+
+                const newStaffItem = {
+                    id: `staff-${Date.now()}`,
+                    first_name: firstName,
+                    last_name: lastName,
+                    phone,
+                    role: safeRole,
+                    password,
+                    homeroomClass: '',
+                    loadSlots: [],
+                    load: 'Не назначена'
+                };
+
+                const existingNotes = Array.isArray(currentState.extraDb?.staffNotes) ? [...currentState.extraDb.staffNotes] : [];
+                const targetKey = normalizePersonKey(firstName, lastName);
+                const idx = existingNotes.findIndex(n => normalizePersonKey(n.first_name, n.last_name) === targetKey);
+                if (idx >= 0) {
+                    existingNotes[idx] = {
+                        ...existingNotes[idx],
+                        first_name: firstName,
+                        last_name: lastName,
+                        phone: phone || existingNotes[idx].phone || '',
+                        role: isDirectorAdminProfile(existingNotes[idx]) ? 'director' : safeRole,
+                        password
+                    };
+                } else {
+                    existingNotes.push(newStaffItem);
+                }
+
+                const existingSaved = Array.isArray(currentState.savedProfiles) ? [...currentState.savedProfiles] : [];
+                const savedEntry = {
+                    id: newStaffItem.id,
+                    name: `${lastName} ${firstName}`,
+                    first_name: firstName,
+                    last_name: lastName,
+                    role: safeRole,
+                    password,
+                    homeroomClass: '',
+                    loadSlots: []
+                };
+                const sIdx = existingSaved.findIndex(p => normalizePersonKey(p.first_name || '', p.last_name || '') === targetKey);
+                if (sIdx >= 0) existingSaved[sIdx] = { ...existingSaved[sIdx], ...savedEntry };
+                else existingSaved.push(savedEntry);
+
+                await persistFullAppStateToServer({
+                    ...currentState,
+                    savedProfiles: existingSaved,
+                    extraDb: {
+                        ...currentState.extraDb,
+                        staffNotes: existingNotes
+                    }
+                });
+
+                await supabaseClient.from('profiles').upsert({
+                    id: newStaffItem.id,
+                    first_name: firstName,
+                    last_name: lastName,
+                    phone,
+                    role: safeRole,
+                    password
+                }).then(() => {}).catch(() => {});
+
+                showToast('Сотрудник сохранён на сервере');
+            } else if (category === 'students') {
+                const className = overlay.querySelector('#newStudentClass')?.value.trim() || '';
+                const birthdate = overlay.querySelector('#newStudentBirth')?.value.trim() || '';
+                if (!className) {
+                    saveBtn.disabled = false;
+                    saveBtn.textContent = 'Сохранить на сервере';
+                    return showToast('Укажите класс учащегося');
+                }
+
+                const studentPayload = {
+                    id: `stu-${Date.now()}`,
+                    first_name: firstName,
+                    last_name: lastName,
+                    class_name: className,
+                    birthdate,
+                    phone
+                };
+
+                const { error } = await supabaseClient.from('students').insert(studentPayload);
+                if (error) {
+                    const fallbackStudents = Array.isArray(currentState.students) ? [...currentState.students] : [];
+                    fallbackStudents.push(studentPayload);
+                    await persistFullAppStateToServer({
+                        ...currentState,
+                        students: fallbackStudents
+                    });
+                }
+
+                showToast('Учащийся сохранён на сервере');
+            } else if (category === 'parents') {
+                const studentName = overlay.querySelector('#newParentStudent')?.value.trim() || '';
+                const className = overlay.querySelector('#newParentClass')?.value.trim() || '';
+                const parentsList = Array.isArray(currentState.parents) ? [...currentState.parents] : [];
+                parentsList.push({
+                    id: `par-${Date.now()}`,
+                    first_name: firstName,
+                    last_name: lastName,
+                    full_name: `${lastName} ${firstName}`,
+                    phone,
+                    student_name: studentName,
+                    class_name: className
+                });
+
+                await persistFullAppStateToServer({
+                    ...currentState,
+                    parents: parentsList
+                });
+
+                showToast('Родитель сохранён на сервере');
+            }
+
+            overlay.remove();
+            await renderDirectoryTab();
+        } catch (err) {
+            console.error(err);
+            showToast('Ошибка при сохранении профиля');
+        } finally {
+            saveBtn.disabled = false;
+            saveBtn.textContent = 'Сохранить на сервере';
+        }
+    });
+}
+
 async function renderDirectoryTab() {
     const titleEl = document.getElementById('directorySectionTitle');
     const listEl = document.getElementById('directoryListContainer');
     const waBtn = document.getElementById('sendWhatsAppBtn');
+    const addBtn = document.getElementById('addDirectoryProfileBtn');
     const { homeroomClass, classes } = getTeacherAssignments();
 
     waBtn.hidden = true;
+    addBtn.hidden = !isAdminLikeProfile(currentProfile);
+    addBtn.onclick = () => openAddProfileSheet(activeDirectorySubtab);
     listEl.innerHTML = '<div class="card" style="color:#94a3b8;">Загрузка...</div>';
 
     if (!isAdminLikeProfile(currentProfile)) {
@@ -840,12 +1064,15 @@ async function renderDirectoryTab() {
             .order('class_name')
             .order('last_name');
 
-        if (!students || !students.length) {
+        const localStudents = Array.isArray(serverStateCache?.students) ? serverStateCache.students : [];
+        const mergedStudents = (students && students.length) ? students : localStudents;
+
+        if (!mergedStudents.length) {
             listEl.innerHTML = '<div class="card" style="color:#94a3b8;">Список учащихся пуст</div>';
             return;
         }
 
-        listEl.innerHTML = students.map((s, idx) => `
+        listEl.innerHTML = mergedStudents.map((s, idx) => `
             <div class="item-card">
                 <div>
                     <strong>${idx + 1}. ${s.last_name} ${s.first_name}</strong>
