@@ -508,6 +508,25 @@ function openJournalScreen() {
     switchMainView('journalsView');
 }
 
+function renderOtherTab() {
+    const otherSec = document.getElementById('otherView');
+    if (!otherSec) return;
+
+    const isDir = isDirectorAdminProfile(currentProfile);
+    otherSec.innerHTML = `
+        <div class="card" style="display:flex; flex-direction:column; gap:10px;">
+            <div class="item-meta" style="font-weight:600; color:#cbd5e1;">Прочее</div>
+            ${isDir ? `<button type="button" id="otherEditClassSubjectsBtn" class="btn btn-primary btn-full">Редактировать предметы классов</button>` : '<div class="item-meta">Дополнительные настройки отсутствуют</div>'}
+        </div>
+    `;
+
+    if (isDir) {
+        otherSec.querySelector('#otherEditClassSubjectsBtn')?.addEventListener('click', () => {
+            openClassSubjectsEditorModal();
+        });
+    }
+}
+
 function switchMainView(targetId) {
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.view === targetId));
     document.querySelectorAll('.view-section').forEach(sec => {
@@ -516,6 +535,7 @@ function switchMainView(targetId) {
 
     if (targetId === 'directoryView') renderDirectoryTab();
     if (targetId === 'journalsView') initJournalControls();
+    if (targetId === 'otherView') renderOtherTab();
 }
 
 document.querySelectorAll('.tab-btn').forEach(btn => {
@@ -2165,21 +2185,7 @@ async function renderDirectoryTab() {
     const sectionActions = document.querySelector('#directoryView .section-actions');
     const { homeroomClass, classes } = getTeacherAssignments();
 
-    let subjEditorBtn = sectionActions?.querySelector('#editClassSubjectsBtn');
-    if (sectionActions && !subjEditorBtn) {
-        subjEditorBtn = document.createElement('button');
-        subjEditorBtn.type = 'button';
-        subjEditorBtn.id = 'editClassSubjectsBtn';
-        subjEditorBtn.className = 'btn btn-ghost btn-sm';
-        subjEditorBtn.style.border = '1px solid var(--border)';
-        subjEditorBtn.textContent = 'Предметы классов';
-        sectionActions.insertBefore(subjEditorBtn, addBtn);
-    }
-
-    if (subjEditorBtn) {
-        subjEditorBtn.hidden = !isDirectorAdminProfile(currentProfile);
-        subjEditorBtn.onclick = () => openClassSubjectsEditorModal();
-    }
+    sectionActions?.querySelector('#editClassSubjectsBtn')?.remove();
 
     waBtn.hidden = true;
     addBtn.hidden = !isAdminLikeProfile(currentProfile);
