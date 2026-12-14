@@ -892,10 +892,33 @@ async function loadJournalTable() {
     const startDate = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-01`;
     const endDate = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`;
 
-    const [{ data: students }, { data: records }] = await Promise.all([
-        supabaseClient.from('students').select('*').eq('class_name', className).order('last_name'),
-        supabaseClient.from('journal').select('*').eq('class_name', className).eq('subject', subject).gte('date', startDate).lte('date', endDate)
+    const normalizeClsKey = (raw) => {
+        const p = parseClassParts(raw);
+        return p.grade && p.group ? `${p.grade}${p.group.toUpperCase()}` : String(raw || '').trim().toUpperCase();
+    };
+
+    const targetClsKey = normalizeClsKey(className);
+
+    const [{ data: dbStudents }, { data: records }] = await Promise.all([
+        supabaseClient.from('students').select('*').order('last_name'),
+        supabaseClient.from('journal').select('*').eq('subject', subject).gte('date', startDate).lte('date', endDate)
     ]);
+
+    const cachedStudents = Array.isArray(serverStateCache?.students) ? serverStateCache.students : [];
+    const seenStuIds = new Set();
+    const mergedStudents = [];
+
+    [...(dbStudents || []), ...cachedStudents].forEach((stu, idx) => {
+        if (!stu) return;
+        const stuId = String(stu.id || `${stu.last_name || ''}_${stu.first_name || ''}_${idx}`);
+        if (seenStuIds.has(stuId)) return;
+        if (normalizeClsKey(stu.class_name) !== targetClsKey) return;
+        seenStuIds.add(stuId);
+        mergedStudents.push({ ...stu, id: stu.id || stuId });
+    });
+
+    mergedStudents.sort((a, b) => String(a.last_name || '').localeCompare(String(b.last_name || ''), 'ru'));
+    const students = mergedStudents;
 
     const validDays = [];
     for (let d = 1; d <= daysInMonth; d++) {
