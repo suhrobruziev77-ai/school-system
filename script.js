@@ -1184,22 +1184,35 @@ function parseClassParts(rawClass) {
 }
 
 function getSubjectsForGradeAndGroup(grade, group) {
-    const cfg = serverStateCache?.schoolConfig || {};
+    const cfg = normalizeFullAppState(serverStateCache || {}).schoolConfig || {};
     const subjectsByClass = cfg.subjectsByClass || {};
     const subjectsByGrade = cfg.subjectsByGrade || {};
-    const classKey = group ? `${grade}${group}` : '';
-    const dashKey = group ? `${grade}-${group}` : '';
+    const hoursByClassSubject = cfg.hoursByClassSubject || {};
+    const normCls = group ? `${String(grade).trim()}${String(group).trim().toUpperCase()}` : String(grade || '').trim().toUpperCase();
+    const dashKey = group ? `${String(grade).trim()}-${String(group).trim().toUpperCase()}` : '';
+    const lowerKey = group ? `${String(grade).trim()}${String(group).trim().toLowerCase()}` : '';
 
-    const fromClass = Array.isArray(subjectsByClass[classKey])
-        ? subjectsByClass[classKey]
-        : (Array.isArray(subjectsByClass[dashKey]) ? subjectsByClass[dashKey] : []);
+    const matchedKey = [normCls, dashKey, lowerKey, String(grade || '').trim()].find(k => k && Array.isArray(subjectsByClass[k]));
+    const rawList = matchedKey
+        ? subjectsByClass[matchedKey]
+        : (Array.isArray(subjectsByGrade[String(grade || '').trim()]) && subjectsByGrade[String(grade || '').trim()].length
+            ? subjectsByGrade[String(grade || '').trim()]
+            : DEFAULT_LOAD_SUBJECTS);
 
-    if (fromClass.length) return fromClass;
-
-    const fromGrade = Array.isArray(subjectsByGrade[grade]) ? subjectsByGrade[grade] : [];
-    if (fromGrade.length) return fromGrade;
-
-    return DEFAULT_LOAD_SUBJECTS;
+    return rawList.map((item) => {
+        const subjName = typeof item === 'string' ? item : (item?.name || '');
+        const hrsFromItem = typeof item === 'object' && item !== null ? Number(item.hours) : NaN;
+        const hrsFromMap = Number(
+            hoursByClassSubject[`${normCls}|${subjName}`] ??
+            hoursByClassSubject[`${dashKey}|${subjName}`] ??
+            hoursByClassSubject[`${lowerKey}|${subjName}`] ??
+            hoursByClassSubject[normCls]
+        );
+        const resolvedHours = Number.isFinite(hrsFromItem) && hrsFromItem > 0
+            ? hrsFromItem
+            : (Number.isFinite(hrsFromMap) && hrsFromMap > 0 ? hrsFromMap : 2);
+        return { name: subjName, hours: resolvedHours };
+    }).filter(s => s.name);
 }
 
 function openLoadPickerModal(initialPayload, onConfirm) {
@@ -1471,8 +1484,8 @@ function openLoadPickerModal(initialPayload, onConfirm) {
             : '<span class="item-meta">Нагрузка пока не выбрана</span>';
     };
 
-    const getMaxAllowedHours = (normCls, subjName) => {
-        const cfgHours = serverStateCache?.schoolConfig?.hoursByClassSubject || {};
+    const getMaxAllowedHours = (normCls, subjName, defaultSubjHours = 2) => {
+        const cfgHours = normalizeFullAppState(serverStateCache || {}).schoolConfig?.hoursByClassSubject || {};
         const rawCap = cfgHours[`${normCls}|${subjName}`] ?? cfgHours[normCls];
         const capNum = Number(rawCap);
         const alreadyUsed = occupiedSubjectHours.get(`${normCls}|${subjName}`) || 0;
@@ -1515,8 +1528,9 @@ function openLoadPickerModal(initialPayload, onConfirm) {
                 const remHours = getMaxAllowedHours(normCls, subjName);
                 if (remHours <= 0) return;
 
+                const baseSubjHours = typeof subj === 'object' && subj !== null && Number(subj.hours) > 0 ? Number(subj.hours) : 2;
                 const checked = existingHoursMap.has(mapKey);
-                const hrsVal = Math.min(remHours, existingHoursMap.get(mapKey) || 2);
+                const hrsVal = Math.min(remHours, existingHoursMap.get(mapKey) || baseSubjHours);
                 rows.push(`
                     <div class="load-option-card" style="padding:6px 8px; gap:6px;">
                         <label style="display:flex; align-items:center; gap:6px; margin:0; cursor:pointer; flex:1; font-size:12px;">
@@ -2015,13 +2029,15 @@ function renderDirectoryFiltersBar() {
     };
 }
 
-function openClassSubjectsEditorModal(initialClass = '') {
+async function openClassSubjectsEditorModal(initialClass = '') {
     document.querySelectorAll('.class-subjects-modal-overlay').forEach(el => el.remove());
 
+    await syncServerState();
     const cfg = normalizeFullAppState(serverStateCache || {}).schoolConfig;
     const lettersByGrade = cfg.lettersByGrade || {};
     const subjectsByClass = cfg.subjectsByClass || {};
     const subjectsByGrade = cfg.subjectsByGrade || {};
+    const hoursByClassSubject = cfg.hoursByClassSubject || {};
 
     const classSet = new Set();
     Object.entries(lettersByGrade).forEach(([grade, letters]) => {
@@ -2042,11 +2058,31 @@ function openClassSubjectsEditorModal(initialClass = '') {
 
     const getSubjectsForCls = (cls) => {
         const p = parseClassParts(cls);
-        const normCls = p.grade && p.group ? `${p.grade}${p.group.toUpperCase()}` : cls;
-        if (Array.isArray(subjectsByClass[normCls])) return [...subjectsByClass[normCls]];
-        if (Array.isArray(subjectsByClass[cls])) return [...subjectsByClass[cls]];
-        if (p.grade && Array.isArray(subjectsByGrade[p.grade])) return [...subjectsByGrade[p.grade]];
-        return [...DEFAULT_LOAD_SUBJECTS];
+        const normCls = p.grade && p.group ? `${p.grade}${p.group.toUpperCase()}` : String(cls || '').trim().toUpperCase();
+        const dashCls = p.grade && p.group ? `${p.grade}-${p.group.toUpperCase()}` : '';
+        const lowerCls = p.grade && p.group ? `${p.grade}${p.group.toLowerCase()}` : '';
+
+        const matchedKey = [normCls, dashCls, lowerCls, cls].find(k => k && Array.isArray(subjectsByClass[k]));
+        const rawList = matchedKey
+            ? subjectsByClass[matchedKey]
+            : (p.grade && Array.isArray(subjectsByGrade[p.grade]) && subjectsByGrade[p.grade].length
+                ? subjectsByGrade[p.grade]
+                : DEFAULT_LOAD_SUBJECTS);
+
+        return rawList.map((item) => {
+            const name = typeof item === 'string' ? item : (item?.name || '');
+            const itemHrs = typeof item === 'object' && item !== null ? Number(item.hours) : NaN;
+            const mapHrs = Number(
+                hoursByClassSubject[`${normCls}|${name}`] ??
+                hoursByClassSubject[`${dashCls}|${name}`] ??
+                hoursByClassSubject[`${lowerCls}|${name}`] ??
+                hoursByClassSubject[normCls]
+            );
+            const hours = Number.isFinite(itemHrs) && itemHrs > 0
+                ? itemHrs
+                : (Number.isFinite(mapHrs) && mapHrs > 0 ? mapHrs : 2);
+            return { name, hours };
+        }).filter(s => s.name);
     };
 
     let draftSubjects = getSubjectsForCls(currentCls);
@@ -2055,7 +2091,7 @@ function openClassSubjectsEditorModal(initialClass = '') {
     overlay.className = 'modal-sheet-overlay class-subjects-modal-overlay';
     overlay.innerHTML = `
         <div class="modal-sheet-card" style="margin:auto; border-radius:18px; max-height:86dvh;">
-            <div class="grade-sheet-title">Предметы классов</div>
+            <div class="grade-sheet-title">Предметы и часы классов</div>
 
             <div class="field">
                 <label for="classSubjectsPickerSelect">Выберите класс</label>
@@ -2065,19 +2101,21 @@ function openClassSubjectsEditorModal(initialClass = '') {
             </div>
 
             <div class="field">
-                <label for="newClassSubjectInput">Добавить предмет в класс</label>
-                <div style="display:flex; gap:8px;">
-                    <input type="text" id="newClassSubjectInput" placeholder="Например, Алгебра" style="flex:1;">
+                <label for="newClassSubjectInput">Добавить предмет и часы в неделю</label>
+                <div style="display:flex; gap:8px; align-items:center;">
+                    <input type="text" id="newClassSubjectInput" placeholder="Например, Математика" style="flex:1;">
+                    <input type="number" id="newClassSubjectHoursInput" min="1" max="36" value="2" aria-label="Часов в неделю" style="width:68px; padding:8px;">
+                    <span class="item-meta">ч</span>
                     <button type="button" class="btn btn-primary btn-sm" id="addClassSubjectBtn">Добавить</button>
                 </div>
             </div>
 
             <div class="field">
-                <label>Список предметов класса</label>
+                <label>Список предметов и часов класса</label>
                 <div id="classSubjectsDraftList" class="cards-list" style="max-height:220px; overflow-y:auto; gap:6px;"></div>
             </div>
 
-            <button type="button" class="btn btn-primary btn-full" id="saveClassSubjectsBtn">Сохранить предметы класса</button>
+            <button type="button" class="btn btn-primary btn-full" id="saveClassSubjectsBtn">Сохранить предметы и часы</button>
             <button type="button" class="btn btn-ghost btn-full" id="closeClassSubjectsBtn">Закрыть</button>
         </div>
     `;
@@ -2086,6 +2124,7 @@ function openClassSubjectsEditorModal(initialClass = '') {
 
     const clsSelect = overlay.querySelector('#classSubjectsPickerSelect');
     const newSubjInput = overlay.querySelector('#newClassSubjectInput');
+    const newHoursInput = overlay.querySelector('#newClassSubjectHoursInput');
     const addSubjBtn = overlay.querySelector('#addClassSubjectBtn');
     const listWrap = overlay.querySelector('#classSubjectsDraftList');
 
@@ -2095,9 +2134,11 @@ function openClassSubjectsEditorModal(initialClass = '') {
             return;
         }
 
-        listWrap.innerHTML = draftSubjects.map((subjName, idx) => `
-            <div class="item-card" style="padding:8px 10px;">
-                <input type="text" class="edit-class-subj-input" data-subj-idx="${idx}" value="${String(subjName).replace(/"/g, '&quot;')}" style="flex:1; padding:6px 8px; font-size:13px;">
+        listWrap.innerHTML = draftSubjects.map((item, idx) => `
+            <div class="item-card" style="padding:8px 10px; gap:8px;">
+                <input type="text" class="edit-class-subj-input" data-subj-idx="${idx}" value="${String(item.name || '').replace(/"/g, '&quot;')}" style="flex:1; padding:6px 8px; font-size:13px;">
+                <input type="number" min="1" max="36" class="edit-class-subj-hours" data-subj-idx="${idx}" value="${Number(item.hours) || 2}" aria-label="Часов в неделю" style="width:62px; padding:6px 6px; font-size:13px; text-align:center;">
+                <span class="item-meta" style="font-size:11px;">ч/нед</span>
                 <button type="button" class="btn btn-ghost btn-sm remove-class-subj-btn" data-subj-idx="${idx}" style="color:#fca5a5;">Удалить</button>
             </div>
         `).join('');
@@ -2106,8 +2147,17 @@ function openClassSubjectsEditorModal(initialClass = '') {
             inp.addEventListener('change', () => {
                 const idx = Number(inp.dataset.subjIdx);
                 const val = inp.value.trim();
-                if (val) draftSubjects[idx] = val;
-                else inp.value = draftSubjects[idx] || '';
+                if (val && draftSubjects[idx]) draftSubjects[idx].name = val;
+                else inp.value = draftSubjects[idx]?.name || '';
+            });
+        });
+
+        listWrap.querySelectorAll('.edit-class-subj-hours').forEach(inp => {
+            inp.addEventListener('change', () => {
+                const idx = Number(inp.dataset.subjIdx);
+                const hrs = Math.max(1, Math.min(36, Number(inp.value) || 1));
+                inp.value = hrs;
+                if (draftSubjects[idx]) draftSubjects[idx].hours = hrs;
             });
         });
 
@@ -2122,12 +2172,14 @@ function openClassSubjectsEditorModal(initialClass = '') {
 
     const addNewSubject = () => {
         const val = newSubjInput.value.trim();
+        const hrs = Math.max(1, Math.min(36, Number(newHoursInput?.value) || 2));
         if (!val) return showToast('Введите название предмета');
-        if (draftSubjects.some(s => s.toLowerCase() === val.toLowerCase())) {
+        if (draftSubjects.some(s => String(s.name || '').toLowerCase() === val.toLowerCase())) {
             return showToast('Такой предмет уже есть в списке');
         }
-        draftSubjects.push(val);
+        draftSubjects.push({ name: val, hours: hrs });
         newSubjInput.value = '';
+        if (newHoursInput) newHoursInput.value = '2';
         renderDraftList();
     };
 
@@ -2148,28 +2200,50 @@ function openClassSubjectsEditorModal(initialClass = '') {
     renderDraftList();
 
     overlay.querySelector('#saveClassSubjectsBtn').addEventListener('click', async () => {
-        const cleaned = Array.from(new Set(
-            Array.from(listWrap.querySelectorAll('.edit-class-subj-input'))
-                .map(inp => inp.value.trim())
-                .filter(Boolean)
-        ));
+        const rowEls = Array.from(listWrap.querySelectorAll('.item-card'));
+        const seenNames = new Set();
+        const cleanedSubjects = [];
+        const p = parseClassParts(currentCls);
+        const normCls = p.grade && p.group ? `${p.grade}${p.group.toUpperCase()}` : String(currentCls || '').trim().toUpperCase();
+
+        rowEls.forEach((row) => {
+            const nameInp = row.querySelector('.edit-class-subj-input');
+            const hrsInp = row.querySelector('.edit-class-subj-hours');
+            const name = (nameInp?.value || '').trim();
+            if (!name) return;
+            const key = name.toLowerCase();
+            if (seenNames.has(key)) return;
+            seenNames.add(key);
+            const hours = Math.max(1, Math.min(36, Number(hrsInp?.value) || 1));
+            cleanedSubjects.push({ name, hours });
+        });
 
         await syncServerState();
         const currentState = normalizeFullAppState(serverStateCache || {});
-        const nextSubjectsByClass = {
-            ...(currentState.schoolConfig.subjectsByClass || {}),
-            [currentCls]: cleaned
-        };
+        const nextSubjectsByClass = { ...(currentState.schoolConfig.subjectsByClass || {}) };
+        const nextHoursByClassSubject = { ...(currentState.schoolConfig.hoursByClassSubject || {}) };
+
+        Object.keys(nextHoursByClassSubject).forEach((k) => {
+            if (k.startsWith(`${normCls}|`) || k.startsWith(`${currentCls}|`)) {
+                delete nextHoursByClassSubject[k];
+            }
+        });
+
+        nextSubjectsByClass[normCls] = cleanedSubjects.map(s => s.name);
+        cleanedSubjects.forEach((s) => {
+            nextHoursByClassSubject[`${normCls}|${s.name}`] = s.hours;
+        });
 
         await persistFullAppStateToServer({
             ...currentState,
             schoolConfig: {
                 ...currentState.schoolConfig,
-                subjectsByClass: nextSubjectsByClass
+                subjectsByClass: nextSubjectsByClass,
+                hoursByClassSubject: nextHoursByClassSubject
             }
         });
 
-        showToast(`Предметы для класса ${currentCls} сохранены`);
+        showToast(`Предметы и часы для класса ${normCls} сохранены`);
         overlay.remove();
     });
 
