@@ -128,20 +128,46 @@ async function persistFullAppStateToServer(nextPayload = null) {
     const normalized = normalizeFullAppState(nextPayload || serverStateCache || {});
     serverStateCache = normalized;
     try {
-        const { error } = await supabaseClient
+        const rowPayload = {
+            id: SERVER_STATE_ROW_ID,
+            payload: normalized,
+            updated_at: new Date().toISOString()
+        };
+
+        const { data: existingRow, error: selectErr } = await supabaseClient
             .from(SERVER_STORAGE_TABLE)
-            .upsert({
-                id: SERVER_STATE_ROW_ID,
-                payload: normalized,
-                updated_at: new Date().toISOString()
-            }, { onConflict: 'id' });
-        if (error) {
-            console.error('Ошибка записи состояния в Supabase:', error);
-            showToast('Не удалось сохранить на сервер');
+            .select('id')
+            .eq('id', SERVER_STATE_ROW_ID)
+            .maybeSingle();
+
+        if (selectErr) {
+            console.error('Ошибка проверки записи в Supabase:', selectErr);
+        }
+
+        const writeRes = existingRow
+            ? await supabaseClient
+                .from(SERVER_STORAGE_TABLE)
+                .update({
+                    payload: normalized,
+                    updated_at: rowPayload.updated_at
+                })
+                .eq('id', SERVER_STATE_ROW_ID)
+                .select('id')
+            : await supabaseClient
+                .from(SERVER_STORAGE_TABLE)
+                .insert(rowPayload)
+                .select('id');
+
+        if (writeRes.error) {
+            console.error('Ошибка записи состояния в Supabase:', writeRes.error);
+            showToast(`Не удалось сохранить на сервер: ${writeRes.error.message || 'ошибка БД'}`);
+        } else if (!Array.isArray(writeRes.data) || writeRes.data.length === 0) {
+            console.error('Запись в school_app_state не выполнена (0 строк изменено, проверьте RLS/политики)');
+            showToast('Сервер отклонил запись (проверьте права таблицы)');
         }
     } catch (err) {
         console.error('Ошибка сохранения состояния на сервер:', err);
-        showToast('Ошибка сохранения на сервер');
+        showToast('Ошибка соединения при сохранении на сервер');
     }
     return normalized;
 }
@@ -156,20 +182,24 @@ async function syncServerState() {
 
         if (error) {
             console.error('Ошибка чтения состояния из Supabase:', error);
+            if (!serverStateCache) {
+                serverStateCache = normalizeFullAppState({});
+            }
+            return serverStateCache;
         }
 
-        const rawPayload = (data && data.payload && typeof data.payload === 'object')
-            ? data.payload
-            : (serverStateCache || {});
-        const normalized = normalizeFullAppState(rawPayload);
-        const needsServerSeed = JSON.stringify(rawPayload?.schoolConfig?.subjectsByGrade || {}) !== JSON.stringify(normalized.schoolConfig.subjectsByGrade);
-        serverStateCache = normalized;
-        if (needsServerSeed) {
-            await persistFullAppStateToServer(normalized);
+        if (data && data.payload && typeof data.payload === 'object') {
+            serverStateCache = normalizeFullAppState(data.payload);
+        } else {
+            const seeded = normalizeFullAppState(serverStateCache || {});
+            serverStateCache = seeded;
+            await persistFullAppStateToServer(seeded);
         }
     } catch (err) {
         console.error('Ошибка загрузки состояния:', err);
-        if (!serverStateCache) serverStateCache = normalizeFullAppState({});
+        if (!serverStateCache) {
+            serverStateCache = normalizeFullAppState({});
+        }
     }
     return serverStateCache;
 }
