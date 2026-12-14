@@ -74,15 +74,40 @@ function normalizePersonKey(firstName, lastName) {
     return `${(firstName || '').trim().toLowerCase()}|${(lastName || '').trim().toLowerCase()}`.normalize('NFKC');
 }
 
+const INITIAL_SERVER_SUBJECTS = [
+    'Алгебра',
+    'Английский язык',
+    'Русский язык',
+    'Физкультура',
+    'Геометрия',
+    'География',
+    'Биология',
+    'Литература',
+    'Физика',
+    'Государственный язык',
+    'Технология',
+    'Общая история',
+    'История таджикского народа',
+    'Информатика',
+    'Рисование'
+];
+
 function normalizeFullAppState(rawPayload) {
     const p = (rawPayload && typeof rawPayload === 'object') ? rawPayload : {};
     const extra = (p.extraDb && typeof p.extraDb === 'object') ? p.extraDb : {};
     const cfg = (p.schoolConfig && typeof p.schoolConfig === 'object') ? p.schoolConfig : (p.config && typeof p.config === 'object' ? p.config : {});
+    const rawSubjectsByGrade = (cfg.subjectsByGrade && typeof cfg.subjectsByGrade === 'object') ? cfg.subjectsByGrade : {};
+    const mergedSubjectsByGrade = { ...rawSubjectsByGrade };
+    for (let g = 1; g <= 11; g++) {
+        const key = String(g);
+        const existing = Array.isArray(mergedSubjectsByGrade[key]) ? mergedSubjectsByGrade[key] : (Array.isArray(mergedSubjectsByGrade[g]) ? mergedSubjectsByGrade[g] : []);
+        mergedSubjectsByGrade[key] = Array.from(new Set([...INITIAL_SERVER_SUBJECTS, ...existing]));
+    }
     return {
         ...p,
         schoolConfig: {
             lettersByGrade: (cfg.lettersByGrade && typeof cfg.lettersByGrade === 'object') ? cfg.lettersByGrade : {},
-            subjectsByGrade: (cfg.subjectsByGrade && typeof cfg.subjectsByGrade === 'object') ? cfg.subjectsByGrade : {},
+            subjectsByGrade: mergedSubjectsByGrade,
             subjectsByClass: (cfg.subjectsByClass && typeof cfg.subjectsByClass === 'object') ? cfg.subjectsByClass : {},
             hoursByClassSubject: (cfg.hoursByClassSubject && typeof cfg.hoursByClassSubject === 'object') ? cfg.hoursByClassSubject : {}
         },
@@ -133,10 +158,14 @@ async function syncServerState() {
             console.error('Ошибка чтения состояния из Supabase:', error);
         }
 
-        if (data && data.payload && typeof data.payload === 'object') {
-            serverStateCache = normalizeFullAppState(data.payload);
-        } else if (!serverStateCache) {
-            serverStateCache = normalizeFullAppState({});
+        const rawPayload = (data && data.payload && typeof data.payload === 'object')
+            ? data.payload
+            : (serverStateCache || {});
+        const normalized = normalizeFullAppState(rawPayload);
+        const needsServerSeed = JSON.stringify(rawPayload?.schoolConfig?.subjectsByGrade || {}) !== JSON.stringify(normalized.schoolConfig.subjectsByGrade);
+        serverStateCache = normalized;
+        if (needsServerSeed) {
+            await persistFullAppStateToServer(normalized);
         }
     } catch (err) {
         console.error('Ошибка загрузки состояния:', err);
