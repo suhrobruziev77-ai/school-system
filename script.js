@@ -265,15 +265,38 @@ function showSaveLoginCredentialsModal(fullName, password) {
     });
 }
 
+const DEVICE_SAVED_PROFILES_KEY = 'teacher_mobile_device_saved_profiles';
+
+function hasSavedProfileOnDevice(personKey) {
+    if (!personKey || personKey === '|') return false;
+    try {
+        const list = JSON.parse(localStorage.getItem(DEVICE_SAVED_PROFILES_KEY)) || [];
+        return Array.isArray(list) && list.includes(personKey);
+    } catch {
+        return false;
+    }
+}
+
+function markProfileSavedOnDevice(personKey) {
+    if (!personKey || personKey === '|') return;
+    try {
+        const list = JSON.parse(localStorage.getItem(DEVICE_SAVED_PROFILES_KEY)) || [];
+        const next = Array.isArray(list) ? Array.from(new Set([...list, personKey])) : [personKey];
+        localStorage.setItem(DEVICE_SAVED_PROFILES_KEY, JSON.stringify(next));
+    } catch {}
+}
+
 async function saveProfileLocally(profile, password, skipConfirm = false) {
     const firstName = (profile.first_name || '').trim();
     const lastName = (profile.last_name || '').trim();
     const fullName = `${lastName} ${firstName}`.trim();
     const passClean = String(password || profile.password || '').trim();
+    const personKey = normalizePersonKey(firstName, lastName);
 
-    if (!skipConfirm && fullName) {
+    if (!skipConfirm && fullName && !hasSavedProfileOnDevice(personKey)) {
         const confirmed = await showSaveLoginCredentialsModal(fullName, passClean);
         if (!confirmed) return;
+        markProfileSavedOnDevice(personKey);
     }
 
     const current = normalizeFullAppState(serverStateCache || {});
@@ -922,7 +945,8 @@ async function loadJournalTable() {
 
     const validDays = [];
     for (let d = 1; d <= daysInMonth; d++) {
-        if (new Date(currentYear, currentMonth, d).getDay() === 0) continue;
+        const dayOfWeek = new Date(currentYear, currentMonth, d).getDay();
+        if (dayOfWeek === 0) continue;
         validDays.push(d);
         const th = document.createElement('th');
         th.textContent = d;
@@ -951,12 +975,14 @@ async function loadJournalTable() {
 
         let absCount = 0;
 
+        const restrictToToday = !isDirectorAdminProfile(currentProfile);
+
         validDays.forEach(day => {
             const td = document.createElement('td');
             td.className = 'journal-cell';
             const dateStr = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-            const isLocked = dateStr !== todayStr && currentProfile?.role !== 'director';
-            if (isLocked) td.classList.add('locked');
+            const isLocked = restrictToToday && dateStr !== todayStr;
+            if (isLocked) td.classList.add('locked', 'past-day-locked');
 
             const rec = (records || []).find(r => String(r.student_id) === String(student.id) && r.date === dateStr);
             const val = rec ? rec.value : '';
@@ -966,7 +992,8 @@ async function loadJournalTable() {
                 if (val === 'Н') absCount++;
             }
 
-            td.addEventListener('click', () => {
+            td.addEventListener('click', (e) => {
+                e.stopPropagation();
                 if (!canEditCurrentJournalView()) {
                     showToast('В режиме «Журналы моих классов» изменение оценок отключено');
                     return;
@@ -999,35 +1026,42 @@ async function loadJournalTable() {
 }
 
 function openMobileGradeSheet(student, subject, className, dateStr, cell, onUpdate) {
-    document.querySelectorAll('.grade-sheet-overlay').forEach(el => el.remove());
+    document.querySelectorAll('.grade-dropdown-menu, .grade-sheet-overlay').forEach(el => el.remove());
 
-    const grades = [
-        { val: '10', cls: 'g-yellow' }, { val: '9', cls: 'g-yellow' },
-        { val: '8', cls: 'g-green' }, { val: '7', cls: 'g-green' },
-        { val: '6', cls: 'g-pink' }, { val: '5', cls: 'g-pink' },
-        { val: '4', cls: 'g-pink' }, { val: '3', cls: 'g-red' },
-        { val: '2', cls: 'g-red' }, { val: '1', cls: 'g-red' },
-        { val: 'Н', cls: 'g-red' }
-    ];
+    const grades = ['10', '9', '8', '7', '6', '5', '4', '3', '2', '1', 'Н'];
 
-    const overlay = document.createElement('div');
-    overlay.className = 'grade-sheet-overlay';
-    overlay.innerHTML = `
-        <div class="grade-sheet">
-            <div class="grade-sheet-title">${student.last_name} ${student.first_name} • ${dateStr}</div>
-            <div class="grade-grid">
-                ${grades.map(g => `<button type="button" class="grade-btn ${g.cls}" data-grade="${g.val}">${g.val}</button>`).join('')}
-                <button type="button" class="grade-btn" data-grade="">Очистить</button>
-            </div>
-            <button type="button" class="btn btn-ghost btn-full" id="closeGradeSheetBtn">Отмена</button>
-        </div>
+    const menu = document.createElement('div');
+    menu.className = 'grade-dropdown-menu';
+    menu.innerHTML = `
+        ${grades.map(g => `<button type="button" class="grade-dropdown-item" data-grade="${g}">${g}</button>`).join('')}
+        <button type="button" class="grade-dropdown-item clear-btn" data-grade="">Очистить</button>
     `;
-    document.body.appendChild(overlay);
 
-    overlay.querySelectorAll('[data-grade]').forEach(btn => {
-        btn.addEventListener('click', async () => {
+    document.body.appendChild(menu);
+
+    const rect = cell.getBoundingClientRect();
+    const menuRect = menu.getBoundingClientRect();
+    const pad = 8;
+    let left = rect.left;
+    if (left + menuRect.width > window.innerWidth - pad) {
+        left = window.innerWidth - menuRect.width - pad;
+    }
+    if (left < pad) left = pad;
+
+    let top = rect.bottom + 4;
+    if (top + menuRect.height > window.innerHeight - pad) {
+        top = rect.top - menuRect.height - 4;
+    }
+    if (top < pad) top = pad;
+
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+
+    menu.querySelectorAll('[data-grade]').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
             const val = btn.dataset.grade;
-            overlay.remove();
+            menu.remove();
 
             if (!val) {
                 const { error } = await supabaseClient
@@ -1062,8 +1096,13 @@ function openMobileGradeSheet(student, subject, className, dateStr, cell, onUpda
         });
     });
 
-    overlay.querySelector('#closeGradeSheetBtn').onclick = () => overlay.remove();
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+    const closeOnOutside = (ev) => {
+        if (!menu.contains(ev.target) && ev.target !== cell) {
+            menu.remove();
+            document.removeEventListener('click', closeOnOutside);
+        }
+    };
+    setTimeout(() => document.addEventListener('click', closeOnOutside), 0);
 }
 
 /* ========================================
@@ -1957,12 +1996,191 @@ function renderDirectoryFiltersBar() {
     };
 }
 
+function openClassSubjectsEditorModal(initialClass = '') {
+    document.querySelectorAll('.class-subjects-modal-overlay').forEach(el => el.remove());
+
+    const cfg = normalizeFullAppState(serverStateCache || {}).schoolConfig;
+    const lettersByGrade = cfg.lettersByGrade || {};
+    const subjectsByClass = cfg.subjectsByClass || {};
+    const subjectsByGrade = cfg.subjectsByGrade || {};
+
+    const classSet = new Set();
+    Object.entries(lettersByGrade).forEach(([grade, letters]) => {
+        if (Array.isArray(letters)) {
+            letters.forEach(l => classSet.add(`${grade}${String(l).toUpperCase()}`));
+        }
+    });
+    Object.keys(subjectsByClass).forEach(cls => {
+        const p = parseClassParts(cls);
+        classSet.add(p.grade && p.group ? `${p.grade}${p.group.toUpperCase()}` : String(cls).trim().toUpperCase());
+    });
+    Array.from({ length: 11 }, (_, i) => i + 1).forEach(g => {
+        GROUP_LETTERS_A_TO_P.forEach(l => classSet.add(`${g}${l}`));
+    });
+
+    const allClasses = Array.from(classSet).sort((a, b) => a.localeCompare(b, 'ru', { numeric: true }));
+    let currentCls = initialClass && allClasses.includes(initialClass) ? initialClass : (allClasses[0] || '');
+
+    const getSubjectsForCls = (cls) => {
+        const p = parseClassParts(cls);
+        const normCls = p.grade && p.group ? `${p.grade}${p.group.toUpperCase()}` : cls;
+        if (Array.isArray(subjectsByClass[normCls])) return [...subjectsByClass[normCls]];
+        if (Array.isArray(subjectsByClass[cls])) return [...subjectsByClass[cls]];
+        if (p.grade && Array.isArray(subjectsByGrade[p.grade])) return [...subjectsByGrade[p.grade]];
+        return [...DEFAULT_LOAD_SUBJECTS];
+    };
+
+    let draftSubjects = getSubjectsForCls(currentCls);
+
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-sheet-overlay class-subjects-modal-overlay';
+    overlay.innerHTML = `
+        <div class="modal-sheet-card" style="margin:auto; border-radius:18px; max-height:86dvh;">
+            <div class="grade-sheet-title">Предметы классов</div>
+
+            <div class="field">
+                <label for="classSubjectsPickerSelect">Выберите класс</label>
+                <select id="classSubjectsPickerSelect">
+                    ${allClasses.map(cls => `<option value="${cls}" ${cls === currentCls ? 'selected' : ''}>${cls}</option>`).join('')}
+                </select>
+            </div>
+
+            <div class="field">
+                <label for="newClassSubjectInput">Добавить предмет в класс</label>
+                <div style="display:flex; gap:8px;">
+                    <input type="text" id="newClassSubjectInput" placeholder="Например, Алгебра" style="flex:1;">
+                    <button type="button" class="btn btn-primary btn-sm" id="addClassSubjectBtn">Добавить</button>
+                </div>
+            </div>
+
+            <div class="field">
+                <label>Список предметов класса</label>
+                <div id="classSubjectsDraftList" class="cards-list" style="max-height:220px; overflow-y:auto; gap:6px;"></div>
+            </div>
+
+            <button type="button" class="btn btn-primary btn-full" id="saveClassSubjectsBtn">Сохранить предметы класса</button>
+            <button type="button" class="btn btn-ghost btn-full" id="closeClassSubjectsBtn">Закрыть</button>
+        </div>
+    `;
+
+    document.body.appendChild(overlay);
+
+    const clsSelect = overlay.querySelector('#classSubjectsPickerSelect');
+    const newSubjInput = overlay.querySelector('#newClassSubjectInput');
+    const addSubjBtn = overlay.querySelector('#addClassSubjectBtn');
+    const listWrap = overlay.querySelector('#classSubjectsDraftList');
+
+    const renderDraftList = () => {
+        if (!draftSubjects.length) {
+            listWrap.innerHTML = '<div class="card" style="color:#94a3b8; padding:10px; font-size:13px;">Предметы для этого класса не заданы</div>';
+            return;
+        }
+
+        listWrap.innerHTML = draftSubjects.map((subjName, idx) => `
+            <div class="item-card" style="padding:8px 10px;">
+                <input type="text" class="edit-class-subj-input" data-subj-idx="${idx}" value="${String(subjName).replace(/"/g, '&quot;')}" style="flex:1; padding:6px 8px; font-size:13px;">
+                <button type="button" class="btn btn-ghost btn-sm remove-class-subj-btn" data-subj-idx="${idx}" style="color:#fca5a5;">Удалить</button>
+            </div>
+        `).join('');
+
+        listWrap.querySelectorAll('.edit-class-subj-input').forEach(inp => {
+            inp.addEventListener('change', () => {
+                const idx = Number(inp.dataset.subjIdx);
+                const val = inp.value.trim();
+                if (val) draftSubjects[idx] = val;
+                else inp.value = draftSubjects[idx] || '';
+            });
+        });
+
+        listWrap.querySelectorAll('.remove-class-subj-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const idx = Number(btn.dataset.subjIdx);
+                draftSubjects.splice(idx, 1);
+                renderDraftList();
+            });
+        });
+    };
+
+    const addNewSubject = () => {
+        const val = newSubjInput.value.trim();
+        if (!val) return showToast('Введите название предмета');
+        if (draftSubjects.some(s => s.toLowerCase() === val.toLowerCase())) {
+            return showToast('Такой предмет уже есть в списке');
+        }
+        draftSubjects.push(val);
+        newSubjInput.value = '';
+        renderDraftList();
+    };
+
+    addSubjBtn.addEventListener('click', addNewSubject);
+    newSubjInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            addNewSubject();
+        }
+    });
+
+    clsSelect.addEventListener('change', () => {
+        currentCls = clsSelect.value;
+        draftSubjects = getSubjectsForCls(currentCls);
+        renderDraftList();
+    });
+
+    renderDraftList();
+
+    overlay.querySelector('#saveClassSubjectsBtn').addEventListener('click', async () => {
+        const cleaned = Array.from(new Set(
+            Array.from(listWrap.querySelectorAll('.edit-class-subj-input'))
+                .map(inp => inp.value.trim())
+                .filter(Boolean)
+        ));
+
+        await syncServerState();
+        const currentState = normalizeFullAppState(serverStateCache || {});
+        const nextSubjectsByClass = {
+            ...(currentState.schoolConfig.subjectsByClass || {}),
+            [currentCls]: cleaned
+        };
+
+        await persistFullAppStateToServer({
+            ...currentState,
+            schoolConfig: {
+                ...currentState.schoolConfig,
+                subjectsByClass: nextSubjectsByClass
+            }
+        });
+
+        showToast(`Предметы для класса ${currentCls} сохранены`);
+        overlay.remove();
+    });
+
+    overlay.querySelector('#closeClassSubjectsBtn').addEventListener('click', () => overlay.remove());
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+}
+
 async function renderDirectoryTab() {
     const titleEl = document.getElementById('directorySectionTitle');
     const listEl = document.getElementById('directoryListContainer');
     const waBtn = document.getElementById('sendWhatsAppBtn');
     const addBtn = document.getElementById('addDirectoryProfileBtn');
+    const sectionActions = document.querySelector('#directoryView .section-actions');
     const { homeroomClass, classes } = getTeacherAssignments();
+
+    let subjEditorBtn = sectionActions?.querySelector('#editClassSubjectsBtn');
+    if (sectionActions && !subjEditorBtn) {
+        subjEditorBtn = document.createElement('button');
+        subjEditorBtn.type = 'button';
+        subjEditorBtn.id = 'editClassSubjectsBtn';
+        subjEditorBtn.className = 'btn btn-ghost btn-sm';
+        subjEditorBtn.style.border = '1px solid var(--border)';
+        subjEditorBtn.textContent = 'Предметы классов';
+        sectionActions.insertBefore(subjEditorBtn, addBtn);
+    }
+
+    if (subjEditorBtn) {
+        subjEditorBtn.hidden = !isDirectorAdminProfile(currentProfile);
+        subjEditorBtn.onclick = () => openClassSubjectsEditorModal();
+    }
 
     waBtn.hidden = true;
     addBtn.hidden = !isAdminLikeProfile(currentProfile);

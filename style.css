@@ -386,6 +386,46 @@ input:focus, select:focus {
     text-align: center;
 }
 
+.journal-cell.locked,
+.journal-cell.past-day-locked {
+    background: rgba(148, 163, 184, 0.14);
+    color: #64748b;
+    cursor: not-allowed;
+}
+
+.grade-dropdown-menu {
+    position: fixed;
+    z-index: 2900;
+    background: #131c31;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 6px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(44px, 1fr));
+    gap: 5px;
+    box-shadow: 0 12px 28px rgba(2, 6, 23, 0.75);
+    min-width: 156px;
+}
+
+.grade-dropdown-item {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 7px 6px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    text-align: center;
+}
+
+.grade-dropdown-item.clear-btn {
+    grid-column: 1 / -1;
+    color: #94a3b8;
+    font-weight: 600;
+    font-size: 12px;
+}
+
 .view-section {
     padding: 14px;
     display: flex;
