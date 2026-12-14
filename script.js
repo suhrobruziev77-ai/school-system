@@ -303,7 +303,6 @@ async function saveProfileLocally(profile, password, skipConfirm = false) {
     const list = Array.isArray(current.savedProfiles) ? [...current.savedProfiles] : [];
     const staffNotes = Array.isArray(current.extraDb?.staffNotes) ? [...current.extraDb.staffNotes] : [];
     const role = isDirectorAdminProfile(profile) ? 'director' : (profile.role || 'teacher');
-    const personKey = normalizePersonKey(firstName, lastName);
 
     const profileEntry = {
         id: profile.id || `prof-${Date.now()}`,
