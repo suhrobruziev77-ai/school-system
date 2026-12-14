@@ -2004,9 +2004,9 @@ async function renderDirectoryTab() {
                         <strong>${st.last_name} ${st.first_name}</strong>
                         <div class="item-meta">${ROLE_TITLES[st.role] || 'Сотрудник'}${st.phone ? ` • ${st.phone}` : ''}${hrInfo}${loadInfo}</div>
                     </div>
-                    <div style="display:flex; align-items:center; gap:8px;">
+                   <div style="display:flex; align-items:center; gap:8px;">
                         <span class="badge">${ROLE_TITLES[st.role] || 'Сотрудник'}</span>
-                        <button type="button" class="item-link edit-staff-btn" data-staff-idx="${idx}">Изменить</button>
+                        <button type="button" class="btn btn-primary btn-sm edit-staff-btn" data-staff-idx="${idx}">Изменить</button>
                     </div>
                 </div>
             `;
