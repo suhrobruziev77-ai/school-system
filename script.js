@@ -331,45 +331,7 @@ function getTeacherAssignments() {
    3. АВТОРИЗАЦИЯ И СОХРАНЕНИЕ ПРОФИЛЯ
 ======================================== */
 
-function getSavedProfiles() {
-    let localList = [];
-    try { localList = JSON.parse(localStorage.getItem(SAVED_PROFILES_KEY)) || []; } catch { localList = []; }
-    const cloudList = Array.isArray(serverStateCache?.savedProfiles) ? serverStateCache.savedProfiles : [];
-    const staffList = Array.isArray(serverStateCache?.extraDb?.staffNotes) ? serverStateCache.extraDb.staffNotes : [];
-    const merged = [...localList, ...cloudList];
-
-    staffList.forEach(acc => {
-        if (!acc) return;
-        const fullName = `${acc.last_name || ''} ${acc.first_name || ''}`.trim();
-        if (!fullName) return;
-        const idx = merged.findIndex(item => normalizePersonKey(item.name || '', '') === normalizePersonKey(fullName, ''));
-        const entry = {
-            name: fullName,
-            first_name: acc.first_name || '',
-            last_name: acc.last_name || '',
-            role: acc.role || 'teacher',
-            password: acc.password || '',
-            homeroomClass: acc.homeroomClass || '',
-            loadSlots: Array.isArray(acc.loadSlots) ? acc.loadSlots : []
-        };
-        if (idx >= 0) merged[idx] = { ...merged[idx], ...entry };
-        else merged.push(entry);
-    });
-
-    if (!merged.some(p => normalizePersonKey(p.first_name || '', p.last_name || '') === normalizePersonKey(LOCKED_DIRECTOR_ACCOUNT.first_name, LOCKED_DIRECTOR_ACCOUNT.last_name))) {
-        merged.unshift({
-            name: `${LOCKED_DIRECTOR_ACCOUNT.last_name} ${LOCKED_DIRECTOR_ACCOUNT.first_name}`,
-            first_name: LOCKED_DIRECTOR_ACCOUNT.first_name,
-            last_name: LOCKED_DIRECTOR_ACCOUNT.last_name,
-            role: 'director',
-            password: LOCKED_DIRECTOR_ACCOUNT.password,
-            homeroomClass: '',
-            loadSlots: []
-        });
-    }
-
-    return merged;
-}
+м
 
 function showSaveLoginCredentialsModal(fullName, password) {
     return new Promise((resolve) => {
@@ -606,9 +568,9 @@ document.getElementById('authForm')?.addEventListener('submit', async (e) => {
             return;
         }
 
-        currentProfile = profile;
-        localStorage.setItem(SESSION_NAME_KEY, `${profile.last_name} ${profile.first_name}`);
-        await saveProfileLocally(profile, password);
+       currentProfile = hydrateProfileFromServerState(profile);
+        localStorage.setItem(SESSION_NAME_KEY, `${currentProfile.last_name} ${currentProfile.first_name}`);
+        await saveProfileLocally(currentProfile, password);
         openApp();
     } catch (err) {
         console.error(err);
@@ -2521,6 +2483,7 @@ async function renderDirectoryTab() {
                    <div style="display:flex; align-items:center; gap:8px;">
                         <span class="badge">${ROLE_TITLES[st.role] || 'Сотрудник'}</span>
                         <button type="button" class="btn btn-primary btn-sm edit-staff-btn" data-staff-idx="${idx}">Изменить</button>
+                        ${!isDirectorAdminProfile(st) ? `<button type="button" class="btn btn-ghost btn-sm delete-staff-btn" data-staff-idx="${idx}" style="color:#fca5a5;">Удалить</button>` : ''}
                     </div>
                 </div>
             `;
@@ -2531,6 +2494,61 @@ async function renderDirectoryTab() {
                 const idx = Number(btn.dataset.staffIdx);
                 const targetStaff = staffList[idx];
                 if (targetStaff) openAddProfileSheet('staff', targetStaff);
+            });
+        });
+
+        listEl.querySelectorAll('.delete-staff-btn').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const idx = Number(btn.dataset.staffIdx);
+                const targetStaff = staffList[idx];
+                if (!targetStaff || isDirectorAdminProfile(targetStaff)) return;
+
+                const targetKey = normalizePersonKey(targetStaff.first_name, targetStaff.last_name);
+                await syncServerState();
+                const current = normalizeFullAppState(serverStateCache || {});
+
+                const nextStaffNotes = (current.extraDb?.staffNotes || []).filter(item =>
+                    !(
+                        (targetStaff.id && item.id === targetStaff.id) ||
+                        (targetKey && targetKey !== '|' && normalizePersonKey(item.first_name, item.last_name) === targetKey)
+                    )
+                );
+                const nextSavedProfiles = (current.savedProfiles || []).filter(item =>
+                    !(
+                        (targetStaff.id && item.id === targetStaff.id) ||
+                        (targetKey && targetKey !== '|' && normalizePersonKey(item.first_name || '', item.last_name || '') === targetKey)
+                    )
+                );
+
+                await persistFullAppStateToServer({
+                    ...current,
+                    savedProfiles: nextSavedProfiles,
+                    extraDb: {
+                        ...current.extraDb,
+                        staffNotes: nextStaffNotes
+                    }
+                });
+
+                try {
+                    localStorage.setItem(SAVED_PROFILES_KEY, JSON.stringify(nextSavedProfiles));
+                    const devList = JSON.parse(localStorage.getItem(DEVICE_SAVED_PROFILES_KEY)) || [];
+                    localStorage.setItem(DEVICE_SAVED_PROFILES_KEY, JSON.stringify(devList.filter(k => k !== targetKey)));
+                } catch {}
+
+                if (targetStaff.id) {
+                    await supabaseClient.from('profiles').delete().eq('id', targetStaff.id).catch(() => {});
+                }
+                if (targetStaff.first_name && targetStaff.last_name) {
+                    await supabaseClient
+                        .from('profiles')
+                        .delete()
+                        .eq('first_name', targetStaff.first_name)
+                        .eq('last_name', targetStaff.last_name)
+                        .catch(() => {});
+                }
+
+                showToast('Профиль удалён с сервера и устройства');
+                await renderDirectoryTab();
             });
         });
         return;
@@ -2668,8 +2686,6 @@ function renderLoadTab() {
 ======================================== */
 
 (async function initSession() {
-    await flushPendingWrites();
-
     const savedName = localStorage.getItem(SESSION_NAME_KEY);
     if (!savedName) return;
 
@@ -2686,8 +2702,15 @@ function renderLoadTab() {
         .eq('last_name', lastName)
         .maybeSingle();
 
-    if (data) {
-        currentProfile = data;
+    const targetKey = normalizePersonKey(firstName, lastName);
+    const dirKey = normalizePersonKey(LOCKED_DIRECTOR_ACCOUNT.first_name, LOCKED_DIRECTOR_ACCOUNT.last_name);
+    const fallbackFromServer = (serverStateCache?.extraDb?.staffNotes || []).find(item =>
+        item && normalizePersonKey(item.first_name, item.last_name) === targetKey
+    ) || (targetKey === dirKey ? { ...LOCKED_DIRECTOR_ACCOUNT } : null);
+
+    const resolvedBase = data || fallbackFromServer;
+    if (resolvedBase) {
+        currentProfile = hydrateProfileFromServerState(resolvedBase);
         openApp();
     } else {
         localStorage.removeItem(SESSION_NAME_KEY);
