@@ -510,10 +510,19 @@ document.getElementById('authForm')?.addEventListener('submit', async (e) => {
         const reverseKey = normalizePersonKey(lastName, firstName);
         const passClean = String(password || '').trim();
 
-        const { data: matchedProfiles } = await supabaseClient
-            .from('profiles')
-            .select('*')
-            .or(`and(first_name.ilike.${firstName},last_name.ilike.${lastName}),and(first_name.ilike.${lastName},last_name.ilike.${firstName})`);
+        let matchedProfiles = [];
+        try {
+            const { data: allProfiles, error: profErr } = await supabaseClient
+                .from('profiles')
+                .select('*');
+            if (profErr) {
+                console.warn('Чтение profiles вернуло ошибку (проверьте RLS/таблицу):', profErr);
+            } else if (Array.isArray(allProfiles)) {
+                matchedProfiles = allProfiles;
+            }
+        } catch (dbErr) {
+            console.warn('Сбой запроса к таблице profiles:', dbErr);
+        }
 
         let profile = (matchedProfiles || []).find(p => {
             const pKey = normalizePersonKey(p.first_name, p.last_name);
@@ -572,8 +581,8 @@ document.getElementById('authForm')?.addEventListener('submit', async (e) => {
         await saveProfileLocally(currentProfile, password);
         openApp();
     } catch (err) {
-        console.error(err);
-        showToast('Ошибка соединения с сервером');
+        console.error('Ошибка при входе:', err);
+        showToast(`Ошибка при входе: ${err?.message || 'проверьте соединение и настройки Supabase'}`);
     } finally {
         btn.disabled = false;
         btn.textContent = 'Войти';
