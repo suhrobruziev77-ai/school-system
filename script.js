@@ -331,7 +331,6 @@ function getTeacherAssignments() {
    3. АВТОРИЗАЦИЯ И СОХРАНЕНИЕ ПРОФИЛЯ
 ======================================== */
 
-м
 
 function showSaveLoginCredentialsModal(fullName, password) {
     return new Promise((resolve) => {
