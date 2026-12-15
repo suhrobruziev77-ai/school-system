@@ -4,145 +4,147 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta name="theme-color" content="#0f172a">
-    <meta name="mobile-web-app-capable" content="yes">
-    <title>Журнал Учителя</title>
     <link rel="manifest" href="manifest.json">
+    <link rel="icon" type="image/svg+xml" href="icon-192.svg">
     <link rel="apple-touch-icon" href="icon-192.svg">
+    <title>Школьный журнал</title>
     <link rel="stylesheet" href="style.css">
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
-    <div id="customToast" class="toast"></div>
+    <div id="customToast" class="toast" role="status" aria-live="polite"></div>
 
     <!-- ЭКРАН ВХОДА -->
-    <main id="authScreen" class="screen screen-center">
-        <div class="card auth-card">
+    <section id="authScreen" class="auth-screen">
+        <div class="auth-card">
             <div class="badge">ШКОЛЬНЫЙ ЖУРНАЛ</div>
-            <h1>Вход для учителя</h1>
-            <p class="subtitle">Введите данные, выданные администрацией</p>
+            <h1>Вход в систему</h1>
+            <p class="muted">Введите фамилию, имя и пароль, выданные администрацией</p>
 
-            <form id="authForm" class="stack-form">
+            <form id="authForm" class="stack-form" autocomplete="off">
                 <div class="field" id="surnameField">
                     <label for="authSurname">Фамилия</label>
-                    <input type="text" id="authSurname" placeholder="Фамилия" autocomplete="off" required>
-                    <div id="profileSuggestions" class="suggestions" hidden></div>
+                    <input type="text" id="authSurname" placeholder="Например, Рузиев" autocomplete="off" required>
+                    <div id="profileSuggestions" class="suggestions-box" hidden></div>
                 </div>
+
                 <div class="field">
                     <label for="authName">Имя</label>
-                    <input type="text" id="authName" placeholder="Имя" autocomplete="off" required>
+                    <input type="text" id="authName" placeholder="Например, Соибжон" autocomplete="off" required>
                 </div>
+
                 <div class="field">
                     <label for="authPassword">Пароль</label>
                     <input type="password" id="authPassword" placeholder="••••••" autocomplete="new-password" required>
                 </div>
+
                 <button type="submit" id="authSubmit" class="btn btn-primary btn-full">Войти</button>
             </form>
         </div>
-    </main>
+    </section>
 
-    <!-- РАБОЧИЙ ЭКРАН УЧИТЕЛЯ -->
+    <!-- ОСНОВНОЕ ПРИЛОЖЕНИЕ -->
     <div id="appShell" class="app-shell" hidden>
         <header class="topbar">
-            <div class="topbar-user">
-                <strong id="teacherNameDisplay">Учитель</strong>
-                <span id="teacherSubDisplay" class="topbar-sub">Электронный журнал</span>
+            <div class="topbar-info">
+                <div id="teacherNameDisplay" class="topbar-title">Сотрудник</div>
+                <div id="teacherSubDisplay" class="topbar-sub">Роль</div>
             </div>
-            <button type="button" id="logoutBtn" class="btn btn-ghost btn-sm">Выйти</button>
+            <div class="topbar-actions">
+                <button type="button" id="refreshSyncBtn" class="btn btn-ghost btn-sm" title="Обновить данные с сервера">↻</button>
+                <button type="button" id="logoutBtn" class="btn btn-ghost btn-sm">Выйти</button>
+            </div>
         </header>
 
         <nav class="tabbar" role="tablist">
             <button type="button" class="tab-btn active" id="directoryTabBtn" data-view="directoryView">Списки</button>
             <button type="button" class="tab-btn" id="journalsTabBtn" data-view="journalsView">Журналы</button>
-            <button type="button" class="tab-btn" id="loadTabBtn" data-view="loadView">Моя нагрузка</button>
             <button type="button" class="tab-btn" id="otherTabBtn" data-view="otherView">Прочее</button>
         </nav>
 
-        <!-- ВКЛАДКА 1: СПИСКИ / МОЙ КОЛЛЕКТИВ И КЛАСС -->
-        <section id="directoryView" class="view-section">
-            <div id="adminDirectorySubtabs" class="subtab-bar">
-                <button type="button" class="subtab-btn active" data-dir="staff">Сотрудники</button>
-                <button type="button" class="subtab-btn" data-dir="students">Учащиеся</button>
-                <button type="button" class="subtab-btn" data-dir="parents">Родители</button>
-            </div>
-
-            <div class="section-head">
-                <h2 id="directorySectionTitle">Сотрудники</h2>
-                <div class="section-actions">
-                    <button type="button" id="addDirectoryProfileBtn" class="btn btn-primary btn-sm" hidden>+ Добавить</button>
-                    <button type="button" id="sendWhatsAppBtn" class="btn btn-whatsapp btn-sm" hidden>Отчёт в WhatsApp</button>
+        <main class="main-content">
+            <!-- ВКЛАДКА 1: СПРАВОЧНИКИ И КЛАСС -->
+            <section id="directoryView" class="view-section">
+                <div id="adminDirectorySubtabs" class="subtab-bar" hidden>
+                    <button type="button" class="subtab-btn active" data-dir="staff">Сотрудники</button>
+                    <button type="button" class="subtab-btn" data-dir="students">Учащиеся</button>
+                    <button type="button" class="subtab-btn" data-dir="parents">Родители</button>
                 </div>
-            </div>
-            <div id="directoryFiltersBar" class="filter-bar" hidden></div>
-            <div id="directoryListContainer" class="cards-list"></div>
-        </section>
 
-        <!-- ВКЛАДКА 2: ЖУРНАЛЫ -->
-        <section id="journalsView" class="view-section" hidden>
-            <div id="directorJournalModeBar" class="subtab-bar" style="grid-template-columns: repeat(2, 1fr);" hidden>
-                <button type="button" class="subtab-btn active" data-jmode="all">Все журналы</button>
-                <button type="button" class="subtab-btn" data-jmode="teaching">Журналы моих классов</button>
-            </div>
+                <div id="directoryFiltersBar" class="filter-bar" hidden></div>
 
-            <div id="directorAllJournalsFilters" class="filter-bar" style="grid-template-columns: repeat(3, 1fr);" hidden>
-                <select id="allJournalGradeFilter" class="select-input" aria-label="Класс 1-10">
-                    <option value="">Класс (1–10)</option>
-                    <option value="1">1 класс</option>
-                    <option value="2">2 класс</option>
-                    <option value="3">3 класс</option>
-                    <option value="4">4 класс</option>
-                    <option value="5">5 класс</option>
-                    <option value="6">6 класс</option>
-                    <option value="7">7 класс</option>
-                    <option value="8">8 класс</option>
-                    <option value="9">9 класс</option>
-                    <option value="10">10 класс</option>
-                </select>
-                <select id="allJournalGroupFilter" class="select-input" aria-label="Группа А-П">
-                    <option value="">Группа (А–П)</option>
-                </select>
-                <select id="allJournalSubjectFilter" class="select-input" aria-label="Предмет">
-                    <option value="">Все предметы</option>
-                </select>
-            </div>
+                <div class="section-actions">
+                    <h2 id="directorySectionTitle">Сотрудники</h2>
+                    <div class="action-buttons-row">
+                        <button type="button" id="sendWhatsAppBtn" class="btn btn-wa btn-sm" hidden>WhatsApp родителям</button>
+                        <button type="button" id="addDirectoryProfileBtn" class="btn btn-primary btn-sm" hidden>+ Добавить</button>
+                    </div>
+                </div>
 
-            <div class="controls-bar">
-                <select id="journalClass" class="select-input" aria-label="Класс"></select>
-                <select id="journalSubject" class="select-input" aria-label="Предмет"></select>
-            </div>
+                <div id="directoryListContainer" class="cards-list"></div>
+            </section>
 
-            <div class="month-nav">
-                <button type="button" id="prevMonthBtn" class="btn btn-icon" aria-label="Предыдущий месяц">←</button>
-                <span id="journalMonthTitle" class="month-title">Месяц</span>
-                <button type="button" id="nextMonthBtn" class="btn btn-icon" aria-label="Следующий месяц">→</button>
-            </div>
+            <!-- ВКЛАДКА 2: ЖУРНАЛЫ -->
+            <section id="journalsView" class="view-section" hidden>
+                <div id="directorJournalModeBar" class="subtab-bar two-col" hidden>
+                    <button type="button" class="subtab-btn active" data-jmode="all">Все журналы школы</button>
+                    <button type="button" class="subtab-btn" data-jmode="mine">Мои классы</button>
+                </div>
 
-            <div class="table-wrapper">
-                <table class="journal-table">
-                    <thead>
-                        <tr id="journalHeadRow">
-                            <th class="sticky-col">Ученик</th>
-                        </tr>
-                    </thead>
-                    <tbody id="journalBody"></tbody>
-                </table>
-            </div>
-        </section>
+                <div id="teacherJournalModeBar" class="subtab-bar two-col" hidden>
+                    <button type="button" class="subtab-btn active" id="teacherSubjectsJournalBtn">Мои предметы</button>
+                    <button type="button" class="subtab-btn" id="teacherMyClassJournalBtn">Мой класс (сводка)</button>
+                </div>
 
-        <!-- ВКЛАДКА 3: ПРОЧЕЕ -->
-        <section id="otherView" class="view-section" hidden>
-            <div class="card" style="color:#94a3b8;">Раздел «Прочее»</div>
-        </section>
+                <div id="directorAllJournalsFilters" class="filter-bar three-col" hidden>
+                    <select id="allJournalGradeFilter" aria-label="Параллель">
+                        <option value="">Все классы</option>
+                        <option value="1">1</option><option value="2">2</option><option value="3">3</option>
+                        <option value="4">4</option><option value="5">5</option><option value="6">6</option>
+                        <option value="7">7</option><option value="8">8</option><option value="9">9</option>
+                        <option value="10">10</option><option value="11">11</option>
+                    </select>
+                    <select id="allJournalGroupFilter" aria-label="Группа"></select>
+                    <select id="allJournalSubjectFilter" aria-label="Предмет"></select>
+                </div>
 
-        <!-- ВКЛАДКА 3: МОЯ НАГРУЗКА -->
-        <section id="loadView" class="view-section" hidden>
-            <div class="section-head">
-                <h2>Моя нагрузка</h2>
-                <span id="totalHoursBadge" class="badge">0 ч</span>
-            </div>
-            <div id="loadListContainer" class="cards-list"></div>
-        </section>
+                <div id="journalControlsBar" class="controls-bar">
+                    <select id="journalClass" aria-label="Класс"></select>
+                    <select id="journalSubject" aria-label="Предмет"></select>
+                </div>
+
+                <div class="month-nav">
+                    <button type="button" id="prevMonthBtn" class="btn btn-ghost btn-sm">←</button>
+                    <div id="journalMonthTitle" class="month-title">Месяц Год</div>
+                    <button type="button" id="nextMonthBtn" class="btn btn-ghost btn-sm">→</button>
+                </div>
+
+                <div class="table-wrap">
+                    <table id="journalTable" class="journal-table">
+                        <thead>
+                            <tr id="journalHeadRow">
+                                <th class="sticky-col">Ученик</th>
+                            </tr>
+                        </thead>
+                        <tbody id="journalBody"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- ВКЛАДКА 3: МОЯ НАГРУЗКА -->
+            <section id="loadView" class="view-section" hidden>
+                <div class="section-actions">
+                    <h2>Моя нагрузка</h2>
+                    <span id="totalHoursBadge" class="badge">0 ч</span>
+                </div>
+                <div id="loadListContainer" class="cards-list"></div>
+            </section>
+
+            <!-- ВКЛАДКА 4: ПРОЧЕЕ -->
+            <section id="otherView" class="view-section" hidden></section>
+        </main>
     </div>
 
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="script.js"></script>
     <script>
         if ('serviceWorker' in navigator) {
