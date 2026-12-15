@@ -505,8 +505,9 @@ function switchMainView(targetId) {
     });
 
     if (targetId === 'directoryView') renderDirectoryTab();
-    if (targetId === 'journalsView') initJournalControls();
-    if (targetId === 'otherView') renderOtherTab();
+if (targetId === 'journalsView') initJournalControls();
+if (targetId === 'loadView') renderLoadTab();
+if (targetId === 'otherView') renderOtherTab();
 }
 
 document.querySelectorAll('.tab-btn').forEach(btn => {
