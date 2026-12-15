@@ -238,8 +238,7 @@ input:focus, select:focus {
 
 .tabbar {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 6px;
+grid-template-columns: repeat(3, 1fr);    gap: 6px;
     padding: 8px 12px;
     background: var(--bg);
     border-bottom: 1px solid var(--border);
