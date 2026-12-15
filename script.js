@@ -57,6 +57,10 @@ let allJournalsFilterState = {
     subject: ''
 };
 
+const PENDING_WRITES_KEY = 'pending_server_writes';
+let persistQueue = Promise.resolve();
+let lastSyncTs = 0;
+
 /* ========================================
    2. УВЕДОМЛЕНИЯ И ОБЩИЕ ХЕЛПЕРЫ
 ======================================== */
@@ -127,52 +131,92 @@ function normalizeFullAppState(rawPayload) {
 async function persistFullAppStateToServer(nextPayload = null) {
     const normalized = normalizeFullAppState(nextPayload || serverStateCache || {});
     serverStateCache = normalized;
+
     try {
-        const rowPayload = {
-            id: SERVER_STATE_ROW_ID,
-            payload: normalized,
-            updated_at: new Date().toISOString()
-        };
+        localStorage.setItem('last_good_server_state', JSON.stringify(normalized));
+    } catch {}
 
-        const { data: existingRow, error: selectErr } = await supabaseClient
-            .from(SERVER_STORAGE_TABLE)
-            .select('id')
-            .eq('id', SERVER_STATE_ROW_ID)
-            .maybeSingle();
+    const rowPayload = {
+        id: SERVER_STATE_ROW_ID,
+        payload: normalized,
+        updated_at: new Date().toISOString()
+    };
 
-        if (selectErr) {
-            console.error('Ошибка проверки записи в Supabase:', selectErr);
-        }
+    let lastError = null;
 
-        const writeRes = existingRow
-            ? await supabaseClient
+    for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+            const { data: existingRow, error: selectErr } = await supabaseClient
                 .from(SERVER_STORAGE_TABLE)
-                .update({
-                    payload: normalized,
-                    updated_at: rowPayload.updated_at
-                })
-                .eq('id', SERVER_STATE_ROW_ID)
                 .select('id')
-            : await supabaseClient
-                .from(SERVER_STORAGE_TABLE)
-                .insert(rowPayload)
-                .select('id');
+                .eq('id', SERVER_STATE_ROW_ID)
+                .maybeSingle();
 
-        if (writeRes.error) {
-            console.error('Ошибка записи состояния в Supabase:', writeRes.error);
-            showToast(`Не удалось сохранить на сервер: ${writeRes.error.message || 'ошибка БД'}`);
-        } else if (!Array.isArray(writeRes.data) || writeRes.data.length === 0) {
-            console.error('Запись в school_app_state не выполнена (0 строк изменено, проверьте RLS/политики)');
-            showToast('Сервер отклонил запись (проверьте права таблицы)');
+            if (selectErr) {
+                lastError = selectErr;
+                continue;
+            }
+
+            const writeRes = existingRow
+                ? await supabaseClient
+                    .from(SERVER_STORAGE_TABLE)
+                    .update({
+                        payload: normalized,
+                        updated_at: rowPayload.updated_at
+                    })
+                    .eq('id', SERVER_STATE_ROW_ID)
+                    .select('id')
+                : await supabaseClient
+                    .from(SERVER_STORAGE_TABLE)
+                    .insert(rowPayload)
+                    .select('id');
+
+            if (writeRes.error) {
+                lastError = writeRes.error;
+                continue;
+            }
+
+            if (!Array.isArray(writeRes.data) || writeRes.data.length === 0) {
+                lastError = new Error('0 rows affected (проверьте RLS/политики)');
+                continue;
+            }
+
+            localStorage.removeItem(PENDING_WRITES_KEY);
+            return normalized;
+        } catch (err) {
+            lastError = err;
         }
-    } catch (err) {
-        console.error('Ошибка сохранения состояния на сервер:', err);
-        showToast('Ошибка соединения при сохранении на сервер');
     }
+
+    console.error('persistFullAppStateToServer failed:', lastError);
+    try {
+        localStorage.setItem(PENDING_WRITES_KEY, JSON.stringify({
+            payload: normalized,
+            ts: Date.now(),
+            error: String(lastError?.message || lastError)
+        }));
+    } catch {}
+    showToast(`Не удалось сохранить на сервер: ${lastError?.message || 'ошибка'}`);
     return normalized;
 }
 
+function persistFullAppStateQueued(nextPayload = null) {
+    persistQueue = persistQueue.then(() => persistFullAppStateToServer(nextPayload));
+    return persistQueue;
+}
+
+async function flushPendingWrites() {
+    try {
+        const raw = localStorage.getItem(PENDING_WRITES_KEY);
+        if (!raw) return;
+        const pending = JSON.parse(raw);
+        if (!pending?.payload) return;
+        await persistFullAppStateToServer(pending.payload);
+    } catch {}
+}
+
 async function syncServerState() {
+    const hasPending = Boolean(localStorage.getItem(PENDING_WRITES_KEY));
     try {
         const { data, error } = await supabaseClient
             .from(SERVER_STORAGE_TABLE)
@@ -189,12 +233,42 @@ async function syncServerState() {
         }
 
         if (data && data.payload && typeof data.payload === 'object') {
+            if (hasPending && serverStateCache) {
+                console.warn('Есть несохранённые изменения — sync пропущен');
+                return serverStateCache;
+            }
             serverStateCache = normalizeFullAppState(data.payload);
         } else {
             const seeded = normalizeFullAppState(serverStateCache || {});
             serverStateCache = seeded;
             await persistFullAppStateToServer(seeded);
         }
+
+        try {
+            const { data: profiles } = await supabaseClient.from('profiles').select('*');
+            if (Array.isArray(profiles) && profiles.length) {
+                const merged = new Map();
+                const staffNotes = Array.isArray(serverStateCache.extraDb?.staffNotes)
+                    ? serverStateCache.extraDb.staffNotes
+                    : [];
+                staffNotes.forEach(s => {
+                    const key = normalizePersonKey(s.first_name, s.last_name);
+                    merged.set(key, s);
+                });
+                profiles.forEach(p => {
+                    const key = normalizePersonKey(p.first_name, p.last_name);
+                    merged.set(key, { ...(merged.get(key) || {}), ...p, role: p.role || 'teacher' });
+                });
+                serverStateCache.extraDb = {
+                    ...serverStateCache.extraDb,
+                    staffNotes: Array.from(merged.values())
+                };
+            }
+        } catch (e) {
+            console.warn('profiles sync failed', e);
+        }
+
+        lastSyncTs = Date.now();
     } catch (err) {
         console.error('Ошибка загрузки состояния:', err);
         if (!serverStateCache) {
@@ -202,6 +276,11 @@ async function syncServerState() {
         }
     }
     return serverStateCache;
+}
+
+async function ensureFreshState(maxAgeMs = 30000) {
+    if (Date.now() - lastSyncTs < maxAgeMs && serverStateCache) return serverStateCache;
+    return syncServerState();
 }
 
 function getTeacherAssignments() {
@@ -379,13 +458,15 @@ async function saveProfileLocally(profile, password, skipConfirm = false) {
     else list.push(profileEntry);
 
     const sIdx = staffNotes.findIndex(s => normalizePersonKey(s.first_name, s.last_name) === personKey);
-    if (sIdx >= 0) {
+        if (sIdx >= 0) {
         staffNotes[sIdx] = {
             ...staffNotes[sIdx],
             first_name: firstName,
             last_name: lastName,
             role: isDirectorAdminProfile(staffNotes[sIdx]) ? 'director' : (staffNotes[sIdx].role || role),
-            password: profileEntry.password || staffNotes[sIdx].password || ''
+            password: profileEntry.password || staffNotes[sIdx].password || '',
+            homeroomClass: profileEntry.homeroomClass || staffNotes[sIdx].homeroomClass || '',
+            loadSlots: profileEntry.loadSlots.length ? profileEntry.loadSlots : (staffNotes[sIdx].loadSlots || [])
         };
     } else if (firstName || lastName) {
         staffNotes.push({
@@ -411,7 +492,7 @@ async function saveProfileLocally(profile, password, skipConfirm = false) {
     };
 
     try { localStorage.setItem(SAVED_PROFILES_KEY, JSON.stringify(list)); } catch {}
-    await persistFullAppStateToServer(nextPayload);
+    await persistFullAppStateQueued(nextPayload);
 }
 
 document.getElementById('authSurname')?.addEventListener('input', (e) => {
@@ -595,7 +676,44 @@ function switchMainView(targetId) {
     if (targetId === 'directoryView') renderDirectoryTab();
     if (targetId === 'journalsView') initJournalControls();
     if (targetId === 'otherView') renderOtherTab();
+    if (targetId === 'loadView') renderLoadTab();
 }
+
+document.getElementById('prevMonthBtn')?.addEventListener('click', () => {
+    currentMonth -= 1;
+    if (currentMonth < 0) {
+        currentMonth = 11;
+        currentYear -= 1;
+    }
+    loadJournalTable();
+});
+
+document.getElementById('nextMonthBtn')?.addEventListener('click', () => {
+    currentMonth += 1;
+    if (currentMonth > 11) {
+        currentMonth = 0;
+        currentYear += 1;
+    }
+    loadJournalTable();
+});
+
+document.getElementById('prevMonthBtn')?.addEventListener('click', () => {
+    currentMonth -= 1;
+    if (currentMonth < 0) {
+        currentMonth = 11;
+        currentYear -= 1;
+    }
+    loadJournalTable();
+});
+
+document.getElementById('nextMonthBtn')?.addEventListener('click', () => {
+    currentMonth += 1;
+    if (currentMonth > 11) {
+        currentMonth = 0;
+        currentYear += 1;
+    }
+    loadJournalTable();
+});
 
 document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', () => switchMainView(btn.dataset.view));
@@ -1189,16 +1307,19 @@ function openMobileGradeSheet(student, subject, className, dateStr, cell, onUpda
 
 function getNormalizedStaffDirectory() {
     const staffNotes = Array.isArray(serverStateCache?.extraDb?.staffNotes) ? serverStateCache.extraDb.staffNotes : [];
+    const savedProfiles = Array.isArray(serverStateCache?.savedProfiles) ? serverStateCache.savedProfiles : [];
+    const combined = [...staffNotes, ...savedProfiles];
     let directorAssigned = false;
-    const seen = new Set();
+    const seenPersons = new Set();
     const result = [];
 
-    staffNotes.forEach(item => {
+    combined.forEach(item => {
         if (!item) return;
         const firstName = (item.first_name || '').trim();
         const lastName = (item.last_name || '').trim();
         if (!firstName && !lastName) return;
 
+        const personKey = normalizePersonKey(firstName, lastName);
         const isDir = isDirectorAdminProfile({ ...item, first_name: firstName, last_name: lastName });
         let role = item.role || 'teacher';
 
@@ -1213,15 +1334,25 @@ function getNormalizedStaffDirectory() {
             role = 'deputy';
         }
 
-        const key = `${normalizePersonKey(firstName, lastName)}|${role}`;
-        if (seen.has(key)) return;
-        seen.add(key);
+        if (personKey && personKey !== '|') {
+            if (seenPersons.has(personKey)) return;
+            seenPersons.add(personKey);
+        }
+
+        const resolvedSlots = Array.isArray(item.loadSlots)
+            ? item.loadSlots
+            : (Array.isArray(item.load_slots) ? item.load_slots : []);
+        const resolvedHomeroom = item.homeroomClass || item.homeroom_class || '';
 
         result.push({
             ...item,
             first_name: isDir && directorAssigned && role === 'director' ? LOCKED_DIRECTOR_ACCOUNT.first_name : firstName,
             last_name: isDir && directorAssigned && role === 'director' ? LOCKED_DIRECTOR_ACCOUNT.last_name : lastName,
-            role
+            role,
+            phone: item.phone || '',
+            password: item.password || '',
+            homeroomClass: resolvedHomeroom,
+            loadSlots: resolvedSlots
         });
     });
 
@@ -1274,7 +1405,7 @@ function getSubjectsForGradeAndGroup(grade, group) {
     }).filter(s => s.name);
 }
 
-function openLoadPickerModal(initialPayload, onConfirm) {
+function openLoadPickerModal(initialPayload, onConfirm, editingPersonKeyParam = '') {
     document.querySelectorAll('.modal-sheet-overlay').forEach(el => el.remove());
 
     const initObj = Array.isArray(initialPayload)
@@ -1309,10 +1440,7 @@ function openLoadPickerModal(initialPayload, onConfirm) {
     if (initHrParts.grade) hrFilterGrade = initHrParts.grade;
     if (initHrParts.group) hrFilterGroup = initHrParts.group.toUpperCase();
 
-    const editingPersonKey = normalizePersonKey(
-        document.getElementById('newProfileFirstName')?.value || '',
-        document.getElementById('newProfileLastName')?.value || ''
-    );
+        const editingPersonKey = editingPersonKeyParam || '';
 
     const occupiedSubjectHours = new Map();
     const occupiedHomeroomClasses = new Set();
@@ -1703,13 +1831,6 @@ function openLoadPickerModal(initialPayload, onConfirm) {
         renderChips();
     });
 
-    hrChk.addEventListener('change', () => {
-        homeroomEnabled = hrChk.checked;
-        hrSel.disabled = !homeroomEnabled;
-        if (!homeroomEnabled) hrSel.value = '';
-        renderChips();
-    });
-
     hrSel.addEventListener('change', renderChips);
 
     renderChips();
@@ -1846,12 +1967,20 @@ function openAddProfileSheet(category, existingStaff = null) {
         };
 
         roleSel.addEventListener('change', toggleLoadFieldByRole);
-        openLoadBtn.addEventListener('click', () => {
-            openLoadPickerModal({ slots: selectedLoadSlots, homeroomClass: selectedHomeroomClass }, (chosenPayload) => {
-                selectedLoadSlots = Array.isArray(chosenPayload?.slots) ? chosenPayload.slots : [];
-                selectedHomeroomClass = chosenPayload?.homeroomClass || '';
-                refreshLoadPreview();
-            });
+                openLoadBtn.addEventListener('click', () => {
+            const currentKey = normalizePersonKey(
+                overlay.querySelector('#newProfileFirstName')?.value || '',
+                overlay.querySelector('#newProfileLastName')?.value || ''
+            );
+            openLoadPickerModal(
+                { slots: selectedLoadSlots, homeroomClass: selectedHomeroomClass },
+                (chosenPayload) => {
+                    selectedLoadSlots = Array.isArray(chosenPayload?.slots) ? chosenPayload.slots : [];
+                    selectedHomeroomClass = chosenPayload?.homeroomClass || '';
+                    refreshLoadPreview();
+                },
+                currentKey
+            );
         });
 
         toggleLoadFieldByRole();
@@ -1939,7 +2068,7 @@ function openAddProfileSheet(category, existingStaff = null) {
                 if (sIdx >= 0) existingSaved[sIdx] = { ...existingSaved[sIdx], ...savedEntry };
                 else existingSaved.push(savedEntry);
 
-                await persistFullAppStateToServer({
+                                await persistFullAppStateQueued({
                     ...currentState,
                     savedProfiles: existingSaved,
                     extraDb: {
@@ -1983,26 +2112,32 @@ function openAddProfileSheet(category, existingStaff = null) {
                 if (error) {
                     const fallbackStudents = Array.isArray(currentState.students) ? [...currentState.students] : [];
                     fallbackStudents.push(studentPayload);
-                    await persistFullAppStateToServer({
+                                        await persistFullAppStateQueued({
                         ...currentState,
                         students: fallbackStudents
                     });
                 }
 
                 showToast('Учащийся сохранён на сервере');
-            } else if (category === 'parents') {
+                        } else if (category === 'parents') {
                 const studentName = overlay.querySelector('#newParentStudent')?.value.trim() || '';
                 const className = overlay.querySelector('#newParentClass')?.value.trim() || '';
                 const parentsList = Array.isArray(currentState.parents) ? [...currentState.parents] : [];
-                parentsList.push({
-                    id: `par-${Date.now()}`,
+                const targetKey = normalizePersonKey(firstName, lastName);
+                const existingIdx = parentsList.findIndex(p =>
+                    normalizePersonKey(p.first_name || '', p.last_name || '') === targetKey
+                );
+                const parentRecord = {
+                    id: existingIdx >= 0 ? parentsList[existingIdx].id : `par-${Date.now()}`,
                     first_name: firstName,
                     last_name: lastName,
                     full_name: `${lastName} ${firstName}`,
                     phone,
                     student_name: studentName,
                     class_name: className
-                });
+                };
+                if (existingIdx >= 0) parentsList[existingIdx] = { ...parentsList[existingIdx], ...parentRecord };
+                else parentsList.push(parentRecord);
 
                 await persistFullAppStateToServer({
                     ...currentState,
@@ -2293,7 +2428,7 @@ async function openClassSubjectsEditorModal(initialClass = '') {
             nextHoursByClassSubject[`${normCls}|${s.name}`] = s.hours;
         });
 
-        await persistFullAppStateToServer({
+                await persistFullAppStateQueued({
             ...currentState,
             schoolConfig: {
                 ...currentState.schoolConfig,
@@ -2401,7 +2536,7 @@ async function renderDirectoryTab() {
         return;
     }
 
-    if (activeDirectorySubtab === 'students') {
+        if (activeDirectorySubtab === 'students') {
         titleEl.textContent = 'Учащиеся';
         const { data: students } = await supabaseClient
             .from('students')
@@ -2410,7 +2545,15 @@ async function renderDirectoryTab() {
             .order('last_name');
 
         const localStudents = Array.isArray(serverStateCache?.students) ? serverStateCache.students : [];
-        const mergedStudents = (students && students.length) ? students : localStudents;
+        const seenStuKeys = new Set();
+        const mergedStudents = [];
+        [...(students || []), ...localStudents].forEach((stu, idx) => {
+            if (!stu) return;
+            const stuKey = String(stu.id || `${normalizePersonKey(stu.first_name, stu.last_name)}|${stu.class_name || ''}|${idx}`);
+            if (seenStuKeys.has(stuKey)) return;
+            seenStuKeys.add(stuKey);
+            mergedStudents.push(stu);
+        });
 
         const filteredStudents = mergedStudents.filter(s => {
             const parts = parseClassParts(s.class_name);
@@ -2436,8 +2579,22 @@ async function renderDirectoryTab() {
         return;
     }
 
-    titleEl.textContent = 'Родители';
-    const parentsList = Array.isArray(serverStateCache?.parents) ? serverStateCache.parents : [];
+        titleEl.textContent = 'Родители';
+    let parentsFromDb = [];
+    try {
+        const { data } = await supabaseClient.from('parents').select('*');
+        parentsFromDb = Array.isArray(data) ? data : [];
+    } catch {}
+    const cachedParents = Array.isArray(serverStateCache?.parents) ? serverStateCache.parents : [];
+    const seenParIds = new Set();
+    const parentsList = [];
+    [...parentsFromDb, ...cachedParents].forEach(p => {
+        if (!p) return;
+        const id = String(p.id || `${p.last_name || ''}_${p.first_name || ''}_${p.student_name || ''}`);
+        if (seenParIds.has(id)) return;
+        seenParIds.add(id);
+        parentsList.push(p);
+    });
     const filteredParents = parentsList.filter(p => {
         const parts = parseClassParts(p.class_name);
         if (directoryFilters.parentGrade && parts.grade !== directoryFilters.parentGrade) return false;
@@ -2511,6 +2668,8 @@ function renderLoadTab() {
 ======================================== */
 
 (async function initSession() {
+    await flushPendingWrites();
+
     const savedName = localStorage.getItem(SESSION_NAME_KEY);
     if (!savedName) return;
 
