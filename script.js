@@ -456,6 +456,44 @@ async function saveProfileLocally(profile, password, skipConfirm = false) {
     await persistFullAppStateQueued(nextPayload);
 }
 
+function hydrateProfileFromServerState(profile) {
+    if (!profile) return null;
+    const targetKey = normalizePersonKey(profile.first_name, profile.last_name);
+    const staffNotes = Array.isArray(serverStateCache?.extraDb?.staffNotes) ? serverStateCache.extraDb.staffNotes : [];
+    const savedProfiles = Array.isArray(serverStateCache?.savedProfiles) ? serverStateCache.savedProfiles : [];
+
+    const fromStaff = staffNotes.find(item =>
+        item && (
+            (profile.id && item.id === profile.id) ||
+            (targetKey && targetKey !== '|' && normalizePersonKey(item.first_name, item.last_name) === targetKey)
+        )
+    );
+    const fromSaved = savedProfiles.find(item =>
+        item && (
+            (profile.id && item.id === profile.id) ||
+            (targetKey && targetKey !== '|' && normalizePersonKey(item.first_name || '', item.last_name || '') === targetKey)
+        )
+    );
+
+    const loadSlots = Array.isArray(fromStaff?.loadSlots) && fromStaff.loadSlots.length
+        ? fromStaff.loadSlots
+        : (Array.isArray(fromSaved?.loadSlots) && fromSaved.loadSlots.length
+            ? fromSaved.loadSlots
+            : (Array.isArray(profile.load_slots) ? profile.load_slots : (Array.isArray(profile.loadSlots) ? profile.loadSlots : [])));
+
+    const homeroomClass = fromStaff?.homeroomClass || fromStaff?.homeroom_class || fromSaved?.homeroomClass || fromSaved?.homeroom_class || profile.homeroom_class || profile.homeroomClass || '';
+    const role = fromStaff?.role || fromSaved?.role || profile.role || 'teacher';
+
+    return {
+        ...profile,
+        role,
+        loadSlots,
+        load_slots: loadSlots,
+        homeroomClass,
+        homeroom_class: homeroomClass
+    };
+}
+
 document.getElementById('authSurname')?.addEventListener('input', (e) => {
     const q = e.target.value.trim().toLowerCase();
     const box = document.getElementById('profileSuggestions');
@@ -648,24 +686,6 @@ function switchMainView(targetId) {
     if (targetId === 'otherView') renderOtherTab();
     if (targetId === 'loadView') renderLoadTab();
 }
-
-document.getElementById('prevMonthBtn')?.addEventListener('click', () => {
-    currentMonth -= 1;
-    if (currentMonth < 0) {
-        currentMonth = 11;
-        currentYear -= 1;
-    }
-    loadJournalTable();
-});
-
-document.getElementById('nextMonthBtn')?.addEventListener('click', () => {
-    currentMonth += 1;
-    if (currentMonth > 11) {
-        currentMonth = 0;
-        currentYear += 1;
-    }
-    loadJournalTable();
-});
 
 document.getElementById('prevMonthBtn')?.addEventListener('click', () => {
     currentMonth -= 1;
@@ -2109,7 +2129,7 @@ function openAddProfileSheet(category, existingStaff = null) {
                 if (existingIdx >= 0) parentsList[existingIdx] = { ...parentsList[existingIdx], ...parentRecord };
                 else parentsList.push(parentRecord);
 
-                await persistFullAppStateToServer({
+                await persistFullAppStateQueued({
                     ...currentState,
                     parents: parentsList
                 });
