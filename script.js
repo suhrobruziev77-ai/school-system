@@ -1447,9 +1447,26 @@ async function renderDirectoryTab() {
    9. ЖУРНАЛЫ
 ======================================== */
 
-function getAllSchoolClasses() {
+function getAllSchoolClasses(extraStudents = []) {
     const state = normalizeFullState(serverStateCache || {});
-    return [...state.schoolConfig.classes].sort((a, b) =>
+    const set = new Set();
+
+    (state.schoolConfig.classes || []).forEach(c => {
+        const norm = parseClassParts(c).norm;
+        if (norm) set.add(norm);
+    });
+
+    (state.students || []).forEach(s => {
+        const norm = parseClassParts(s.class_name).norm;
+        if (norm) set.add(norm);
+    });
+
+    (extraStudents || []).forEach(s => {
+        const norm = parseClassParts(s.class_name).norm;
+        if (norm) set.add(norm);
+    });
+
+    return Array.from(set).sort((a, b) =>
         a.localeCompare(b, 'ru', { numeric: true })
     );
 }
@@ -1689,12 +1706,13 @@ function initJournalControls() {
                 `<option value="${s}" ${allJournalsFilter.subject === s ? 'selected' : ''}>${s}</option>`
             ).join('');
 
-            const rebuildAllSelectors = () => {
+            const rebuildAllSelectors = async () => {
                 allJournalsFilter.grade = gSel.value;
                 allJournalsFilter.group = grSel.value;
                 allJournalsFilter.subject = sSel.value;
 
-                const filteredClasses = getAllSchoolClasses().filter(c => {
+                const { data: dbStu } = await supabaseClient.from('students').select('class_name');
+                const filteredClasses = getAllSchoolClasses(dbStu || []).filter(c => {
                     const p = parseClassParts(c);
                     if (allJournalsFilter.grade && p.grade !== allJournalsFilter.grade) return false;
                     if (allJournalsFilter.group && p.group !== allJournalsFilter.group) return false;
@@ -1729,7 +1747,7 @@ function initJournalControls() {
                 loadJournalTable();
             };
             subjSel.onchange = loadJournalTable;
-            rebuildAllSelectors();
+            void rebuildAllSelectors()
             return;
         }
     }
@@ -2059,7 +2077,7 @@ function renderLoadTab() {
         : '<div class="card item-meta">Учебная нагрузка пока не назначена</div>';
 }
 
-function renderOtherTab() {
+async function renderOtherTab() {
     const sec = document.getElementById('otherView');
     if (!sec) return;
 
@@ -2068,8 +2086,10 @@ function renderOtherTab() {
         return;
     }
 
-    const classes = getAllSchoolClasses();
+    const { data: dbStudents } = await supabaseClient.from('students').select('class_name');
+    const classes = getAllSchoolClasses(dbStudents || []);
     const initialCls = classes[0] || '';
+    const checkedClasses = new Set(initialCls ? [initialCls] : []);
 
     sec.innerHTML = `
         <div class="card" style="display:flex; flex-direction:column; gap:10px;">
@@ -2083,16 +2103,32 @@ function renderOtherTab() {
             </div>
 
             <div class="field">
-                <label for="cfgClassSelect">Учебный план класса</label>
+                <label>Отметьте классы для массового обновления плана</label>
+                <div id="cfgMultiClassBox" class="selected-slots-box">
+                    ${classes.length
+                        ? classes.map(c => `
+                            <label class="slot-chip" style="cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
+                                <input type="checkbox" class="cfg-cls-chk" value="${c}" ${checkedClasses.has(c) ? 'checked' : ''}>
+                                <span>${c}</span>
+                            </label>
+                        `).join('')
+                        : '<span class="item-meta">Сначала добавьте класс</span>'}
+                </div>
+            </div>
+
+            <div class="field">
+                <label for="cfgClassSelect">Базовый класс (для просмотра/удаления)</label>
                 <select id="cfgClassSelect">
                     ${classes.length
                         ? classes.map(c => `<option value="${c}" ${c === initialCls ? 'selected' : ''}>${c}</option>`).join('')
                         : '<option value="">Сначала добавьте класс</option>'}
                 </select>
             </div>
-<button type="button" id="cfgDeleteClassBtn" class="btn btn-danger-ghost btn-full" ${classes.length ? '' : 'disabled'}>
-    Удалить класс и все связанные данные
-</button>
+
+            <button type="button" id="cfgDeleteClassBtn" class="btn btn-danger-ghost btn-full" ${classes.length ? '' : 'disabled'}>
+                Удалить выбранный класс и все связанные данные
+            </button>
+
             <div class="field">
                 <label>Добавить предмет и часы в неделю</label>
                 <div style="display:flex; gap:8px; align-items:center;">
@@ -2103,7 +2139,7 @@ function renderOtherTab() {
             </div>
 
             <div id="cfgSubjList" class="cards-list"></div>
-            <button type="button" id="cfgSaveBtn" class="btn btn-primary btn-full" ${classes.length ? '' : 'disabled'}>Сохранить учебный план класса</button>
+            <button type="button" id="cfgSaveBtn" class="btn btn-primary btn-full" ${classes.length ? '' : 'disabled'}>Сохранить для отмеченных классов</button>
         </div>
     `;
 
@@ -2112,28 +2148,37 @@ function renderOtherTab() {
     const hrsInp = sec.querySelector('#cfgNewSubjHours');
     const listWrap = sec.querySelector('#cfgSubjList');
     let draft = clsSel.value ? getSubjectsForClass(clsSel.value) : [];
-sec.querySelector('#cfgDeleteClassBtn').onclick = async () => {
-    const className = clsSel.value;
-    if (!className) return;
 
-    const confirmed = window.confirm(
-        `Удалить ${className}, учеников, родителей, оценки и нагрузку этого класса? Это действие необратимо.`
-    );
-    if (!confirmed) return;
+    sec.querySelectorAll('.cfg-cls-chk').forEach(chk => {
+        chk.onchange = () => {
+            if (chk.checked) checkedClasses.add(chk.value);
+            else checkedClasses.delete(chk.value);
+        };
+    });
 
-    const btn = sec.querySelector('#cfgDeleteClassBtn');
-    btn.disabled = true;
+    sec.querySelector('#cfgDeleteClassBtn').onclick = async () => {
+        const className = clsSel.value;
+        if (!className) return;
 
-    try {
-        await deleteSchoolClass(className);
-        showToast(`Класс ${className} и связанные данные удалены`);
-        renderOtherTab();
-    } catch (err) {
-        console.error(err);
-        showToast(`Ошибка удаления: ${err.message}`);
-        btn.disabled = false;
-    }
-};
+        const confirmed = window.confirm(
+            `Удалить ${className}, учеников, родителей, оценки и нагрузку этого класса? Это действие необратимо.`
+        );
+        if (!confirmed) return;
+
+        const btn = sec.querySelector('#cfgDeleteClassBtn');
+        btn.disabled = true;
+
+        try {
+            await deleteSchoolClass(className);
+            showToast(`Класс ${className} и связанные данные удалены`);
+            renderOtherTab();
+        } catch (err) {
+            console.error(err);
+            showToast(`Ошибка удаления: ${err.message}`);
+            btn.disabled = false;
+        }
+    };
+
     const paintList = () => {
         listWrap.innerHTML = draft.map((subject, idx) => `
             <div class="load-option-card">
@@ -2214,33 +2259,37 @@ sec.querySelector('#cfgDeleteClassBtn').onclick = async () => {
     };
 
     sec.querySelector('#cfgSaveBtn').onclick = async () => {
-        if (!clsSel.value) return;
+        const targetClasses = Array.from(checkedClasses);
+        if (!targetClasses.length && clsSel.value) targetClasses.push(clsSel.value);
+        if (!targetClasses.length) return showToast('Выберите хотя бы один класс');
 
         await syncServerState();
         const state = normalizeFullState(serverStateCache || {});
-        const className = clsSel.value;
+        const classesList = Array.from(new Set([...(state.schoolConfig.classes || []), ...targetClasses]));
         const subjectsByClass = { ...state.schoolConfig.subjectsByClass };
         const hoursByClassSubject = { ...state.schoolConfig.hoursByClassSubject };
 
-        Object.keys(hoursByClassSubject).forEach(key => {
-            if (key.startsWith(`${className}|`)) delete hoursByClassSubject[key];
-        });
-
-        subjectsByClass[className] = draft.map(subject => subject.name);
-        draft.forEach(subject => {
-            hoursByClassSubject[`${className}|${subject.name}`] = subject.hours;
+        targetClasses.forEach(className => {
+            Object.keys(hoursByClassSubject).forEach(key => {
+                if (key.startsWith(`${className}|`)) delete hoursByClassSubject[key];
+            });
+            subjectsByClass[className] = draft.map(subject => subject.name);
+            draft.forEach(subject => {
+                hoursByClassSubject[`${className}|${subject.name}`] = subject.hours;
+            });
         });
 
         await saveStateQueued({
             ...state,
             schoolConfig: {
                 ...state.schoolConfig,
+                classes: classesList,
                 subjectsByClass,
                 hoursByClassSubject
             }
         });
 
-        showToast(`План для ${className} сохранён`);
+        showToast(`План сохранён для классов: ${targetClasses.join(', ')}`);
     };
 
     paintList();
