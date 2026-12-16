@@ -5,7 +5,6 @@ const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 let currentUser = null;
 let currentRole = null;
-let currentProfile = null;
 
 // ============ СИНХРОНИЗАЦИЯ С СЕРВЕРОМ ============
 const STATE_ID = 'main_school_state';
@@ -191,11 +190,14 @@ async function handleLogin() {
         // Обновляем UI        const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель' };
         document.getElementById('user-role').textContent = `${profile.last_name} ${profile.first_name} • ${roleNames[profile.role] || profile.role}`;
 
-                // Загружаем данные с сервера
+                      // Загружаем данные с сервера
         await loadAppState();
         renderNotes();
         renderTasks();
         renderContacts();
+
+        // Показываем нижнюю навигацию
+        document.querySelector('.bottom-nav').classList.add('visible');
 
         // Открываем нужную панель
         enterRolePanel(profile.role);
@@ -228,7 +230,11 @@ function logout() {
     currentProfile = null;
     currentRole = null;
 
-    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));    document.getElementById('login-screen').classList.add('active');
+    // Скрываем нижнюю навигацию
+    document.querySelector('.bottom-nav').classList.remove('visible');
+
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById('login-screen').classList.add('active');
 
     document.getElementById('login-lastname').value = '';
     document.getElementById('login-firstname').value = '';
@@ -517,8 +523,17 @@ document.addEventListener('DOMContentLoaded', () => {
         if (e.key === 'Enter' && e.ctrlKey) saveNote();
     });
     
+       // Привязка кнопки входа через addEventListener (надёжнее, чем onclick)
+    document.getElementById('login-btn').addEventListener('click', handleLogin);
+
     // Первый рендер
     renderNotes();
     renderTasks();
     renderContacts();
 });
+
+// Явно пробрасываем функции в window, чтобы onclick тоже работал
+window.handleLogin = handleLogin;
+window.logout = logout;
+window.showSection = showSection;
+window.showHome = showHome;

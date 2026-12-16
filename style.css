@@ -624,11 +624,15 @@ body {
     width: 100%;
     max-width: 500px;
     background: var(--card-bg);
-    display: flex;
+    display: none;
     justify-content: space-around;
     padding: 8px 0;
     box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.08);
     z-index: 100;
+}
+
+.bottom-nav.visible {
+    display: flex;
 }
 
 .nav-btn {
