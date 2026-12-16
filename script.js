@@ -171,6 +171,7 @@ backButton.addEventListener('click', () => {
   welcomeScreen.hidden = false;
   authForm.reset();
   profileSuggestions.hidden = true;
+  closeProfileSidebarFn();
 });
 
 function showMainMenu(profile = null) {
@@ -344,6 +345,9 @@ async function loginUser() {
 ======================================== */
 async function restoreSession() {
   if (loadingScreen) loadingScreen.style.display = 'none';
+
+  // Всегда закрываем сайдбар профиля при старте
+  closeProfileSidebarFn();
 
   const savedName = localStorage.getItem(SESSION_NAME_KEY);
   if (!savedName) {
@@ -869,6 +873,10 @@ function closeProfileSidebarFn() {
   if (profileSidebar) profileSidebar.hidden = true;
   if (profileOverlay) profileOverlay.hidden = true;
 }
+
+// Принудительно скрываем сайдбар при загрузке
+if (profileSidebar) profileSidebar.hidden = true;
+if (profileOverlay) profileOverlay.hidden = true;
 
 document.getElementById('openProfileSidebar')?.addEventListener('click', openProfileSidebar);
 closeProfileSidebar?.addEventListener('click', closeProfileSidebarFn);

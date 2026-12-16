@@ -275,6 +275,10 @@ body.teacher-phone-view {
   display: flex; flex-direction: column;
   animation: slideIn .2s ease;
 }
+.profile-sidebar[hidden],
+.profile-overlay[hidden] {
+  display: none !important;
+}
 @keyframes slideIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
 
 .sidebar-header {
