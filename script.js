@@ -113,23 +113,21 @@ function parseClassParts(rawClass) {
 }
 
 function normalizeFullState(raw) {
-    const p = (raw && typeof raw === 'object') ? raw : {};
-    const cfg = (p.schoolConfig && typeof p.schoolConfig === 'object') ? p.schoolConfig : {};
-    const extra = (p.extraDb && typeof p.extraDb === 'object') ? p.extraDb : {};
+    const p = raw && typeof raw === 'object' ? raw : {};
+    const cfg = p.schoolConfig && typeof p.schoolConfig === 'object' ? p.schoolConfig : {};
+    const extra = p.extraDb && typeof p.extraDb === 'object' ? p.extraDb : {};
 
-    const subjectsByGrade = { ...(cfg.subjectsByGrade || {}) };
-    for (let g = 1; g <= 11; g++) {
-        const k = String(g);
-        const arr = Array.isArray(subjectsByGrade[k]) ? subjectsByGrade[k] : DEFAULT_SUBJECTS;
-        subjectsByGrade[k] = Array.from(new Set([...DEFAULT_SUBJECTS, ...arr]));
-    }
+    const classes = Array.isArray(cfg.classes)
+        ? Array.from(new Set(cfg.classes.map(value => parseClassParts(value).norm).filter(Boolean)))
+        : [];
 
     return {
         schoolConfig: {
-            lettersByGrade: (cfg.lettersByGrade && typeof cfg.lettersByGrade === 'object') ? cfg.lettersByGrade : {},
-            subjectsByGrade,
-            subjectsByClass: (cfg.subjectsByClass && typeof cfg.subjectsByClass === 'object') ? cfg.subjectsByClass : {},
-            hoursByClassSubject: (cfg.hoursByClassSubject && typeof cfg.hoursByClassSubject === 'object') ? cfg.hoursByClassSubject : {}
+            classes,
+            lettersByGrade: cfg.lettersByGrade && typeof cfg.lettersByGrade === 'object' ? cfg.lettersByGrade : {},
+            subjectsByGrade: cfg.subjectsByGrade && typeof cfg.subjectsByGrade === 'object' ? cfg.subjectsByGrade : {},
+            subjectsByClass: cfg.subjectsByClass && typeof cfg.subjectsByClass === 'object' ? cfg.subjectsByClass : {},
+            hoursByClassSubject: cfg.hoursByClassSubject && typeof cfg.hoursByClassSubject === 'object' ? cfg.hoursByClassSubject : {}
         },
         extraDb: {
             ...extra,
@@ -555,24 +553,22 @@ function openApp() {
 function getSubjectsForClass(className) {
     const state = normalizeFullState(serverStateCache || {});
     const cfg = state.schoolConfig;
-    const p = parseClassParts(className);
-    const norm = p.norm || String(className || '').trim().toUpperCase();
+    const parts = parseClassParts(className);
+    const norm = parts.norm || String(className || '').trim().toUpperCase();
 
-    const rawList = Array.isArray(cfg.subjectsByClass?.[norm]) && cfg.subjectsByClass[norm].length
+    const rawList = Array.isArray(cfg.subjectsByClass[norm])
         ? cfg.subjectsByClass[norm]
-        : (Array.isArray(cfg.subjectsByGrade?.[p.grade]) && cfg.subjectsByGrade[p.grade].length
-            ? cfg.subjectsByGrade[p.grade]
-            : DEFAULT_SUBJECTS);
+        : (Array.isArray(cfg.subjectsByGrade[parts.grade]) ? cfg.subjectsByGrade[parts.grade] : []);
 
     return rawList.map(item => {
         const name = typeof item === 'string' ? item : (item?.name || '');
-        const hoursFromCfg = Number(cfg.hoursByClassSubject?.[`${norm}|${name}`]);
+        const hoursFromCfg = Number(cfg.hoursByClassSubject[`${norm}|${name}`]);
         const hoursFromItem = typeof item === 'object' && item !== null ? Number(item.hours) : NaN;
         const hours = Number.isFinite(hoursFromCfg) && hoursFromCfg > 0
             ? hoursFromCfg
             : (Number.isFinite(hoursFromItem) && hoursFromItem > 0 ? hoursFromItem : 2);
         return { name, hours };
-    }).filter(s => s.name);
+    }).filter(subject => subject.name);
 }
 
 function openLoadPickerModal(initialData, onConfirm, editingPersonKey = '') {
@@ -875,9 +871,12 @@ function openAddProfileSheet(category, existingStaff = null) {
         : category === 'students'
             ? `
                 <div class="field">
-                    <label for="newStudentClass">Класс</label>
-                    <input type="text" id="newStudentClass" placeholder="Например, 7А" required>
-                </div>
+    <label for="newStudentClass">Класс</label>
+    <select id="newStudentClass" required>
+        <option value="">Выберите класс</option>
+        ${getAllSchoolClasses().map(className => `<option value="${className}">${className}</option>`).join('')}
+    </select>
+</div>
                 <div class="field">
                     <label for="newStudentBirth">Дата рождения</label>
                     <input type="text" id="newStudentBirth" placeholder="2012-05-14">
@@ -889,9 +888,12 @@ function openAddProfileSheet(category, existingStaff = null) {
                     <input type="text" id="newParentStudent" placeholder="Фамилия Имя ученика">
                 </div>
                 <div class="field">
-                    <label for="newParentClass">Класс учащегося</label>
-                    <input type="text" id="newParentClass" placeholder="Например, 7А">
-                </div>
+    <label for="newParentClass">Класс учащегося</label>
+    <select id="newParentClass">
+        <option value="">Выберите класс</option>
+        ${getAllSchoolClasses().map(className => `<option value="${className}">${className}</option>`).join('')}
+    </select>
+</div>
             `;
 
     const overlay = document.createElement('div');
@@ -1447,15 +1449,175 @@ async function renderDirectoryTab() {
 
 function getAllSchoolClasses() {
     const state = normalizeFullState(serverStateCache || {});
-    const set = new Set();
-    Object.keys(state.schoolConfig.subjectsByClass || {}).forEach(k => {
-        const n = parseClassParts(k).norm;
-        if (n) set.add(n);
-    });
-    for (let g = 1; g <= 11; g++) {
-        for (const l of GROUP_LETTERS) set.add(`${g}${l}`);
+    return [...state.schoolConfig.classes].sort((a, b) =>
+        a.localeCompare(b, 'ru', { numeric: true })
+    );
+}
+async function deleteSchoolClass(className) {
+    const classKey = parseClassParts(className).norm;
+    if (!classKey) throw new Error('Некорректное название класса');
+
+    await syncServerState();
+
+    if (localStorage.getItem(PENDING_WRITES_KEY)) {
+        throw new Error('Есть несинхронизированные данные. Сначала обновите синхронизацию.');
     }
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ru', { numeric: true }));
+
+    const state = normalizeFullState(serverStateCache || {});
+    const [studentsResult, profilesResult] = await Promise.all([
+        supabaseClient.from('students').select('*'),
+        supabaseClient.from('profiles').select('*')
+    ]);
+
+    if (studentsResult.error) throw new Error(`Не удалось прочитать учеников: ${studentsResult.error.message}`);
+    if (profilesResult.error) throw new Error(`Не удалось прочитать сотрудников: ${profilesResult.error.message}`);
+
+    const dbStudents = studentsResult.data || [];
+    const stateStudents = state.students || [];
+    const classStudents = [...dbStudents, ...stateStudents].filter(student =>
+        parseClassParts(student.class_name).norm === classKey
+    );
+
+    const studentIds = [...new Set(classStudents.map(student => student.id).filter(Boolean))];
+    const studentNames = new Set();
+
+    classStudents.forEach(student => {
+        const first = String(student.first_name || '').trim().toLowerCase();
+        const last = String(student.last_name || '').trim().toLowerCase();
+        if (first || last) {
+            studentNames.add(`${last} ${first}`.trim());
+            studentNames.add(`${first} ${last}`.trim());
+        }
+    });
+
+    const classForSlot = slot =>
+        parseClassParts(String(slot).split('•')[0].trim()).norm;
+
+    for (const profile of profilesResult.data || []) {
+        const slots = Array.isArray(profile.load_slots) ? profile.load_slots : [];
+        const nextSlots = slots.filter(slot => classForSlot(slot) !== classKey);
+        const oldHomeroom = profile.homeroom_class || '';
+        const nextHomeroom = parseClassParts(oldHomeroom).norm === classKey ? '' : oldHomeroom;
+
+        if (nextSlots.length !== slots.length || nextHomeroom !== oldHomeroom) {
+            const update = { load_slots: nextSlots };
+            if ('homeroom_class' in profile) update.homeroom_class = nextHomeroom;
+
+            const { data, error } = await supabaseClient
+                .from('profiles')
+                .update(update)
+                .eq('id', profile.id)
+                .select('id');
+
+            if (error) throw new Error(`Не удалось обновить нагрузку сотрудника: ${error.message}`);
+            if (!data || !data.length) throw new Error('Сервер не подтвердил обновление нагрузки сотрудника');
+        }
+    }
+
+    const journalByClass = await supabaseClient
+        .from('journal')
+        .delete()
+        .eq('class_name', classKey);
+
+    if (journalByClass.error) {
+        throw new Error(`Не удалось удалить оценки класса: ${journalByClass.error.message}`);
+    }
+
+    if (studentIds.length) {
+        const journalByStudents = await supabaseClient
+            .from('journal')
+            .delete()
+            .in('student_id', studentIds);
+
+        if (journalByStudents.error) {
+            throw new Error(`Не удалось удалить оценки учеников: ${journalByStudents.error.message}`);
+        }
+
+        const studentDelete = await supabaseClient
+            .from('students')
+            .delete()
+            .in('id', studentIds);
+
+        if (studentDelete.error) {
+            throw new Error(`Не удалось удалить учеников: ${studentDelete.error.message}`);
+        }
+    }
+
+    const cleanStaff = person => {
+        const slots = Array.isArray(person.loadSlots)
+            ? person.loadSlots
+            : (Array.isArray(person.load_slots) ? person.load_slots : []);
+        const loadSlots = slots.filter(slot => classForSlot(slot) !== classKey);
+        const oldHomeroom = person.homeroomClass || person.homeroom_class || '';
+        const homeroomClass = parseClassParts(oldHomeroom).norm === classKey ? '' : oldHomeroom;
+
+        return {
+            ...person,
+            loadSlots,
+            homeroomClass,
+            load: loadSlots.length ? loadSlots.join(', ') : (homeroomClass ? `Кл. рук.: ${homeroomClass}` : 'Не назначена')
+        };
+    };
+
+    const parts = parseClassParts(classKey);
+    const classes = state.schoolConfig.classes.filter(item =>
+        parseClassParts(item).norm !== classKey
+    );
+    const subjectsByClass = { ...state.schoolConfig.subjectsByClass };
+    const hoursByClassSubject = { ...state.schoolConfig.hoursByClassSubject };
+    const subjectsByGrade = { ...state.schoolConfig.subjectsByGrade };
+    const lettersByGrade = { ...state.schoolConfig.lettersByGrade };
+
+    delete subjectsByClass[classKey];
+    Object.keys(hoursByClassSubject).forEach(key => {
+        if (key.startsWith(`${classKey}|`)) delete hoursByClassSubject[key];
+    });
+
+    if (parts.group && Array.isArray(lettersByGrade[parts.grade])) {
+        lettersByGrade[parts.grade] = lettersByGrade[parts.grade].filter(letter =>
+            parseClassParts(`${parts.grade}${letter}`).norm !== classKey
+        );
+    } else if (!parts.group) {
+        delete lettersByGrade[parts.grade];
+        delete subjectsByGrade[parts.grade];
+    }
+
+    const remainingStudentIds = new Set(studentIds.map(String));
+    const parents = (state.parents || []).filter(parent => {
+        if (parseClassParts(parent.class_name).norm === classKey) return false;
+
+        const childName = String(parent.student_name || '').trim().toLowerCase();
+        const childClass = parseClassParts(parent.class_name).norm;
+        return !studentNames.has(childName) || (childClass && childClass !== classKey);
+    });
+
+    const nextState = {
+        ...state,
+        schoolConfig: {
+            ...state.schoolConfig,
+            classes,
+            subjectsByClass,
+            hoursByClassSubject,
+            subjectsByGrade,
+            lettersByGrade
+        },
+        students: stateStudents.filter(student =>
+            parseClassParts(student.class_name).norm !== classKey &&
+            !remainingStudentIds.has(String(student.id))
+        ),
+        parents,
+        savedProfiles: (state.savedProfiles || []).map(cleanStaff),
+        extraDb: {
+            ...state.extraDb,
+            staffNotes: (state.extraDb.staffNotes || []).map(cleanStaff)
+        }
+    };
+
+    await saveStateQueued(nextState);
+
+    if (localStorage.getItem(PENDING_WRITES_KEY)) {
+        throw new Error('Класс удалён, но список ожидает синхронизации с сервером');
+    }
 }
 
 function initJournalControls() {
@@ -1902,32 +2064,46 @@ function renderOtherTab() {
     if (!sec) return;
 
     if (!isDirector(currentProfile)) {
-        sec.innerHTML = `<div class="card item-meta">Настройки предметов и часов доступны директору</div>`;
+        sec.innerHTML = '<div class="card item-meta">Настройки школы доступны директору</div>';
         return;
     }
 
     const classes = getAllSchoolClasses();
-    const initialCls = classes[0] || '5А';
+    const initialCls = classes[0] || '';
 
     sec.innerHTML = `
         <div class="card" style="display:flex; flex-direction:column; gap:10px;">
-            <div class="modal-title">Предметы и часы по классам</div>
+            <div class="modal-title">Классы и группы</div>
             <div class="field">
-                <label for="cfgClassSelect">Класс</label>
+                <label for="cfgNewClassName">Добавить класс или группу</label>
+                <div style="display:flex; gap:8px;">
+                    <input type="text" id="cfgNewClassName" placeholder="Например, 7А">
+                    <button type="button" id="cfgAddClassBtn" class="btn btn-primary btn-sm">Добавить</button>
+                </div>
+            </div>
+
+            <div class="field">
+                <label for="cfgClassSelect">Учебный план класса</label>
                 <select id="cfgClassSelect">
-                    ${classes.map(c => `<option value="${c}" ${c === initialCls ? 'selected' : ''}>${c}</option>`).join('')}
+                    ${classes.length
+                        ? classes.map(c => `<option value="${c}" ${c === initialCls ? 'selected' : ''}>${c}</option>`).join('')
+                        : '<option value="">Сначала добавьте класс</option>'}
                 </select>
             </div>
+<button type="button" id="cfgDeleteClassBtn" class="btn btn-danger-ghost btn-full" ${classes.length ? '' : 'disabled'}>
+    Удалить класс и все связанные данные
+</button>
             <div class="field">
                 <label>Добавить предмет и часы в неделю</label>
                 <div style="display:flex; gap:8px; align-items:center;">
                     <input type="text" id="cfgNewSubjName" placeholder="Название предмета" style="flex:1;">
                     <input type="number" id="cfgNewSubjHours" min="1" max="36" value="2" style="width:74px; text-align:center;">
-                    <button type="button" id="cfgAddSubjBtn" class="btn btn-primary btn-sm">+</button>
+                    <button type="button" id="cfgAddSubjBtn" class="btn btn-primary btn-sm" ${classes.length ? '' : 'disabled'}>+</button>
                 </div>
             </div>
+
             <div id="cfgSubjList" class="cards-list"></div>
-            <button type="button" id="cfgSaveBtn" class="btn btn-primary btn-full">Сохранить учебный план класса</button>
+            <button type="button" id="cfgSaveBtn" class="btn btn-primary btn-full" ${classes.length ? '' : 'disabled'}>Сохранить учебный план класса</button>
         </div>
     `;
 
@@ -1935,14 +2111,34 @@ function renderOtherTab() {
     const nameInp = sec.querySelector('#cfgNewSubjName');
     const hrsInp = sec.querySelector('#cfgNewSubjHours');
     const listWrap = sec.querySelector('#cfgSubjList');
+    let draft = clsSel.value ? getSubjectsForClass(clsSel.value) : [];
+sec.querySelector('#cfgDeleteClassBtn').onclick = async () => {
+    const className = clsSel.value;
+    if (!className) return;
 
-    let draft = getSubjectsForClass(clsSel.value);
+    const confirmed = window.confirm(
+        `Удалить ${className}, учеников, родителей, оценки и нагрузку этого класса? Это действие необратимо.`
+    );
+    if (!confirmed) return;
 
+    const btn = sec.querySelector('#cfgDeleteClassBtn');
+    btn.disabled = true;
+
+    try {
+        await deleteSchoolClass(className);
+        showToast(`Класс ${className} и связанные данные удалены`);
+        renderOtherTab();
+    } catch (err) {
+        console.error(err);
+        showToast(`Ошибка удаления: ${err.message}`);
+        btn.disabled = false;
+    }
+};
     const paintList = () => {
-        listWrap.innerHTML = draft.map((s, idx) => `
+        listWrap.innerHTML = draft.map((subject, idx) => `
             <div class="load-option-card">
-                <input type="text" class="cfg-s-name" data-i="${idx}" value="${s.name.replace(/"/g, '&quot;')}" style="flex:1; min-height:38px; font-size:14px;">
-                <input type="number" min="1" max="36" class="cfg-s-hrs" data-i="${idx}" value="${s.hours}">
+                <input type="text" class="cfg-s-name" data-i="${idx}" value="${subject.name.replace(/"/g, '&quot;')}" style="flex:1; min-height:38px; font-size:14px;">
+                <input type="number" min="1" max="36" class="cfg-s-hrs" data-i="${idx}" value="${subject.hours}">
                 <span class="item-meta">ч</span>
                 <button type="button" class="btn btn-danger-ghost btn-sm cfg-del" data-i="${idx}">✕</button>
             </div>
@@ -1950,16 +2146,18 @@ function renderOtherTab() {
 
         listWrap.querySelectorAll('.cfg-s-name').forEach(el => {
             el.onchange = () => {
-                const i = Number(el.dataset.i);
-                if (el.value.trim() && draft[i]) draft[i].name = el.value.trim();
+                const index = Number(el.dataset.i);
+                if (el.value.trim() && draft[index]) draft[index].name = el.value.trim();
             };
         });
+
         listWrap.querySelectorAll('.cfg-s-hrs').forEach(el => {
             el.onchange = () => {
-                const i = Number(el.dataset.i);
-                if (draft[i]) draft[i].hours = Math.max(1, Math.min(36, Number(el.value) || 1));
+                const index = Number(el.dataset.i);
+                if (draft[index]) draft[index].hours = Math.max(1, Math.min(36, Number(el.value) || 1));
             };
         });
+
         listWrap.querySelectorAll('.cfg-del').forEach(btn => {
             btn.onclick = () => {
                 draft.splice(Number(btn.dataset.i), 1);
@@ -1968,45 +2166,81 @@ function renderOtherTab() {
         });
     };
 
+    sec.querySelector('#cfgAddClassBtn').onclick = async () => {
+        const parts = parseClassParts(sec.querySelector('#cfgNewClassName').value);
+        const className = parts.norm;
+
+        if (!parts.grade || (parts.group && !GROUP_LETTERS.includes(parts.group))) {
+            showToast('Введите класс от 1 до 11, например 7А');
+            return;
+        }
+
+        await syncServerState();
+        const state = normalizeFullState(serverStateCache || {});
+
+        if (state.schoolConfig.classes.includes(className)) {
+            showToast(`Класс ${className} уже добавлен`);
+            return;
+        }
+
+        await saveStateQueued({
+            ...state,
+            schoolConfig: {
+                ...state.schoolConfig,
+                classes: [...state.schoolConfig.classes, className]
+            }
+        });
+
+        renderOtherTab();
+    };
+
     sec.querySelector('#cfgAddSubjBtn').onclick = () => {
-        const n = nameInp.value.trim();
-        const h = Math.max(1, Math.min(36, Number(hrsInp.value) || 2));
-        if (!n) return showToast('Введите предмет');
-        draft.push({ name: n, hours: h });
+        const name = nameInp.value.trim();
+        const hours = Math.max(1, Math.min(36, Number(hrsInp.value) || 2));
+
+        if (!name) {
+            showToast('Введите название предмета');
+            return;
+        }
+
+        draft.push({ name, hours });
         nameInp.value = '';
         paintList();
     };
 
     clsSel.onchange = () => {
-        draft = getSubjectsForClass(clsSel.value);
+        draft = clsSel.value ? getSubjectsForClass(clsSel.value) : [];
         paintList();
     };
 
     sec.querySelector('#cfgSaveBtn').onclick = async () => {
+        if (!clsSel.value) return;
+
         await syncServerState();
         const state = normalizeFullState(serverStateCache || {});
-        const cNorm = parseClassParts(clsSel.value).norm || clsSel.value;
-        const nextSubjByCls = { ...(state.schoolConfig.subjectsByClass || {}) };
-        const nextHrs = { ...(state.schoolConfig.hoursByClassSubject || {}) };
+        const className = clsSel.value;
+        const subjectsByClass = { ...state.schoolConfig.subjectsByClass };
+        const hoursByClassSubject = { ...state.schoolConfig.hoursByClassSubject };
 
-        Object.keys(nextHrs).forEach(k => {
-            if (k.startsWith(`${cNorm}|`)) delete nextHrs[k];
+        Object.keys(hoursByClassSubject).forEach(key => {
+            if (key.startsWith(`${className}|`)) delete hoursByClassSubject[key];
         });
 
-        nextSubjByCls[cNorm] = draft.map(x => x.name);
-        draft.forEach(x => {
-            nextHrs[`${cNorm}|${x.name}`] = x.hours;
+        subjectsByClass[className] = draft.map(subject => subject.name);
+        draft.forEach(subject => {
+            hoursByClassSubject[`${className}|${subject.name}`] = subject.hours;
         });
 
         await saveStateQueued({
             ...state,
             schoolConfig: {
                 ...state.schoolConfig,
-                subjectsByClass: nextSubjByCls,
-                hoursByClassSubject: nextHrs
+                subjectsByClass,
+                hoursByClassSubject
             }
         });
-        showToast(`План для ${cNorm} сохранён`);
+
+        showToast(`План для ${className} сохранён`);
     };
 
     paintList();
