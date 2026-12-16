@@ -19,6 +19,126 @@ body {
     min-height: 100vh;
 }
 
+/* УМЕНЬШЕННЫЙ ЭКРАН ПОД ТЕЛЕФОН — ТОЛЬКО ДЛЯ УЧИТЕЛЯ */
+body.teacher-phone-view {
+    background: #060a14;
+}
+
+body.teacher-phone-view .main-menu-screen {
+    inset: auto;
+    max-width: 390px;
+    width: 100%;
+    min-height: calc(100vh - 28px);
+    max-height: calc(100vh - 28px);
+    margin: 14px auto;
+    position: relative;
+    border: 1px solid rgba(96, 165, 250, 0.3);
+    border-radius: 28px;
+    padding: 18px 14px !important;
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.65);
+    font-size: 13.5px;
+}
+
+@media (max-width: 430px) {
+    body.teacher-phone-view .main-menu-screen {
+        max-width: 100%;
+        min-height: 100vh;
+        max-height: none;
+        margin: 0;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+    }
+}
+
+body.teacher-phone-view #tilesGrid {
+    grid-template-columns: 1fr !important;
+    gap: 10px !important;
+}
+
+body.teacher-phone-view .menu-tile {
+    padding: 13px 14px !important;
+    font-size: 14px !important;
+}
+
+body.teacher-phone-view .main-menu-screen h1 {
+    font-size: 19px !important;
+}
+
+/* ЖУРНАЛ И ОСНОВНОЙ КОНТЕЙНЕР ПОД ТЕЛЕФОН */
+body.teacher-phone-view #journalScreen,
+body.teacher-phone-view .app-shell {
+    max-width: 390px !important;
+    width: 100% !important;
+    margin: 12px auto !important;
+    min-height: calc(100dvh - 24px) !important;
+    border-radius: 24px !important;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65) !important;
+    font-size: 13px !important;
+}
+
+@media (max-width: 430px) {
+    body.teacher-phone-view .main-menu-screen,
+    body.teacher-phone-view #journalScreen,
+    body.teacher-phone-view .app-shell {
+        max-width: 100% !important;
+        margin: 0 !important;
+        min-height: 100dvh !important;
+        max-height: none !important;
+        border-radius: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+    }
+}
+
+/* ВСЕ КНОПКИ, ПОЛЯ И КАРТОЧКИ — КОМПАКТНО ПОД ТЕЛЕФОН */
+body.teacher-phone-view button,
+body.teacher-phone-view .btn,
+body.teacher-phone-view .tab-btn,
+body.teacher-phone-view .subtab-btn {
+    max-width: 100%;
+    font-size: 12.5px !important;
+    padding: 8px 10px !important;
+}
+
+body.teacher-phone-view .btn-sm {
+    padding: 5px 8px !important;
+    font-size: 11.5px !important;
+}
+
+body.teacher-phone-view input,
+body.teacher-phone-view select,
+body.teacher-phone-view textarea {
+    font-size: 14px !important;
+    padding: 6px 10px !important;
+}
+
+body.teacher-phone-view .controls-bar,
+body.teacher-phone-view .tabbar,
+body.teacher-phone-view .subtab-bar {
+    grid-template-columns: 1fr !important;
+    gap: 6px !important;
+}
+
+body.teacher-phone-view .item-card,
+body.teacher-phone-view .card,
+body.teacher-phone-view .modal-sheet-card,
+body.teacher-phone-view .class-modal-card {
+    max-width: 100% !important;
+    padding: 10px 12px !important;
+    flex-wrap: wrap;
+}
+
+body.teacher-phone-view .journal-table th,
+body.teacher-phone-view .journal-table td {
+    padding: 6px 5px !important;
+    font-size: 12px !important;
+}
+
+body.teacher-phone-view .sticky-col {
+    max-width: 105px !important;
+}
+
 @keyframes spin {
     0% { transform: rotate(0deg); }
     100% { transform: rotate(360deg); }
