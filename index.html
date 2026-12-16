@@ -1,139 +1,285 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <meta name="theme-color" content="#101827">
-  <title>Школьный помощник</title>
-  <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css">
-  <!-- Supabase JS -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Школьный помощник</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="manifest" href="manifest.json">
 </head>
 <body>
+    <div class="app-container">
+        <!-- Шапка -->
+        <header class="app-header">
+            <div class="header-content">
+                <h1 id="header-title">📚 Школьный помощник</h1>
+                <div class="header-actions">
+                    <button id="menu-btn" class="icon-btn">☰</button>
+                    <button id="profile-btn" class="icon-btn">👤</button>
+                </div>
+            </div>
+        </header>
 
-  <!-- ========== ЭКРАН ЗАГРУЗКИ ========== -->
-  <div id="loadingScreen" class="loading-screen">
-    <div class="spinner"></div>
-    <p>Загрузка...</p>
-  </div>
+        <!-- Основной контент -->
+        <main id="main-content" class="main-content">
+            <!-- Главный экран -->
+            <div id="home-screen" class="screen active">
+                <div class="user-info">
+                    <h2>Добро пожаловать!</h2>
+                    <p id="user-role">Выберите роль для начала работы</p>
+                </div>
 
-  <!-- ========== ЭКРАН ПРИВЕТСТВИЯ ========== -->
-  <div id="welcomeScreen" class="welcome-screen" hidden>
-    <div class="welcome-card">
-      <div class="welcome-logo">📚</div>
-      <h1>Школьный помощник</h1>
-      <p>Единая система для директора, завучей и учителей</p>
-      <button id="loginButton" class="btn btn-primary btn-lg">Войти в систему</button>
+                <div class="role-selection">
+                    <button class="role-card" data-role="director">
+                        <div class="role-icon">👔</div>
+                        <h3>Директор</h3>
+                        <p>Управление школой, отчеты, документы</p>
+                    </button>
+                    <button class="role-card" data-role="deputy">
+                        <div class="role-icon">📋</div>
+                        <h3>Завуч</h3>
+                        <p>Расписание, контроль учебного процесса</p>
+                    </button>
+                    <button class="role-card" data-role="teacher">
+                        <div class="role-icon">🎓</div>
+                        <h3>Учитель</h3>
+                        <p>Уроки, оценки, классное руководство</p>
+                    </button>
+                </div>
+
+                <div class="quick-actions">
+                    <h3>Быстрые действия</h3>
+                    <div class="actions-grid">
+                        <button class="action-btn" onclick="showSection('schedule')">
+                            <span>📅</span>
+                            <span>Расписание</span>
+                        </button>
+                        <button class="action-btn" onclick="showSection('notes')">
+                            <span>📝</span>
+                            <span>Заметки</span>
+                        </button>
+                        <button class="action-btn" onclick="showSection('tasks')">
+                            <span>✅</span>
+                            <span>Задачи</span>
+                        </button>
+                        <button class="action-btn" onclick="showSection('contacts')">
+                            <span>📞</span>
+                            <span>Контакты</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Экран расписания -->
+            <div id="schedule-screen" class="screen">
+                <div class="screen-header">
+                    <button class="back-btn" onclick="showHome()">← Назад</button>
+                    <h2>📅 Расписание</h2>
+                </div>
+                <div class="schedule-content">
+                    <div class="day-tabs" id="day-tabs">
+                        <button class="day-tab active" data-day="monday">Пн</button>
+                        <button class="day-tab" data-day="tuesday">Вт</button>
+                        <button class="day-tab" data-day="wednesday">Ср</button>
+                        <button class="day-tab" data-day="thursday">Чт</button>
+                        <button class="day-tab" data-day="friday">Пт</button>
+                    </div>
+                    <div id="schedule-list" class="schedule-list">
+                        <!-- Заполняется через JS -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Экран заметок -->
+            <div id="notes-screen" class="screen">
+                <div class="screen-header">
+                    <button class="back-btn" onclick="showHome()">← Назад</button>
+                    <h2>📝 Заметки</h2>
+                    <button class="add-btn" onclick="showAddNote()">+</button>
+                </div>
+                <div class="notes-content">
+                    <div id="notes-list" class="notes-list">
+                        <!-- Заполняется через JS -->
+                    </div>
+                    <div id="add-note-form" class="add-form hidden">
+                        <textarea id="note-text" placeholder="Введите текст заметки..."></textarea>
+                        <div class="form-actions">
+                            <button class="cancel-btn" onclick="cancelAddNote()">Отмена</button>
+                            <button class="save-btn" onclick="saveNote()">Сохранить</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Экран задач -->
+            <div id="tasks-screen" class="screen">
+                <div class="screen-header">
+                    <button class="back-btn" onclick="showHome()">← Назад</button>
+                    <h2>✅ Задачи</h2>
+                    <button class="add-btn" onclick="showAddTask()">+</button>
+                </div>
+                <div class="tasks-content">
+                    <div id="tasks-list" class="tasks-list">
+                        <!-- Заполняется через JS -->
+                    </div>
+                    <div id="add-task-form" class="add-form hidden">
+                        <input type="text" id="task-title" placeholder="Название задачи">
+                        <input type="date" id="task-date">
+                        <div class="form-actions">
+                            <button class="cancel-btn" onclick="cancelAddTask()">Отмена</button>
+                            <button class="save-btn" onclick="saveTask()">Сохранить</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Экран контактов -->
+            <div id="contacts-screen" class="screen">
+                <div class="screen-header">
+                    <button class="back-btn" onclick="showHome()">← Назад</button>
+                    <h2>📞 Контакты</h2>
+                    <button class="add-btn" onclick="showAddContact()">+</button>
+                </div>
+                <div class="contacts-content">
+                    <div id="contacts-list" class="contacts-list">
+                        <!-- Заполняется через JS -->
+                    </div>
+                    <div id="add-contact-form" class="add-form hidden">
+                        <input type="text" id="contact-name" placeholder="Имя">
+                        <input type="tel" id="contact-phone" placeholder="Телефон">
+                        <input type="text" id="contact-role" placeholder="Должность/класс">
+                        <div class="form-actions">
+                            <button class="cancel-btn" onclick="cancelAddContact()">Отмена</button>
+                            <button class="save-btn" onclick="saveContact()">Сохранить</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Экран для директора -->
+            <div id="director-screen" class="screen">
+                <div class="screen-header">
+                    <button class="back-btn" onclick="showHome()">← Назад</button>
+                    <h2>👔 Панель директора</h2>
+                </div>
+                <div class="director-content">
+                    <div class="stats-grid">
+                        <div class="stat-card">
+                            <div class="stat-number">1,250</div>
+                            <div class="stat-label">Учеников</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-number">85</div>
+                            <div class="stat-label">Учителей</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-number">98%</div>
+                            <div class="stat-label">Посещаемость</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-number">4.7</div>
+                            <div class="stat-label">Средний балл</div>
+                        </div>
+                    </div>
+                    <div class="director-menu">
+                        <button class="menu-item" onclick="showSection('reports')">
+                            <span>📊</span>
+                            <span>Отчеты</span>
+                        </button>
+                        <button class="menu-item" onclick="showSection('documents')">
+                            <span>📄</span>
+                            <span>Документы</span>
+                        </button>
+                        <button class="menu-item" onclick="showSection('staff')">
+                            <span>👥</span>
+                            <span>Персонал</span>
+                        </button>
+                        <button class="menu-item" onclick="showSection('schedule')">
+                            <span>📅</span>
+                            <span>Расписание</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Экран для завуча -->
+            <div id="deputy-screen" class="screen">
+                <div class="screen-header">
+                    <button class="back-btn" onclick="showHome()">← Назад</button>
+                    <h2>📋 Панель завуча</h2>
+                </div>
+                <div class="deputy-content">
+                    <div class="deputy-menu">
+                        <button class="menu-item" onclick="showSection('schedule')">
+                            <span>📅</span>
+                            <span>Расписание</span>
+                        </button>
+                        <button class="menu-item" onclick="showSection('lessons')">
+                            <span>📚</span>
+                            <span>Уроки</span>
+                        </button>
+                        <button class="menu-item" onclick="showSection('teachers')">
+                            <span>👨‍🏫</span>
+                            <span>Учителя</span>
+                        </button>
+                        <button class="menu-item" onclick="showSection('reports')">
+                            <span>📊</span>
+                            <span>Отчеты</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Экран для учителя -->
+            <div id="teacher-screen" class="screen">
+                <div class="screen-header">
+                    <button class="back-btn" onclick="showHome()">← Назад</button>
+                    <h2>🎓 Панель учителя</h2>
+                </div>
+                <div class="teacher-content">
+                    <div class="teacher-menu">
+                        <button class="menu-item" onclick="showSection('schedule')">
+                            <span>📅</span>
+                            <span>Мое расписание</span>
+                        </button>
+                        <button class="menu-item" onclick="showSection('grades')">
+                            <span>📝</span>
+                            <span>Оценки</span>
+                        </button>
+                        <button class="menu-item" onclick="showSection('homework')">
+                            <span>📚</span>
+                            <span>Домашние задания</span>
+                        </button>
+                        <button class="menu-item" onclick="showSection('class')">
+                            <span>👥</span>
+                            <span>Мой класс</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- Нижняя навигация -->
+        <nav class="bottom-nav">
+            <button class="nav-btn active" onclick="showHome()">
+                <span class="nav-icon">🏠</span>
+                <span class="nav-label">Главная</span>
+            </button>
+            <button class="nav-btn" onclick="showSection('schedule')">
+                <span class="nav-icon">📅</span>
+                <span class="nav-label">Расписание</span>
+            </button>
+            <button class="nav-btn" onclick="showSection('notes')">
+                <span class="nav-icon">📝</span>
+                <span class="nav-label">Заметки</span>
+            </button>
+            <button class="nav-btn" onclick="showSection('tasks')">
+                <span class="nav-icon">✅</span>
+                <span class="nav-label">Задачи</span>
+            </button>
+        </nav>
     </div>
-  </div>
 
-  <!-- ========== ЭКРАН АВТОРИЗАЦИИ ========== -->
-  <div id="authScreen" class="auth-screen" hidden>
-    <div class="auth-card">
-      <button id="backButton" class="back-button"><span>←</span> Назад</button>
-      <h2>Вход в систему</h2>
-      <p class="auth-hint">Введите имя, фамилию и пароль, выданные администрацией</p>
-
-      <form id="authForm" class="auth-form">
-        <div id="nameField" class="form-group">
-          <label>Имя</label>
-          <input type="text" id="authName" placeholder="Например: Соибжон" autocomplete="given-name" required>
-        </div>
-
-        <div id="surnameField" class="form-group">
-          <label>Фамилия</label>
-          <input type="text" id="authSurname" placeholder="Например: Рузиев" autocomplete="family-name" required>
-        </div>
-
-        <div id="phoneField" class="form-group" hidden>
-          <label>Телефон</label>
-          <input type="tel" id="authPhone" placeholder="+992 ...">
-        </div>
-
-        <div class="form-group">
-          <label>Пароль</label>
-          <input type="password" id="authPassword" placeholder="••••••" autocomplete="current-password" required>
-        </div>
-
-        <div id="loginOptions" class="auth-options">
-          <span class="auth-role-hint">Роль определяется автоматически</span>
-        </div>
-
-        <div id="profileSuggestions" class="profile-suggestions" hidden></div>
-
-        <button type="submit" id="authSubmit" class="btn btn-primary btn-lg">
-          Войти в систему <span>→</span>
-        </button>
-      </form>
-    </div>
-  </div>
-
-  <!-- ========== ГЛАВНОЕ МЕНЮ (ОБЩЕЕ) ========== -->
-  <div id="mainMenuScreen" class="main-menu-screen" hidden>
-    <header class="main-menu-header">
-      <div class="header-left">
-        <h1 id="userNameDisplay">Гость</h1>
-        <p id="userRoleDisplay" class="user-role-label"></p>
-      </div>
-      <div class="header-right">
-        <button id="openProfileSidebar" class="icon-btn" title="Профиль">👤</button>
-      </div>
-    </header>
-
-    <div id="tilesGrid" class="tiles-grid"></div>
-  </div>
-
-  <!-- ========== ЖУРНАЛ ========== -->
-  <div id="journalScreen" class="journal-screen" hidden>
-    <header class="main-menu-header journal-header">
-      <div style="display:flex; align-items:center; gap:14px;">
-        <button id="backFromJournal" class="back-button"><span>←</span> Назад</button>
-        <h1>Журнал</h1>
-      </div>
-      <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-        <select id="journalClass" class="class-modal-select" style="min-width:120px;"></select>
-        <select id="journalSubject" class="class-modal-select" style="min-width:140px;"></select>
-        <div class="month-nav">
-          <button id="prevMonthBtn" class="icon-btn">‹</button>
-          <span id="journalMonthTitle">—</span>
-          <button id="nextMonthBtn" class="icon-btn">›</button>
-        </div>
-      </div>
-    </header>
-
-    <div class="journal-table-wrap">
-      <table class="journal-table">
-        <thead>
-          <tr id="journalHeadRow">
-            <th>Ученик</th>
-          </tr>
-        </thead>
-        <tbody id="journalBody"></tbody>
-      </table>
-    </div>
-  </div>
-
-  <!-- ========== САЙДБАР ПРОФИЛЯ ========== -->
-  <div id="profileOverlay" class="profile-overlay" hidden></div>
-  <aside id="profileSidebar" class="profile-sidebar" hidden>
-    <div class="sidebar-header">
-      <h3>Профиль</h3>
-      <button id="closeProfileSidebar" class="icon-btn">✕</button>
-    </div>
-    <div class="sidebar-body">
-      <div class="sidebar-avatar">👤</div>
-      <p id="sidebarUserName" class="sidebar-user-name">Гость</p>
-      <p id="sidebarUserRole" class="sidebar-user-role"></p>
-    </div>
-    <div class="sidebar-footer">
-      <button id="logoutBtn" class="btn btn-logout">Выйти из аккаунта</button>
-    </div>
-  </aside>
-
-  <!-- ========== ТОСТ ========== -->
-  <div id="customToast" class="custom-toast"></div>
-
-  <script src="script.js"></script>
+    <script src="script.js"></script>
 </body>
 </html>
