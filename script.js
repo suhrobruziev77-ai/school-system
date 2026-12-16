@@ -1,5 +1,67 @@
-// ============ ДАННЫЕ ============
+// ============ SUPABASE ============
+const SUPABASE_URL = 'https://jncrlvwoaddzjlfpkhob.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_KR6_NlpDB_--oqfb1YsR4g_8ohfDzCM';
+const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let currentUser = null;
 let currentRole = null;
+let currentProfile = null;
+
+// ============ СИНХРОНИЗАЦИЯ С СЕРВЕРОМ ============
+const STATE_ID = 'main_school_state';
+
+async function loadAppState() {
+    try {
+        const { data, error } = await supabaseClient
+            .from('school_app_state')
+            .select('payload')
+            .eq('id', STATE_ID)
+            .single();
+
+        if (error) {
+            console.error('Ошибка загрузки состояния:', error);
+            return;
+        }
+
+        if (data && data.payload) {
+            const p = data.payload;
+            notes = p.notes || [];
+            tasks = p.tasks || [];
+            contacts = p.contacts || [];
+            if (p.schedule) scheduleData = p.schedule;
+        }
+    } catch (e) {
+        console.error('Ошибка loadAppState:', e);
+    }
+}
+
+async function saveAppState() {
+    try {
+        const payload = {
+            notes: notes,
+            tasks: tasks,
+            contacts: contacts,
+            schedule: scheduleData
+        };
+
+        const { error } = await supabaseClient
+            .from('school_app_state')
+            .upsert({
+                id: STATE_ID,
+                payload: payload,
+                updated_at: new Date().toISOString()
+            }, { onConflict: 'id' });
+
+        if (error) {
+            console.error('Ошибка сохранения состояния:', error);
+            showToast('Ошибка сохранения на сервер');
+        }
+    } catch (e) {
+        console.error('Ошибка saveAppState:', e);
+        showToast('Ошибка сохранения на сервер');
+    }
+}
+// ============ ДАННЫЕ ============
 let scheduleData = {
     monday: [
         { time: '08:00', subject: 'Математика', class: '9А', room: '201' },
@@ -29,10 +91,16 @@ let scheduleData = {
     ]
 };
 
-let notes = JSON.parse(localStorage.getItem('notes') || '[]');
-let tasks = JSON.parse(localStorage.getItem('tasks') || '[]');
-let contacts = JSON.parse(localStorage.getItem('contacts') || '[]');
-
+// Данные грузятся с сервера (school_app_state)
+let appState = {
+    notes: [],
+    tasks: [],
+    contacts: [],
+    schedule: scheduleData
+};
+let notes = [];
+let tasks = [];
+let contacts = [];
 // ============ НАВИГАЦИЯ ============
 function showSection(section) {
     // Скрываем все экраны
@@ -70,27 +138,109 @@ function showHome() {
     });
 }
 
-// ============ ВЫБОР РОЛИ ============
-document.querySelectorAll('.role-card').forEach(card => {
-    card.addEventListener('click', () => {
-        const role = card.dataset.role;
-        currentRole = role;
-        
-        document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
-        
-        if (role === 'director') {
-            document.getElementById('director-screen').classList.add('active');
-            document.getElementById('user-role').textContent = 'Директор';
-        } else if (role === 'deputy') {
-            document.getElementById('deputy-screen').classList.add('active');
-            document.getElementById('user-role').textContent = 'Завуч';
-        } else if (role === 'teacher') {
-            document.getElementById('teacher-screen').classList.add('active');
-            document.getElementById('user-role').textContent = 'Учитель';
+// ============ ВХОД / АВТОРИЗАЦИЯ ============
+let currentProfile = null;
+
+async function handleLogin() {
+    const lastName = document.getElementById('login-lastname').value.trim();
+    const firstName = document.getElementById('login-firstname').value.trim();
+    const password = document.getElementById('login-password').value.trim();
+    const errorEl = document.getElementById('login-error');
+    const btn = document.getElementById('login-btn');
+
+    errorEl.textContent = '';
+
+    if (!lastName || !firstName || !password) {
+        errorEl.textContent = 'Заполните все поля';
+        return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Проверка...';
+
+    try {
+        // Ищем профиль по фамилии и имени (без учёта регистра)
+        const { data, error } = await supabaseClient
+            .from('profiles')
+            .select('*')
+            .ilike('last_name', lastName)
+            .ilike('first_name', firstName);
+
+        if (error) {
+            console.error('Ошибка запроса:', error);
+            errorEl.textContent = 'Ошибка подключения к серверу';
+            return;
         }
-        
-        localStorage.setItem('userRole', role);
-        showToast(`Выбрана роль: ${document.getElementById('user-role').textContent}`);
+
+        if (!data || data.length === 0) {
+            errorEl.textContent = 'Пользователь не найден';
+            return;
+        }
+
+        // Сверяем пароль
+        const profile = data.find(p => String(p.password) === String(password));
+        if (!profile) {
+            errorEl.textContent = 'Неверный пароль';
+            return;
+        }
+
+        // Успешный вход
+        currentProfile = profile;
+        currentRole = profile.role;
+
+        // Обновляем UI        const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель' };
+        document.getElementById('user-role').textContent = `${profile.last_name} ${profile.first_name} • ${roleNames[profile.role] || profile.role}`;
+
+                // Загружаем данные с сервера
+        await loadAppState();
+        renderNotes();
+        renderTasks();
+        renderContacts();
+
+        // Открываем нужную панель
+        enterRolePanel(profile.role);
+        showToast(`Добро пожаловать, ${profile.first_name}!`);
+
+    } catch (err) {
+        console.error(err);
+        errorEl.textContent = 'Ошибка сервера';
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Войти';
+    }
+}
+
+function enterRolePanel(role) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+
+    if (role === 'director') {
+        document.getElementById('director-screen').classList.add('active');
+    } else if (role === 'deputy') {
+        document.getElementById('deputy-screen').classList.add('active');
+    } else if (role === 'teacher') {
+        document.getElementById('teacher-screen').classList.add('active');
+    } else {
+        showHome();
+    }
+}
+
+function logout() {
+    currentProfile = null;
+    currentRole = null;
+
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));    document.getElementById('login-screen').classList.add('active');
+
+    document.getElementById('login-lastname').value = '';
+    document.getElementById('login-firstname').value = '';
+    document.getElementById('login-password').value = '';
+    document.getElementById('login-error').textContent = '';
+    showToast('Вы вышли из системы');
+}
+
+// Вход по Enter
+['login-lastname', 'login-firstname', 'login-password'].forEach(id => {
+    document.getElementById(id).addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') handleLogin();
     });
 });
 
@@ -152,7 +302,7 @@ function cancelAddNote() {
     document.getElementById('note-text').value = '';
 }
 
-function saveNote() {
+async function saveNote() {
     const text = document.getElementById('note-text').value.trim();
     if (!text) {
         showToast('Введите текст заметки');
@@ -160,23 +310,24 @@ function saveNote() {
     }
     
     notes.unshift({
+        id: 'note-' + Date.now(),
         text: text,
+        author: currentProfile ? `${currentProfile.last_name} ${currentProfile.first_name}` : '',
         date: new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
     });
     
-    localStorage.setItem('notes', JSON.stringify(notes));
+    await saveAppState();
     cancelAddNote();
     renderNotes();
-    showToast('Заметка сохранена');
+    showToast('Заметка сохранена на сервере');
 }
 
-function deleteNote(index) {
+async function deleteNote(index) {
     notes.splice(index, 1);
-    localStorage.setItem('notes', JSON.stringify(notes));
+    await saveAppState();
     renderNotes();
     showToast('Заметка удалена');
 }
-
 // ============ ЗАДАЧИ ============
 function renderTasks() {
     const list = document.getElementById('tasks-list');
@@ -214,7 +365,7 @@ function cancelAddTask() {
     document.getElementById('task-date').value = '';
 }
 
-function saveTask() {
+async function saveTask() {
     const title = document.getElementById('task-title').value.trim();
     if (!title) {
         showToast('Введите название задачи');
@@ -224,30 +375,31 @@ function saveTask() {
     const date = document.getElementById('task-date').value;
     
     tasks.unshift({
+        id: 'task-' + Date.now(),
         title: title,
         date: date,
-        completed: false
+        completed: false,
+        author: currentProfile ? `${currentProfile.last_name} ${currentProfile.first_name}` : ''
     });
     
-    localStorage.setItem('tasks', JSON.stringify(tasks));
+    await saveAppState();
     cancelAddTask();
     renderTasks();
-    showToast('Задача добавлена');
+    showToast('Задача добавлена на сервер');
 }
 
-function toggleTask(index) {
+async function toggleTask(index) {
     tasks[index].completed = !tasks[index].completed;
-    localStorage.setItem('tasks', JSON.stringify(tasks));
+    await saveAppState();
     renderTasks();
 }
 
-function deleteTask(index) {
+async function deleteTask(index) {
     tasks.splice(index, 1);
-    localStorage.setItem('tasks', JSON.stringify(tasks));
+    await saveAppState();
     renderTasks();
     showToast('Задача удалена');
 }
-
 // ============ КОНТАКТЫ ============
 function renderContacts() {
     const list = document.getElementById('contacts-list');
@@ -282,7 +434,7 @@ function cancelAddContact() {
     document.getElementById('contact-role').value = '';
 }
 
-function saveContact() {
+async function saveContact() {
     const name = document.getElementById('contact-name').value.trim();
     if (!name) {
         showToast('Введите имя');
@@ -293,24 +445,24 @@ function saveContact() {
     const role = document.getElementById('contact-role').value.trim();
     
     contacts.unshift({
+        id: 'contact-' + Date.now(),
         name: name,
         phone: phone,
         role: role
     });
     
-    localStorage.setItem('contacts', JSON.stringify(contacts));
+    await saveAppState();
     cancelAddContact();
     renderContacts();
-    showToast('Контакт добавлен');
+    showToast('Контакт добавлен на сервер');
 }
 
-function deleteContact(index) {
+async function deleteContact(index) {
     contacts.splice(index, 1);
-    localStorage.setItem('contacts', JSON.stringify(contacts));
+    await saveAppState();
     renderContacts();
     showToast('Контакт удален');
 }
-
 // ============ ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ============
 function escapeHtml(text) {
     const div = document.createElement('div');
@@ -339,24 +491,24 @@ function showToast(message) {
 
 // ============ ИНИЦИАЛИЗАЦИЯ ============
 document.addEventListener('DOMContentLoaded', () => {
-    // Проверяем сохраненную роль
-    const savedRole = localStorage.getItem('userRole');
-    if (savedRole) {
-        currentRole = savedRole;
-    }
-    
+    // Всегда стартуем с экрана входа (сессия на сервере не хранится — вход каждый раз)
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById('login-screen').classList.add('active');    
     // Кнопка меню
     document.getElementById('menu-btn').addEventListener('click', () => {
         showToast('Меню в разработке');
     });
     
-    // Кнопка профиля
+        // Кнопка профиля — выход
     document.getElementById('profile-btn').addEventListener('click', () => {
-        if (currentRole) {
+        if (currentProfile) {
             const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель' };
-            showToast(`Текущая роль: ${roleNames[currentRole]}`);
+            showToast(`${currentProfile.last_name} ${currentProfile.first_name} • ${roleNames[currentProfile.role]}`);
+            setTimeout(() => {
+                if (confirm('Выйти из аккаунта?')) logout();
+            }, 1500);
         } else {
-            showToast('Выберите роль на главном экране');
+            showToast('Вы не вошли');
         }
     });
     

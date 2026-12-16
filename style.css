@@ -693,6 +693,50 @@ body {
     transition: opacity 0.3s ease;
 }
 
+/* Экран входа */
+.login-container {
+    background: var(--card-bg);
+    border-radius: 20px;
+    padding: 30px 22px;
+    box-shadow: var(--shadow);
+    margin-top: 20px;
+}
+
+.login-container h2 {
+    font-size: 1.4rem;
+    margin-bottom: 6px;
+    text-align: center;
+}
+
+.login-subtitle {
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+    text-align: center;
+    margin-bottom: 20px;
+}
+
+.login-hint {
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    text-align: center;
+    margin-top: 15px;
+}
+
+.login-error {
+    color: var(--danger-color);
+    font-size: 0.9rem;
+    text-align: center;
+    margin-top: 12px;
+    min-height: 20px;
+}
+
+/* Выбор роли — скрываем на экране входа */
+.login-container .add-form {
+    margin-top: 0;
+    padding: 0;
+    box-shadow: none;
+}
+
 /* Уведомления */
 .toast {
     position: fixed;
