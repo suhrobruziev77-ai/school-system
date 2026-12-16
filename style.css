@@ -1,6 +1,8 @@
 /* ========== БАЗА ========== */
 * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
+[hidden] { display: none !important; }
+
 :root {
   --bg: #101827;
   --bg-soft: #0f172a;

@@ -163,12 +163,16 @@ function getPreapprovedStaff() {
 loginButton.addEventListener('click', () => {
   welcomeScreen.hidden = true;
   authScreen.hidden = false;
+  // Принудительно показываем auth-экран как flex
+  authScreen.style.display = 'flex';
   setTimeout(() => authName.focus(), 100);
 });
 
 backButton.addEventListener('click', () => {
   authScreen.hidden = true;
+  authScreen.style.display = 'none';
   welcomeScreen.hidden = false;
+  welcomeScreen.style.display = 'flex';
   authForm.reset();
   profileSuggestions.hidden = true;
   closeProfileSidebarFn();
@@ -177,9 +181,13 @@ backButton.addEventListener('click', () => {
 function showMainMenu(profile = null) {
   if (loadingScreen) loadingScreen.style.display = 'none';
   welcomeScreen.hidden = true;
+  welcomeScreen.style.display = 'none';
   authScreen.hidden = true;
+  authScreen.style.display = 'none';
   journalScreen.hidden = true;
+  journalScreen.style.display = 'none';
   mainMenuScreen.hidden = false;
+  mainMenuScreen.style.display = 'block';
   profileSuggestions.hidden = true;
 
   const user = profile || currentProfile;
@@ -352,9 +360,13 @@ async function restoreSession() {
   const savedName = localStorage.getItem(SESSION_NAME_KEY);
   if (!savedName) {
     welcomeScreen.hidden = false;
+    welcomeScreen.style.display = 'flex';
     authScreen.hidden = true;
+    authScreen.style.display = 'none';
     mainMenuScreen.hidden = true;
+    mainMenuScreen.style.display = 'none';
     journalScreen.hidden = true;
+    journalScreen.style.display = 'none';
     return;
   }
 
@@ -369,22 +381,30 @@ async function restoreSession() {
     .eq('last_name', savedLastName)
     .maybeSingle();
 
-  if (error || !data) {
+    if (error || !data) {
     localStorage.removeItem(SESSION_NAME_KEY);
     welcomeScreen.hidden = false;
+    welcomeScreen.style.display = 'flex';
     authScreen.hidden = true;
+    authScreen.style.display = 'none';
     mainMenuScreen.hidden = true;
+    mainMenuScreen.style.display = 'none';
     journalScreen.hidden = true;
+    journalScreen.style.display = 'none';
     return;
   }
 
-  currentProfile = data;
+    currentProfile = data;
   const savedScreen = localStorage.getItem(CURRENT_SCREEN_KEY);
   if (savedScreen === 'journal') {
     welcomeScreen.hidden = true;
+    welcomeScreen.style.display = 'none';
     authScreen.hidden = true;
+    authScreen.style.display = 'none';
     mainMenuScreen.hidden = true;
+    mainMenuScreen.style.display = 'none';
     journalScreen.hidden = false;
+    journalScreen.style.display = 'block';
     openJournalScreen();
   } else {
     showMainMenu(currentProfile);
@@ -396,14 +416,18 @@ async function restoreSession() {
 ======================================== */
 function openJournalScreen(preferredMode = null) {
   mainMenuScreen.hidden = true;
+  mainMenuScreen.style.display = 'none';
   journalScreen.hidden = false;
+  journalScreen.style.display = 'block';
   localStorage.setItem(CURRENT_SCREEN_KEY, 'journal');
 
   const backBtn = document.getElementById('backFromJournal');
-  if (backBtn) {
+    if (backBtn) {
     backBtn.onclick = () => {
       journalScreen.hidden = true;
+      journalScreen.style.display = 'none';
       mainMenuScreen.hidden = false;
+      mainMenuScreen.style.display = 'block';
       localStorage.setItem(CURRENT_SCREEN_KEY, 'menu');
     };
   }
@@ -889,8 +913,13 @@ logoutBtn?.addEventListener('click', () => {
     currentProfile = null;
     closeProfileSidebarFn();
     mainMenuScreen.hidden = true;
+    mainMenuScreen.style.display = 'none';
     journalScreen.hidden = true;
+    journalScreen.style.display = 'none';
+    authScreen.hidden = true;
+    authScreen.style.display = 'none';
     welcomeScreen.hidden = false;
+    welcomeScreen.style.display = 'flex';
     showToast('Вы вышли из аккаунта');
   });
 });
