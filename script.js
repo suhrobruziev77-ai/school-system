@@ -149,13 +149,18 @@ async function handleLogin() {
 
     errorEl.textContent = '';
 
-    if (!lastName || !firstName || !password) {
+       if (!lastName || !firstName || !password) {
         errorEl.textContent = 'Заполните все поля';
         return;
     }
 
     btn.disabled = true;
     btn.textContent = 'Проверка...';
+
+    // Принудительно очищаем поля после чтения, чтобы браузер не запоминал ввод
+    document.getElementById('login-lastname').value = '';
+    document.getElementById('login-firstname').value = '';
+    document.getElementById('login-password').value = '';
 
     try {
         // Ищем профиль по фамилии и имени (без учёта регистра)
@@ -523,8 +528,17 @@ document.addEventListener('DOMContentLoaded', () => {
         if (e.key === 'Enter' && e.ctrlKey) saveNote();
     });
     
-       // Привязка кнопки входа через addEventListener (надёжнее, чем onclick)
+          // Привязка кнопки входа через addEventListener (надёжнее, чем onclick)
     document.getElementById('login-btn').addEventListener('click', handleLogin);
+
+    // Принудительно очищаем поля входа при загрузке (чтобы браузер не подставлял сохранённое)
+    ['login-lastname', 'login-firstname', 'login-password'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+            el.value = '';
+            el.setAttribute('autocomplete', 'off');
+        }
+    });
 
     // Первый рендер
     renderNotes();
