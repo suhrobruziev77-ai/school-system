@@ -741,6 +741,134 @@ body {
     box-shadow: none;
 }
 
+/* Обёртка поля ввода с кнопкой/дропдауном */
+.input-wrap {
+    position: relative;
+}
+
+/* Кнопка-глазок для пароля */
+.eye-btn {
+    position: absolute;
+    right: 10px;
+    top: 12px;
+    background: none;
+    border: none;
+    font-size: 1.1rem;
+    color: #B0BEC5;
+    cursor: pointer;
+    padding: 4px 6px;
+    line-height: 1;
+    user-select: none;
+    opacity: 0.7;
+    transition: opacity 0.2s;
+}
+
+.eye-btn:active {
+    opacity: 1;
+}
+
+.eye-btn.revealed {
+    color: var(--primary-color);
+    opacity: 1;
+}
+
+/* Выпадающий список сохранённых профилей */
+.saved-dropdown {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.12);
+    z-index: 50;
+    max-height: 200px;
+    overflow-y: auto;
+    margin-top: 4px;
+}
+
+.saved-dropdown.hidden {
+    display: none;
+}
+
+.saved-dropdown-item {
+    padding: 12px 15px;
+    cursor: pointer;
+    font-size: 0.9rem;
+    color: var(--text-primary);
+    border-bottom: 1px solid var(--border-color);
+    transition: background 0.15s;
+}
+
+.saved-dropdown-item:last-child {
+    border-bottom: none;
+}
+
+.saved-dropdown-item:active,
+.saved-dropdown-item:hover {
+    background: var(--bg-color);
+}
+
+.saved-dropdown-item .saved-sub {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    display: block;
+    margin-top: 2px;
+}
+
+/* Модальное окно */
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+    padding: 20px;
+    animation: fadeIn 0.2s ease;
+}
+
+.modal-overlay.hidden {
+    display: none;
+}
+
+.modal-box {
+    background: var(--card-bg);
+    border-radius: 18px;
+    padding: 24px 20px;
+    width: 100%;
+    max-width: 360px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+}
+
+.modal-box h3 {
+    font-size: 1.1rem;
+    margin-bottom: 8px;
+    text-align: center;
+}
+
+.modal-box p {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    text-align: center;
+    margin-bottom: 20px;
+    line-height: 1.4;
+}
+
+.modal-actions {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+}
+
+.modal-actions .cancel-btn,
+.modal-actions .save-btn {
+    flex: 1;
+    padding: 12px;
+}
+
 /* Уведомления */
 .toast {
     position: fixed;

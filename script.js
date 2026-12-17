@@ -1,10 +1,48 @@
 // ============ SUPABASE ============
 const SUPABASE_URL = 'https://jncrlvwoaddzjlfpkhob.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_KR6_NlpDB_--oqfb1YsR4g_8ohfDzCM';
-const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+    auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false
+    }
+});
 
 let currentUser = null;
 let currentRole = null;
+
+// ============ СОХРАНЁННЫЕ ПРОФИЛИ НА УСТРОЙСТВЕ ============
+// ВАЖНО: здесь только логины/пароли для автозаполнения (не школьные данные!)
+const SAVED_PROFILES_KEY = 'school_saved_profiles';
+let pendingProfileToSave = null;
+
+function getSavedProfiles() {
+    try {
+        return JSON.parse(localStorage.getItem(SAVED_PROFILES_KEY) || '[]');
+    } catch (e) {
+        return [];
+    }
+}
+
+function setSavedProfiles(list) {
+    localStorage.setItem(SAVED_PROFILES_KEY, JSON.stringify(list));
+}
+
+function addSavedProfile(profile) {
+    const list = getSavedProfiles();
+    const filtered = list.filter(p =>
+        !(p.last_name.toLowerCase() === profile.last_name.toLowerCase() &&
+          p.first_name.toLowerCase() === profile.first_name.toLowerCase())
+    );
+    filtered.unshift({
+        last_name: profile.last_name,
+        first_name: profile.first_name,
+        password: profile.password,
+        role: profile.role
+    });
+    setSavedProfiles(filtered);
+}
 
 // ============ СИНХРОНИЗАЦИЯ С СЕРВЕРОМ ============
 const STATE_ID = 'main_school_state';
@@ -199,7 +237,7 @@ async function handleLogin() {
         // Обновляем UI        const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель' };
         document.getElementById('user-role').textContent = `${profile.last_name} ${profile.first_name} • ${roleNames[profile.role] || profile.role}`;
 
-                      // Загружаем данные с сервера
+                     // Загружаем данные с сервера
         await loadAppState();
         renderNotes();
         renderTasks();
@@ -211,6 +249,19 @@ async function handleLogin() {
         // Открываем нужную панель
         enterRolePanel(profile.role);
         showToast(`Добро пожаловать, ${profile.first_name}!`);
+
+        // Спрашиваем про сохранение данных для входа
+        // Показываем окно ВСЕГДА, если профиль ещё не сохранён на этом устройстве
+        // (или если ранее нажали "Нет")
+        const saved = getSavedProfiles();
+        const alreadySaved = saved.some(p =>
+            p.last_name.toLowerCase() === profile.last_name.toLowerCase() &&
+            p.first_name.toLowerCase() === profile.first_name.toLowerCase()
+        );
+        if (!alreadySaved) {
+            pendingProfileToSave = profile;
+            document.getElementById('save-login-modal').classList.remove('hidden');
+        }
 
     } catch (err) {
         console.error(err);
@@ -238,6 +289,7 @@ function enterRolePanel(role) {
 function logout() {
     currentProfile = null;
     currentRole = null;
+    pendingProfileToSave = null;
 
     // Скрываем нижнюю навигацию
     document.querySelector('.bottom-nav').classList.remove('visible');
@@ -245,13 +297,21 @@ function logout() {
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
     document.getElementById('login-screen').classList.add('active');
 
-        ['login-lastname', 'login-firstname', 'login-password'].forEach(id => {
+    ['login-lastname', 'login-firstname', 'login-password'].forEach(id => {
         const el = document.getElementById(id);
         if (el) {
             el.setAttribute('readonly', 'readonly');
             el.value = '';
         }
     });
+    // Сбрасываем глазок
+    const pw = document.getElementById('login-password');
+    if (pw) pw.type = 'password';
+    const eye = document.getElementById('toggle-password');
+    if (eye) eye.classList.remove('revealed');
+    const dd = document.getElementById('saved-profiles-dropdown');
+    if (dd) dd.classList.add('hidden');
+
     document.getElementById('login-error').textContent = '';
     showToast('Вы вышли из системы');
 }
@@ -536,9 +596,86 @@ document.addEventListener('DOMContentLoaded', () => {
         if (e.key === 'Enter' && e.ctrlKey) saveNote();
     });
     
-          // Привязка кнопки входа через addEventListener (надёжнее, чем onclick)
+    // Привязка кнопки входа через addEventListener (надёжнее, чем onclick)
     document.getElementById('login-btn').addEventListener('click', handleLogin);
 
+    // Кнопка-глазок для пароля
+    document.getElementById('toggle-password').addEventListener('click', () => {
+        const pw = document.getElementById('login-password');
+        const btn = document.getElementById('toggle-password');
+        if (pw.type === 'password') {
+            pw.type = 'text';
+            btn.classList.add('revealed');
+        } else {
+            pw.type = 'password';
+            btn.classList.remove('revealed');
+        }
+    });
+
+    // Модалка сохранения данных входа
+    document.getElementById('save-login-yes').addEventListener('click', () => {
+        if (pendingProfileToSave) {
+            addSavedProfile(pendingProfileToSave);
+        }
+        pendingProfileToSave = null;
+        document.getElementById('save-login-modal').classList.add('hidden');
+        showToast('Данные для входа сохранены');
+    });
+
+    document.getElementById('save-login-no').addEventListener('click', () => {
+        pendingProfileToSave = null;
+        document.getElementById('save-login-modal').classList.add('hidden');
+        showToast('Данные не сохранены');
+    });
+
+    // Дропдаун сохранённых профилей при вводе фамилии или имени
+    const showDropdown = (query) => {
+        const dd = document.getElementById('saved-profiles-dropdown');
+        const q = query.trim().toLowerCase();
+        if (!q) {
+            dd.classList.add('hidden');
+            return;
+        }
+        const list = getSavedProfiles().filter(p =>
+            p.last_name.toLowerCase().startsWith(q) ||
+            p.first_name.toLowerCase().startsWith(q)
+        );
+        if (list.length === 0) {
+            dd.classList.add('hidden');
+            return;
+        }
+        dd.innerHTML = list.map((p, i) => `
+            <div class="saved-dropdown-item" data-index="${i}">
+                ${p.last_name} ${p.first_name}
+                <span class="saved-sub">${p.role || ''}</span>
+            </div>
+        `).join('');
+        dd.classList.remove('hidden');
+
+        // Клик по элементу — автозаполнение
+        dd.querySelectorAll('.saved-dropdown-item').forEach(item => {
+            item.addEventListener('click', () => {
+                const idx = parseInt(item.dataset.index, 10);
+                const p = list[idx];
+                document.getElementById('login-lastname').value = p.last_name;
+                document.getElementById('login-firstname').value = p.first_name;
+                document.getElementById('login-password').value = p.password;
+                dd.classList.add('hidden');
+            });
+        });
+    };
+
+    document.getElementById('login-lastname').addEventListener('input', (e) => showDropdown(e.target.value));
+    document.getElementById('login-firstname').addEventListener('input', (e) => showDropdown(e.target.value));
+
+    // Скрываем дропдаун при клике вне
+    document.addEventListener('click', (e) => {
+        const dd = document.getElementById('saved-profiles-dropdown');
+        const ln = document.getElementById('login-lastname');
+        if (!dd.contains(e.target) && e.target !== ln) {
+            dd.classList.add('hidden');
+        }
+    });
     // Жёсткая очистка полей входа от автозаполнения Chrome
     ['login-lastname', 'login-firstname', 'login-password'].forEach(id => {
         const el = document.getElementById(id);
