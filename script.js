@@ -157,10 +157,14 @@ async function handleLogin() {
     btn.disabled = true;
     btn.textContent = 'Проверка...';
 
-    // Принудительно очищаем поля после чтения, чтобы браузер не запоминал ввод
-    document.getElementById('login-lastname').value = '';
-    document.getElementById('login-firstname').value = '';
-    document.getElementById('login-password').value = '';
+        // Очищаем поля после чтения и снова ставим readonly до следующего фокуса
+    ['login-lastname', 'login-firstname', 'login-password'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+            el.value = '';
+            el.setAttribute('readonly', 'readonly');
+        }
+    });
 
     try {
         // Ищем профиль по фамилии и имени (без учёта регистра)
@@ -241,9 +245,13 @@ function logout() {
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
     document.getElementById('login-screen').classList.add('active');
 
-    document.getElementById('login-lastname').value = '';
-    document.getElementById('login-firstname').value = '';
-    document.getElementById('login-password').value = '';
+        ['login-lastname', 'login-firstname', 'login-password'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+            el.setAttribute('readonly', 'readonly');
+            el.value = '';
+        }
+    });
     document.getElementById('login-error').textContent = '';
     showToast('Вы вышли из системы');
 }
@@ -531,15 +539,36 @@ document.addEventListener('DOMContentLoaded', () => {
           // Привязка кнопки входа через addEventListener (надёжнее, чем onclick)
     document.getElementById('login-btn').addEventListener('click', handleLogin);
 
-    // Принудительно очищаем поля входа при загрузке (чтобы браузер не подставлял сохранённое)
+    // Жёсткая очистка полей входа от автозаполнения Chrome
     ['login-lastname', 'login-firstname', 'login-password'].forEach(id => {
         const el = document.getElementById(id);
         if (el) {
+            el.setAttribute('readonly', 'readonly');
             el.value = '';
-            el.setAttribute('autocomplete', 'off');
         }
     });
 
+    // Снимаем readonly при первом касании/клике/фокусе
+    ['login-lastname', 'login-firstname', 'login-password'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+            const unlock = () => {
+                el.removeAttribute('readonly');
+                el.value = '';
+            };
+            el.addEventListener('focus', unlock, { once: true });
+            el.addEventListener('click', unlock, { once: true });
+            el.addEventListener('touchstart', unlock, { once: true });
+        }
+    });
+
+    // Дополнительно чистим через 100мс после загрузки (Chrome может успеть вставить)
+    setTimeout(() => {
+        ['login-lastname', 'login-firstname', 'login-password'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el && el.value) el.value = '';
+        });
+    }, 100);
     // Первый рендер
     renderNotes();
     renderTasks();
