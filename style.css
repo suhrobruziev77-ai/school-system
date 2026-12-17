@@ -49,6 +49,11 @@ body {
     box-shadow: var(--shadow);
 }
 
+/* Скрываем шапку, когда открыт экран входа */
+body.on-login .app-header {
+    display: none;
+}
+
 .header-content {
     display: flex;
     justify-content: space-between;

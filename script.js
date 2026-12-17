@@ -196,12 +196,9 @@ async function handleLogin() {
     btn.textContent = 'Проверка...';
 
         // Очищаем поля после чтения и снова ставим readonly до следующего фокуса
-    ['login-lastname', 'login-firstname', 'login-password'].forEach(id => {
+       ['login-lastname', 'login-firstname', 'login-password'].forEach(id => {
         const el = document.getElementById(id);
-        if (el) {
-            el.value = '';
-            el.setAttribute('readonly', 'readonly');
-        }
+        if (el) el.value = '';
     });
 
     try {
@@ -243,7 +240,8 @@ async function handleLogin() {
         renderTasks();
         renderContacts();
 
-        // Показываем нижнюю навигацию
+        // Показываем шапку и нижнюю навигацию
+        document.body.classList.remove('on-login');
         document.querySelector('.bottom-nav').classList.add('visible');
 
         // Открываем нужную панель
@@ -291,7 +289,8 @@ function logout() {
     currentRole = null;
     pendingProfileToSave = null;
 
-    // Скрываем нижнюю навигацию
+    // Скрываем шапку и нижнюю навигацию
+    document.body.classList.add('on-login');
     document.querySelector('.bottom-nav').classList.remove('visible');
 
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
@@ -570,9 +569,10 @@ function showToast(message) {
 
 // ============ ИНИЦИАЛИЗАЦИЯ ============
 document.addEventListener('DOMContentLoaded', () => {
-    // Всегда стартуем с экрана входа (сессия на сервере не хранится — вход каждый раз)
+    // Всегда стартуем с экрана входа
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
-    document.getElementById('login-screen').classList.add('active');    
+    document.getElementById('login-screen').classList.add('active');
+    document.body.classList.add('on-login');    
     // Кнопка меню
     document.getElementById('menu-btn').addEventListener('click', () => {
         showToast('Меню в разработке');
@@ -676,30 +676,13 @@ document.addEventListener('DOMContentLoaded', () => {
             dd.classList.add('hidden');
         }
     });
-    // Жёсткая очистка полей входа от автозаполнения Chrome
+        // Просто очищаем поля при загрузке (без readonly, чтобы можно было вводить)
     ['login-lastname', 'login-firstname', 'login-password'].forEach(id => {
         const el = document.getElementById(id);
-        if (el) {
-            el.setAttribute('readonly', 'readonly');
-            el.value = '';
-        }
+        if (el) el.value = '';
     });
 
-    // Снимаем readonly при первом касании/клике/фокусе
-    ['login-lastname', 'login-firstname', 'login-password'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) {
-            const unlock = () => {
-                el.removeAttribute('readonly');
-                el.value = '';
-            };
-            el.addEventListener('focus', unlock, { once: true });
-            el.addEventListener('click', unlock, { once: true });
-            el.addEventListener('touchstart', unlock, { once: true });
-        }
-    });
-
-    // Дополнительно чистим через 100мс после загрузки (Chrome может успеть вставить)
+    // Дополнительно чистим через 100мс (Chrome может успеть вставить автозаполнение)
     setTimeout(() => {
         ['login-lastname', 'login-firstname', 'login-password'].forEach(id => {
             const el = document.getElementById(id);
