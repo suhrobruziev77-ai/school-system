@@ -368,7 +368,8 @@ function logout() {
     ['login-lastname', 'login-firstname', 'login-password'].forEach(id => {
         const el = document.getElementById(id);
         if (el) {
-            el.setAttribute('readonly', 'readonly');
+            el.removeAttribute('readonly');
+            el.disabled = false;
             el.value = '';
         }
     });
@@ -745,19 +746,13 @@ document.addEventListener('DOMContentLoaded', () => {
             dd.classList.add('hidden');
         }
     });
-        // Просто очищаем поля при загрузке (без readonly, чтобы можно было вводить)
-    ['login-lastname', 'login-firstname', 'login-password'].forEach(id => {
+       ['login-lastname', 'login-firstname', 'login-password'].forEach(id => {
         const el = document.getElementById(id);
-        if (el) el.value = '';
+        if (el) {
+            el.removeAttribute('readonly');
+            el.disabled = false;
+        }
     });
-
-    // Дополнительно чистим через 100мс (Chrome может успеть вставить автозаполнение)
-    setTimeout(() => {
-        ['login-lastname', 'login-firstname', 'login-password'].forEach(id => {
-            const el = document.getElementById(id);
-            if (el && el.value) el.value = '';
-        });
-    }, 100);
     // Первый рендер
     renderNotes();
     renderTasks();
