@@ -1216,18 +1216,29 @@ async function createTeacherProfile() {
         return;
     }
 
-    const { error } = await supabaseClient.from('profiles').insert({
+    const payload = {
         last_name,
         first_name,
         phone,
         position,
         role: 'teacher',
         password
-    });
+    };
+
+    let { error } = await supabaseClient.from('profiles').insert(payload);
+
+    // Если в таблице profiles нет колонки position или phone — пробуем без неё
+    if (error && /column|schema cache/i.test(error.message || '')) {
+        const fallbackPayload = { last_name, first_name, role: 'teacher', password };
+        if (phone && !/phone/i.test(error.message || '')) fallbackPayload.phone = phone;
+        const retry = await supabaseClient.from('profiles').insert(fallbackPayload);
+        error = retry.error;
+    }
 
     if (error) {
         console.error('createTeacherProfile:', error);
-        showToast('Ошибка добавления учителя', 'error');
+        const details = error.message || error.code || 'проверьте таблицу profiles и RLS';
+        showToast(`Ошибка добавления учителя: ${details}`, 'error');
         return;
     }
 
