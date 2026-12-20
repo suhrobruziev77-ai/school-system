@@ -12,10 +12,37 @@ const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, 
 let currentUser = null;
 let currentRole = null;
 
-// ============ СОХРАНЁННЫЕ ПРОФИЛИ НА УСТРОЙСТВЕ ============
-// ВАЖНО: здесь только логины/пароли для автозаполнения (не школьные данные!)
+// ============ СЕССИЯ НА УСТРОЙСТВЕ (LOCALSTORAGE) ============
 const SAVED_PROFILES_KEY = 'school_saved_profiles';
+const SAVED_SESSION_KEY = 'school_saved_session';
 let pendingProfileToSave = null;
+let realtimeChannel = null;
+let syncPollTimer = null;
+let lastStateSignature = '';
+let activeSection = 'login';
+
+function saveSessionToDevice(profile) {
+    const sessionData = {
+        id: profile.id || null,
+        last_name: profile.last_name,
+        first_name: profile.first_name,
+        role: profile.role,
+        saved_at: new Date().toISOString()
+    };
+    localStorage.setItem(SAVED_SESSION_KEY, JSON.stringify(sessionData));
+}
+
+function getSavedSession() {
+    try {
+        return JSON.parse(localStorage.getItem(SAVED_SESSION_KEY) || 'null');
+    } catch (e) {
+        return null;
+    }
+}
+
+function clearSavedSession() {
+    localStorage.removeItem(SAVED_SESSION_KEY);
+}
 
 function getSavedProfiles() {
     try {
@@ -60,15 +87,101 @@ async function loadAppState() {
             return;
         }
 
-        if (data && data.payload) {
-            const p = data.payload;
-            notes = p.notes || [];
-            tasks = p.tasks || [];
-            contacts = p.contacts || [];
-            if (p.schedule) scheduleData = p.schedule;
+       if (data && data.payload) {
+            applyServerPayload(data.payload, { notifyOnChange: false });
         }
     } catch (e) {
         console.error('Ошибка loadAppState:', e);
+    }
+}
+
+let newsList = [];
+let parentsList = [];
+let studentsList = [];
+
+function getAllowedKeysForRole(role) {
+    if (role === 'director') return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'parents', 'students'];
+    if (role === 'deputy') return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'parents', 'students'];
+    return ['notes', 'tasks', 'contacts', 'schedule', 'news'];
+}
+
+function applyServerPayload(payload, { notifyOnChange = true } = {}) {
+    const role = currentRole || 'teacher';
+    const allowed = getAllowedKeysForRole(role);
+    const filtered = {};
+    allowed.forEach((k) => {
+        if (payload[k] !== undefined) filtered[k] = payload[k];
+    });
+
+    const signature = JSON.stringify(filtered);
+    const changed = lastStateSignature && signature !== lastStateSignature;
+    lastStateSignature = signature;
+
+    if (allowed.includes('notes')) notes = Array.isArray(payload.notes) ? payload.notes : [];
+    if (allowed.includes('tasks')) tasks = Array.isArray(payload.tasks) ? payload.tasks : [];
+    if (allowed.includes('contacts')) contacts = Array.isArray(payload.contacts) ? payload.contacts : [];
+    if (allowed.includes('schedule') && payload.schedule) scheduleData = payload.schedule;
+    if (allowed.includes('news')) newsList = Array.isArray(payload.news) ? payload.news : [];
+    if (allowed.includes('parents')) parentsList = Array.isArray(payload.parents) ? payload.parents : [];
+    if (allowed.includes('students')) studentsList = Array.isArray(payload.students) ? payload.students : [];
+
+    renderNotes();
+    renderTasks();
+    renderContacts();
+    if (activeSection === 'schedule') {
+        const activeTab = document.querySelector('.day-tab.active');
+        renderSchedule(activeTab ? activeTab.dataset.day : 'monday');
+    }
+
+    if (changed && notifyOnChange && currentProfile) {
+        showToast('Данные обновлены с сервера', 'success');
+    }
+}
+
+function startAutoSync() {
+    stopAutoSync();
+
+    if (supabaseClient && typeof supabaseClient.channel === 'function') {
+        realtimeChannel = supabaseClient
+            .channel('school-app-state-sync')
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'school_app_state', filter: `id=eq.${STATE_ID}` },
+                (payload) => {
+                    const nextPayload = payload?.new?.payload;
+                    if (nextPayload) {
+                        applyServerPayload(nextPayload, { notifyOnChange: true });
+                    }
+                }
+            )
+            .subscribe();
+    }
+
+    syncPollTimer = setInterval(async () => {
+        if (!currentProfile) return;
+        try {
+            const { data, error } = await supabaseClient
+                .from('school_app_state')
+                .select('payload')
+                .eq('id', STATE_ID)
+                .maybeSingle();
+            if (!error && data?.payload) {
+                applyServerPayload(data.payload, { notifyOnChange: true });
+            }
+        } catch (e) {
+            console.error('Polling sync error:', e);
+        }
+    }, 10000);
+}
+
+function stopAutoSync() {
+    if (realtimeChannel && supabaseClient) {
+        supabaseClient.removeChannel(realtimeChannel);
+        realtimeChannel = null;
+    }
+    if (syncPollTimer) {
+        clearInterval(syncPollTimer);
+        syncPollTimer = null;
     }
 }
 
@@ -81,6 +194,16 @@ async function saveAppState() {
             schedule: scheduleData
         };
 
+const payload = {
+            notes: notes,
+            tasks: tasks,
+            contacts: contacts,
+            schedule: scheduleData,
+            news: newsList,
+            parents: parentsList,
+            students: studentsList
+        };
+
         const { error } = await supabaseClient
             .from('school_app_state')
             .upsert({
@@ -91,11 +214,13 @@ async function saveAppState() {
 
         if (error) {
             console.error('Ошибка сохранения состояния:', error);
-            showToast('Ошибка сохранения на сервер');
+            showToast('Ошибка сохранения на сервер', 'error');
+            return;
         }
+        lastStateSignature = JSON.stringify(payload);
     } catch (e) {
         console.error('Ошибка saveAppState:', e);
-        showToast('Ошибка сохранения на сервер');
+        showToast('Ошибка сохранения на сервер', 'error');
     }
 }
 // ============ ДАННЫЕ ============
@@ -314,18 +439,20 @@ async function handleLogin() {
         document.body.classList.remove('on-login');
         document.querySelector('.bottom-nav').classList.add('visible');
 
-       // Подготавливаем кнопки главной под должность и открываем нужную панель
-        renderHomeRoleActions(profile.role);
-        enterRolePanel(profile.role);
-        showToast(`Добро пожаловать, ${profile.first_name}!`);
+        // Запускаем автосинхронизацию с сервером
+        startAutoSync();
 
-        // Спрашиваем про сохранение данных для входа
-        const saved = getSavedProfiles();
-        const alreadySaved = saved.some(p =>
-            p.last_name.toLowerCase() === profile.last_name.toLowerCase() &&
-            p.first_name.toLowerCase() === profile.first_name.toLowerCase()
-        );
-        if (!alreadySaved) {
+        // Открываем нужную панель
+        enterRolePanel(profile.role);
+        showToast(`Добро пожаловать, ${profile.first_name}!`, 'success');
+
+        // Спрашиваем про сохранение сессии на текущем устройстве
+        const savedSession = getSavedSession();
+        const sameSavedSession = savedSession &&
+            String(savedSession.last_name || '').toLowerCase() === String(profile.last_name || '').toLowerCase() &&
+            String(savedSession.first_name || '').toLowerCase() === String(profile.first_name || '').toLowerCase();
+
+        if (!sameSavedSession) {
             pendingProfileToSave = profile;
             document.getElementById('save-login-modal').classList.remove('hidden');
         }
@@ -354,9 +481,12 @@ function enterRolePanel(role) {
 }
 
 function logout() {
+    stopAutoSync();
     currentProfile = null;
     currentRole = null;
     pendingProfileToSave = null;
+    lastStateSignature = '';
+    clearSavedSession();
 
     // Скрываем шапку и нижнюю навигацию
     document.body.classList.add('on-login');
@@ -623,18 +753,18 @@ function formatDate(dateStr) {
     return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
 }
 
-function showToast(message) {
-    // Удаляем старые уведомления
+function showToast(message, type = 'success') {
     document.querySelectorAll('.toast').forEach(t => t.remove());
-    
+
     const toast = document.createElement('div');
-    toast.className = 'toast';
+    const normalizedType = type === 'error' ? 'toast-error' : 'toast-success';
+    toast.className = `toast ${normalizedType}`;
     toast.textContent = message;
     document.body.appendChild(toast);
-    
+
     setTimeout(() => {
         toast.remove();
-    }, 2000);
+    }, 2600);
 }
 
 // ============ ИНИЦИАЛИЗАЦИЯ ============
@@ -682,20 +812,22 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // Модалка сохранения данных входа
+    // Модалка сохранения сессии на текущем устройстве
     document.getElementById('save-login-yes').addEventListener('click', () => {
         if (pendingProfileToSave) {
             addSavedProfile(pendingProfileToSave);
+            saveSessionToDevice(pendingProfileToSave);
         }
         pendingProfileToSave = null;
         document.getElementById('save-login-modal').classList.add('hidden');
-        showToast('Данные для входа сохранены');
+        showToast('Сессия сохранена на этом устройстве', 'success');
     });
 
     document.getElementById('save-login-no').addEventListener('click', () => {
         pendingProfileToSave = null;
+        clearSavedSession();
         document.getElementById('save-login-modal').classList.add('hidden');
-        showToast('Данные не сохранены');
+        showToast('Сессия не сохранена на этом устройстве', 'error');
     });
 
     // Дропдаун сохранённых профилей при вводе фамилии или имени
