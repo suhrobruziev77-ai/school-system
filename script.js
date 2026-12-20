@@ -15,6 +15,28 @@ let currentRole = null;
 // ============ СЕССИЯ НА УСТРОЙСТВЕ (LOCALSTORAGE) ============
 const SAVED_PROFILES_KEY = 'school_saved_profiles';
 const SAVED_SESSION_KEY = 'school_saved_session';
+const ACTIVE_SECTION_KEY = 'school_active_section';
+
+function saveActiveSection(section) {
+    if (!section || section === 'login') return;
+    try {
+        localStorage.setItem(ACTIVE_SECTION_KEY, section);
+    } catch (e) {}
+}
+
+function getSavedActiveSection() {
+    try {
+        return localStorage.getItem(ACTIVE_SECTION_KEY) || '';
+    } catch (e) {
+        return '';
+    }
+}
+
+function clearSavedActiveSection() {
+    try {
+        localStorage.removeItem(ACTIVE_SECTION_KEY);
+    } catch (e) {}
+}
 let pendingProfileToSave = null;
 let realtimeChannel = null;
 let syncPollTimer = null;
@@ -286,6 +308,7 @@ function showSection(section) {
     }
     
     activeSection = section;
+    saveActiveSection(section);
     // Загружаем данные для секции
     if (section === 'schedule') renderSchedule('monday');
     if (section === 'notes') renderNotes();
@@ -350,6 +373,8 @@ function openRoleSection(section) {
 }
 
 function showHome() {
+    activeSection = 'home';
+    saveActiveSection('home');
     renderHomeRoleActions(currentRole);
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
     document.getElementById('home-screen').classList.add('active');
@@ -448,7 +473,7 @@ async function handleLogin() {
         // Запускаем автосинхронизацию с сервером
         startAutoSync();
 
-        // Открываем нужную панель
+        // Открываем нужную панель и запоминаем её
         enterRolePanel(profile.role);
         showToast(`Добро пожаловать, ${profile.first_name}!`, 'success');
 
@@ -476,10 +501,16 @@ function enterRolePanel(role) {
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
 
     if (role === 'director') {
+        activeSection = 'director';
+        saveActiveSection('director');
         document.getElementById('director-screen').classList.add('active');
     } else if (role === 'deputy') {
+        activeSection = 'deputy';
+        saveActiveSection('deputy');
         document.getElementById('deputy-screen').classList.add('active');
     } else if (role === 'teacher') {
+        activeSection = 'teacher';
+        saveActiveSection('teacher');
         document.getElementById('teacher-screen').classList.add('active');
     } else {
         showHome();
@@ -493,6 +524,7 @@ function logout() {
     pendingProfileToSave = null;
     lastStateSignature = '';
     clearSavedSession();
+    clearSavedActiveSection();
 
     // Скрываем шапку и нижнюю навигацию
     document.body.classList.add('on-login');
@@ -775,10 +807,8 @@ function showToast(message, type = 'success') {
 
 // ============ ИНИЦИАЛИЗАЦИЯ ============
 document.addEventListener('DOMContentLoaded', () => {
-    // Всегда стартуем с экрана входа
-    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
-    document.getElementById('login-screen').classList.add('active');
-    document.body.classList.add('on-login');    
+    // Пробуем восстановить сохранённую сессию и последний открытый экран
+    restoreSessionOnLoad();   
     // Кнопка трёх полосок — выпадающее меню с ролевыми чатами
     document.getElementById('menu-btn').addEventListener('click', (e) => {
         e.stopPropagation();
@@ -896,6 +926,72 @@ document.addEventListener('DOMContentLoaded', () => {
     renderTasks();
     renderContacts();
 });
+
+async function restoreSessionOnLoad() {
+    const savedSession = getSavedSession();
+    const savedSection = getSavedActiveSection();
+
+    // По умолчанию показываем логин, пока не подтвердим сессию
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById('login-screen').classList.add('active');
+    document.body.classList.add('on-login');
+
+    if (!savedSession || !savedSession.last_name || !savedSession.first_name) {
+        return;
+    }
+
+    try {
+        const { data, error } = await supabaseClient
+            .from('profiles')
+            .select('*');
+
+        if (error || !Array.isArray(data)) return;
+
+        const ln = String(savedSession.last_name).trim().toLowerCase();
+        const fn = String(savedSession.first_name).trim().toLowerCase();
+        const profile = data.find(p =>
+            String(p.last_name || '').trim().toLowerCase() === ln &&
+            String(p.first_name || '').trim().toLowerCase() === fn
+        );
+
+        if (!profile) return;
+
+        currentProfile = profile;
+        currentRole = profile.role;
+
+        const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель' };
+        const userRoleEl = document.getElementById('user-role');
+        if (userRoleEl) {
+            userRoleEl.textContent = `${profile.last_name} ${profile.first_name} • ${roleNames[profile.role] || profile.role}`;
+        }
+
+        await loadAppState();
+        renderHomeRoleActions(profile.role);
+        startAutoSync();
+
+        document.body.classList.remove('on-login');
+        document.querySelector('.bottom-nav')?.classList.add('visible');
+
+        const validSections = [
+            'home', 'schedule', 'notes', 'tasks', 'contacts',
+            'director', 'deputy', 'teacher', 'staff', 'my-profile', 'chat'
+        ];
+
+        if (savedSection && validSections.includes(savedSection)) {
+            if (['director', 'deputy', 'teacher'].includes(savedSection)) {
+                enterRolePanel(savedSection);
+            } else if (savedSection === 'home') {
+                showHome();
+            } else {
+                showSection(savedSection);
+            }
+        } else {
+            enterRolePanel(profile.role);
+        }
+    } catch (e) {
+        console.error('restoreSessionOnLoad error:', e);
+    }
+}
 
 function togglePasswordVisibility(event) {
     if (event) event.preventDefault();
