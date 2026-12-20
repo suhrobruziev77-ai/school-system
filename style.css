@@ -133,12 +133,9 @@ body.on-login .app-header {
     font-size: 0.95rem;
 }
 
-/* Выбор роли */
-.role-selection {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    margin-bottom: 30px;
+/* Кнопки конкретной должности на главной */
+.role-actions {
+    margin-bottom: 25px;
 }
 
 .role-card {

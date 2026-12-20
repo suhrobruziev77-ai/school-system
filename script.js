@@ -167,7 +167,59 @@ function showSection(section) {
     document.querySelector('.main-content').scrollTop = 0;
 }
 
+function renderHomeRoleActions(role = currentRole) {
+    const container = document.getElementById('role-actions');
+    if (!container) return;
+
+    const roleMenus = {
+        director: [
+            { icon: '👔', label: 'Панель директора', section: 'director' },
+            { icon: '📊', label: 'Отчеты', section: 'reports' },
+            { icon: '📄', label: 'Документы', section: 'documents' },
+            { icon: '👥', label: 'Персонал', section: 'staff' }
+        ],
+        deputy: [
+            { icon: '📋', label: 'Панель завуча', section: 'deputy' },
+            { icon: '📚', label: 'Уроки', section: 'lessons' },
+            { icon: '👨‍🏫', label: 'Учителя', section: 'teachers' },
+            { icon: '📊', label: 'Отчеты', section: 'reports' }
+        ],
+        teacher: [
+            { icon: '🎓', label: 'Панель учителя', section: 'teacher' },
+            { icon: '📝', label: 'Оценки', section: 'grades' },
+            { icon: '📚', label: 'Домашние задания', section: 'homework' },
+            { icon: '👥', label: 'Мой класс', section: 'class' }
+        ]
+    };
+
+    const items = roleMenus[role] || [];
+    if (items.length === 0) {
+        container.innerHTML = '';
+        return;
+    }
+
+    container.innerHTML = `
+        <div class="director-menu">
+            ${items.map(item => `
+                <button class="menu-item" onclick="openRoleSection('${item.section}')">
+                    <span>${item.icon}</span>
+                    <span>${item.label}</span>
+                </button>
+            `).join('')}
+        </div>
+    `;
+}
+
+function openRoleSection(section) {
+    if (['director', 'deputy', 'teacher'].includes(section)) {
+        enterRolePanel(section);
+        return;
+    }
+    showSection(section);
+}
+
 function showHome() {
+    renderHomeRoleActions(currentRole);
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
     document.getElementById('home-screen').classList.add('active');
     document.querySelectorAll('.nav-btn').forEach((btn, i) => {
@@ -262,7 +314,8 @@ async function handleLogin() {
         document.body.classList.remove('on-login');
         document.querySelector('.bottom-nav').classList.add('visible');
 
-        // Открываем нужную панель
+       // Подготавливаем кнопки главной под должность и открываем нужную панель
+        renderHomeRoleActions(profile.role);
         enterRolePanel(profile.role);
         showToast(`Добро пожаловать, ${profile.first_name}!`);
 
