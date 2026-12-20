@@ -1,6 +1,6 @@
 // ============ SUPABASE ============
 const SUPABASE_URL = 'https://jncrlvwoaddzjlfpkhob.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_KR6_NlpDB_--oqfb1YsR4g_8ohfDzCM';
+const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpuY3JsdndvYWRkempsZnBraG9iIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYzMTE3NDMsImV4cCI6MjExMTg4Nzc0M30.XLlQgahwjGTY3wzlBs1fLaG-HeofJXs0M_5TFlQOG90';
 const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
     auth: {
         persistSession: false,
@@ -53,7 +53,7 @@ async function loadAppState() {
             .from('school_app_state')
             .select('payload')
             .eq('id', STATE_ID)
-            .single();
+            .maybeSingle();
 
         if (error) {
             console.error('Ошибка загрузки состояния:', error);
@@ -195,37 +195,51 @@ async function handleLogin() {
     btn.disabled = true;
     btn.textContent = 'Проверка...';
 
-        // Очищаем поля после чтения и снова ставим readonly до следующего фокуса
-       ['login-lastname', 'login-firstname', 'login-password'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.value = '';
-    });
-
-    try {
-        // Ищем профиль по фамилии и имени (без учёта регистра)
+        try {
+        // Ищем профиль по фамилии и имени
         const { data, error } = await supabaseClient
             .from('profiles')
-            .select('*')
-            .ilike('last_name', lastName)
-            .ilike('first_name', firstName);
+            .select('*');
 
         if (error) {
             console.error('Ошибка запроса:', error);
-            errorEl.textContent = 'Ошибка подключения к серверу';
+            errorEl.textContent = `Ошибка БД: ${error.message || error.code || 'проверьте RLS и ключ'}`;
             return;
         }
+
+        ['login-lastname', 'login-firstname', 'login-password'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.value = '';
+        });
 
         if (!data || data.length === 0) {
             errorEl.textContent = 'Пользователь не найден';
             return;
         }
 
-        // Сверяем пароль
-        const profile = data.find(p => String(p.password) === String(password));
+        // Ищем по фамилии и имени (без учёта регистра) + сверяем пароль
+        const ln = lastName.toLowerCase().trim();
+        const fn = firstName.toLowerCase().trim();
+        const profile = data.find(p =>
+            String(p.last_name || '').toLowerCase().trim() === ln &&
+            String(p.first_name || '').toLowerCase().trim() === fn &&
+            String(p.password) === String(password)
+        );
+
         if (!profile) {
-            errorEl.textContent = 'Неверный пароль';
+            // Проверим — есть ли совпадение по имени/фамилии, но не по паролю
+            const byName = data.find(p =>
+                String(p.last_name || '').toLowerCase().trim() === ln &&
+                String(p.first_name || '').toLowerCase().trim() === fn
+            );
+            if (byName) {
+                errorEl.textContent = 'Неверный пароль';
+            } else {
+                errorEl.textContent = 'Пользователь не найден';
+            }
             return;
         }
+         
 
         // Успешный вход
         currentProfile = profile;
@@ -234,8 +248,12 @@ async function handleLogin() {
         // Обновляем UI        const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель' };
         document.getElementById('user-role').textContent = `${profile.last_name} ${profile.first_name} • ${roleNames[profile.role] || profile.role}`;
 
-                     // Загружаем данные с сервера
-        await loadAppState();
+        // Загружаем данные с сервера (не блокируем вход, если не удалось)
+        try {
+            await loadAppState();
+        } catch (e) {
+            console.error('loadAppState error:', e);
+        }
         renderNotes();
         renderTasks();
         renderContacts();
@@ -249,8 +267,6 @@ async function handleLogin() {
         showToast(`Добро пожаловать, ${profile.first_name}!`);
 
         // Спрашиваем про сохранение данных для входа
-        // Показываем окно ВСЕГДА, если профиль ещё не сохранён на этом устройстве
-        // (или если ранее нажали "Нет")
         const saved = getSavedProfiles();
         const alreadySaved = saved.some(p =>
             p.last_name.toLowerCase() === profile.last_name.toLowerCase() &&
@@ -261,9 +277,9 @@ async function handleLogin() {
             document.getElementById('save-login-modal').classList.remove('hidden');
         }
 
-    } catch (err) {
-        console.error(err);
-        errorEl.textContent = 'Ошибка сервера';
+            } catch (err) {
+        console.error('LOGIN ERROR:', err);
+        errorEl.textContent = 'Ошибка: ' + (err?.message || JSON.stringify(err));
     } finally {
         btn.disabled = false;
         btn.textContent = 'Войти';

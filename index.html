@@ -110,7 +110,7 @@
                         <button class="day-tab" data-day="wednesday">Ср</button>
                         <button class="day-tab" data-day="thursday">Чт</button>
                         <button class="day-tab" data-day="friday">Пт</button>
-                    </div>а
+                    </div>
                     <div id="schedule-list" class="schedule-list">
                         <!-- Заполняется через JS -->
                     </div>
@@ -320,7 +320,16 @@
     </div>
 
     <!-- Supabase SDK (CDN, без сборки) -->
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+        <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
     <script src="script.js"></script>
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js').catch((err) => {
+                    console.error('SW register failed:', err);
+                });
+            });
+        }
+    </script>
 </body>
 </html>
