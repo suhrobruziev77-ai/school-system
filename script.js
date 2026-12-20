@@ -245,9 +245,9 @@ async function handleLogin() {
         currentProfile = profile;
         currentRole = profile.role;
 
-        // Обновляем UI        const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель' };
+// Обновляем UI
+        const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель' };
         document.getElementById('user-role').textContent = `${profile.last_name} ${profile.first_name} • ${roleNames[profile.role] || profile.role}`;
-
         // Загружаем данные с сервера (не блокируем вход, если не удалось)
         try {
             await loadAppState();
