@@ -16,6 +16,48 @@ let currentRole = null;
 const SAVED_PROFILES_KEY = 'school_saved_profiles';
 const SAVED_SESSION_KEY = 'school_saved_session';
 const ACTIVE_SECTION_KEY = 'school_active_section';
+const SESSION_DECLINED_KEY = 'school_session_declined_users';
+
+function makeUserKey(profile) {
+    const ln = String(profile?.last_name || '').trim().toLowerCase();
+    const fn = String(profile?.first_name || '').trim().toLowerCase();
+    return `${ln}::${fn}`;
+}
+
+function isSessionAcceptedForUser(profile) {
+    const key = makeUserKey(profile);
+    if (!key || key === '::') return false;
+
+    const savedSession = getSavedSession();
+    if (savedSession && makeUserKey(savedSession) === key) {
+        return true;
+    }
+
+    const savedProfiles = getSavedProfiles();
+    return Array.isArray(savedProfiles) && savedProfiles.some(p => makeUserKey(p) === key);
+}
+
+function markUserSessionDeclined(profile) {
+    const key = makeUserKey(profile);
+    if (!key || key === '::') return;
+    try {
+        const list = JSON.parse(localStorage.getItem(SESSION_DECLINED_KEY) || '[]');
+        if (!list.includes(key)) {
+            list.push(key);
+            localStorage.setItem(SESSION_DECLINED_KEY, JSON.stringify(list));
+        }
+    } catch (e) {}
+}
+
+function clearUserSessionDeclined(profile) {
+    const key = makeUserKey(profile);
+    if (!key || key === '::') return;
+    try {
+        const list = JSON.parse(localStorage.getItem(SESSION_DECLINED_KEY) || '[]');
+        const next = list.filter(item => item !== key);
+        localStorage.setItem(SESSION_DECLINED_KEY, JSON.stringify(next));
+    } catch (e) {}
+}
 
 function saveActiveSection(section) {
     if (!section || section === 'login') return;
@@ -477,13 +519,8 @@ async function handleLogin() {
         enterRolePanel(profile.role);
         showToast(`Добро пожаловать, ${profile.first_name}!`, 'success');
 
-        // Спрашиваем про сохранение сессии на текущем устройстве
-        const savedSession = getSavedSession();
-        const sameSavedSession = savedSession &&
-            String(savedSession.last_name || '').toLowerCase() === String(profile.last_name || '').toLowerCase() &&
-            String(savedSession.first_name || '').toLowerCase() === String(profile.first_name || '').toLowerCase();
-
-        if (!sameSavedSession) {
+        // Показываем модалку только если сессия ещё не сохранена для этого пользователя
+        if (!isSessionAcceptedForUser(profile)) {
             pendingProfileToSave = profile;
             document.getElementById('save-login-modal').classList.remove('hidden');
         }
@@ -523,7 +560,6 @@ function logout() {
     currentRole = null;
     pendingProfileToSave = null;
     lastStateSignature = '';
-    clearSavedSession();
     clearSavedActiveSection();
 
     // Скрываем шапку и нижнюю навигацию
@@ -848,9 +884,10 @@ document.addEventListener('DOMContentLoaded', () => {
         togglePasswordVisibility(e);
     });
 
-    // Модалка сохранения сессии на текущем устройстве
+   // Модалка сохранения сессии на текущем устройстве
     document.getElementById('save-login-yes').addEventListener('click', () => {
         if (pendingProfileToSave) {
+            clearUserSessionDeclined(pendingProfileToSave);
             addSavedProfile(pendingProfileToSave);
             saveSessionToDevice(pendingProfileToSave);
         }
@@ -860,8 +897,13 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     document.getElementById('save-login-no').addEventListener('click', () => {
+        if (pendingProfileToSave) {
+            markUserSessionDeclined(pendingProfileToSave);
+            if (makeUserKey(getSavedSession()) === makeUserKey(pendingProfileToSave)) {
+                clearSavedSession();
+            }
+        }
         pendingProfileToSave = null;
-        clearSavedSession();
         document.getElementById('save-login-modal').classList.add('hidden');
         showToast('Сессия не сохранена на этом устройстве', 'error');
     });
