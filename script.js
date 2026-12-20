@@ -901,4 +901,4 @@ window.handleLogin = handleLogin;
 window.logout = logout;
 window.showSection = showSection;
 window.showHome = showHome;
-window.togglePasswordVisibility = togglePasswordVisibility;
+window.togglePasswordVisibility = window.togglePasswordVisibility || togglePasswordVisibility;
