@@ -382,7 +382,7 @@ function renderHomeRoleActions(role = currentRole) {
         ],
         teacher: [
             { icon: '🎓', label: 'Панель учителя', section: 'teacher' },
-            { icon: '📝', label: 'Оценки', section: 'grades' },
+            { icon: '📝', label: 'Журналы', section: 'grades' },
             { icon: '📚', label: 'Домашние задания', section: 'homework' },
             { icon: '👥', label: 'Мой класс', section: 'class' }
         ]
