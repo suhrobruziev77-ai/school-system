@@ -799,17 +799,11 @@ document.addEventListener('DOMContentLoaded', () => {
     // Привязка кнопки входа через addEventListener (надёжнее, чем onclick)
     document.getElementById('login-btn').addEventListener('click', handleLogin);
 
-    // Кнопка-глазок для пароля
-    document.getElementById('toggle-password').addEventListener('click', () => {
-        const pw = document.getElementById('login-password');
-        const btn = document.getElementById('toggle-password');
-        if (pw.type === 'password') {
-            pw.type = 'text';
-            btn.classList.add('revealed');
-        } else {
-            pw.type = 'password';
-            btn.classList.remove('revealed');
-        }
+    // Кнопка-глазок для пароля (делегирование + прямой вызов)
+    document.addEventListener('click', (e) => {
+        const btn = e.target.closest('#toggle-password');
+        if (!btn) return;
+        togglePasswordVisibility(e);
     });
 
     // Модалка сохранения сессии на текущем устройстве
@@ -891,8 +885,20 @@ document.addEventListener('DOMContentLoaded', () => {
     renderContacts();
 });
 
+function togglePasswordVisibility(event) {
+    if (event) event.preventDefault();
+    const pw = document.getElementById('login-password');
+    const btn = document.getElementById('toggle-password');
+    if (!pw || !btn) return;
+
+    const reveal = pw.type === 'password';
+    pw.type = reveal ? 'text' : 'password';
+    btn.classList.toggle('revealed', reveal);
+}
+
 // Явно пробрасываем функции в window, чтобы onclick тоже работал
 window.handleLogin = handleLogin;
 window.logout = logout;
 window.showSection = showSection;
 window.showHome = showHome;
+window.togglePasswordVisibility = togglePasswordVisibility;
