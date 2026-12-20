@@ -57,16 +57,26 @@ function setSavedProfiles(list) {
 }
 
 function addSavedProfile(profile) {
+    if (!profile) return;
+
+    const pLast = String(profile.last_name || '').trim();
+    const pFirst = String(profile.first_name || '').trim();
+    const pLastLower = pLast.toLowerCase();
+    const pFirstLower = pFirst.toLowerCase();
+
     const list = getSavedProfiles();
-    const filtered = list.filter(p =>
-        !(p.last_name.toLowerCase() === profile.last_name.toLowerCase() &&
-          p.first_name.toLowerCase() === profile.first_name.toLowerCase())
-    );
+    const filtered = (Array.isArray(list) ? list : []).filter(p => {
+        if (!p || typeof p !== 'object') return false;
+        const last = String(p.last_name || '').trim().toLowerCase();
+        const first = String(p.first_name || '').trim().toLowerCase();
+        return !(last === pLastLower && first === pFirstLower);
+    });
+
     filtered.unshift({
-        last_name: profile.last_name,
-        first_name: profile.first_name,
-        password: profile.password,
-        role: profile.role
+        last_name: pLast,
+        first_name: pFirst,
+        password: profile.password || '',
+        role: profile.role || ''
     });
     setSavedProfiles(filtered);
 }
