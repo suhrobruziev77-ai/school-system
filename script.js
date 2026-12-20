@@ -1,6 +1,6 @@
 // ============ SUPABASE ============
-const SUPABASE_URL = 'https://jncrlvwoaddzjlfpkhob.supabase.co';
-const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpuY3JsdndvYWRkempsZnBraG9iIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYzMTE3NDMsImV4cCI6MjExMTg4Nzc0M30.XLlQgahwjGTY3wzlBs1fLaG-HeofJXs0M_5TFlQOG90';
+const SUPABASE_URL = 'https://salobwfewojzuzueccih.supabase.co';
+const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNhbG9id2Zld29qenV6dWVjY2loIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc3ODE0MzIsImV4cCI6MjExMzM1NzQzMn0.ed0ZVv9V94u-qqLNkEK-lBJmIng8GecmSizYWN8D6po';
 const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
     auth: {
         persistSession: false,
@@ -1260,6 +1260,7 @@ async function createTeacherProfile() {
     const role = roleByPosition[position] || 'teacher';
 
     const payload = {
+        id: (crypto && crypto.randomUUID) ? crypto.randomUUID() : ('prof-' + Date.now()),
         last_name,
         first_name,
         phone,
