@@ -105,26 +105,26 @@ function getAllowedKeysForRole(role) {
     return ['notes', 'tasks', 'contacts', 'schedule', 'news'];
 }
 
-function applyServerPayload(payload, { notifyOnChange = true } = {}) {
+function applyServerPayload(serverPayload, { notifyOnChange = true } = {}) {
+    if (!serverPayload || typeof serverPayload !== 'object') return;
     const role = currentRole || 'teacher';
     const allowed = getAllowedKeysForRole(role);
     const filtered = {};
     allowed.forEach((k) => {
-        if (payload[k] !== undefined) filtered[k] = payload[k];
+        if (serverPayload[k] !== undefined) filtered[k] = serverPayload[k];
     });
 
     const signature = JSON.stringify(filtered);
     const changed = lastStateSignature && signature !== lastStateSignature;
     lastStateSignature = signature;
 
-    if (allowed.includes('notes')) notes = Array.isArray(payload.notes) ? payload.notes : [];
-    if (allowed.includes('tasks')) tasks = Array.isArray(payload.tasks) ? payload.tasks : [];
-    if (allowed.includes('contacts')) contacts = Array.isArray(payload.contacts) ? payload.contacts : [];
-    if (allowed.includes('schedule') && payload.schedule) scheduleData = payload.schedule;
-    if (allowed.includes('news')) newsList = Array.isArray(payload.news) ? payload.news : [];
-    if (allowed.includes('parents')) parentsList = Array.isArray(payload.parents) ? payload.parents : [];
-    if (allowed.includes('students')) studentsList = Array.isArray(payload.students) ? payload.students : [];
-
+if (allowed.includes('notes')) notes = Array.isArray(serverPayload.notes) ? serverPayload.notes : [];
+    if (allowed.includes('tasks')) tasks = Array.isArray(serverPayload.tasks) ? serverPayload.tasks : [];
+    if (allowed.includes('contacts')) contacts = Array.isArray(serverPayload.contacts) ? serverPayload.contacts : [];
+    if (allowed.includes('schedule') && serverPayload.schedule) scheduleData = serverPayload.schedule;
+    if (allowed.includes('news')) newsList = Array.isArray(serverPayload.news) ? serverPayload.news : [];
+    if (allowed.includes('parents')) parentsList = Array.isArray(serverPayload.parents) ? serverPayload.parents : [];
+    if (allowed.includes('students')) studentsList = Array.isArray(serverPayload.students) ? serverPayload.students : [];
     renderNotes();
     renderTasks();
     renderContacts();
@@ -188,13 +188,6 @@ function stopAutoSync() {
 async function saveAppState() {
     try {
         const payload = {
-            notes: notes,
-            tasks: tasks,
-            contacts: contacts,
-            schedule: scheduleData
-        };
-
-const payload = {
             notes: notes,
             tasks: tasks,
             contacts: contacts,
