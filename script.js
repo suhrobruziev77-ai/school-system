@@ -369,22 +369,23 @@ function renderHomeRoleActions(role = currentRole) {
 
     const roleMenus = {
         director: [
-            { icon: '👔', label: 'Панель директора', section: 'director' },
             { icon: '📊', label: 'Отчеты', section: 'reports' },
             { icon: '📄', label: 'Документы', section: 'documents' },
             { icon: '👥', label: 'Персонал', section: 'staff' }
         ],
         deputy: [
-            { icon: '📋', label: 'Панель завуча', section: 'deputy' },
             { icon: '📚', label: 'Уроки', section: 'lessons' },
             { icon: '👨‍🏫', label: 'Учителя', section: 'teachers' },
             { icon: '📊', label: 'Отчеты', section: 'reports' }
         ],
         teacher: [
-            { icon: '🎓', label: 'Панель учителя', section: 'teacher' },
             { icon: '📝', label: 'Журналы', section: 'grades' },
             { icon: '📚', label: 'Домашние задания', section: 'homework' },
             { icon: '👥', label: 'Мой класс', section: 'class' }
+        ],
+        staff: [
+            { icon: '📋', label: 'Задачи', section: 'tasks' },
+            { icon: '📞', label: 'Контакты', section: 'contacts' }
         ]
     };
 
@@ -496,7 +497,7 @@ async function handleLogin() {
         currentRole = profile.role;
 
 // Обновляем UI
-        const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель' };
+        const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель', staff: 'Техперсонал' };
         document.getElementById('user-role').textContent = `${profile.last_name} ${profile.first_name} • ${roleNames[profile.role] || profile.role}`;
         // Загружаем данные с сервера (не блокируем вход, если не удалось)
         try {
@@ -1037,7 +1038,7 @@ async function restoreSessionOnLoad() {
         currentProfile = profile;
         currentRole = profile.role;
 
-        const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель' };
+        const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель', staff: 'Техперсонал' };
         const userRoleEl = document.getElementById('user-role');
         if (userRoleEl) {
             userRoleEl.textContent = `${profile.last_name} ${profile.first_name} • ${roleNames[profile.role] || profile.role}`;
@@ -1105,7 +1106,7 @@ function openProfileDrawer() {
         showToast('Сначала войдите в систему', 'error');
         return;
     }
-    const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель' };
+    const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель', staff: 'Техперсонал' };
     document.getElementById('drawer-user-summary').textContent =
         `${currentProfile.last_name} ${currentProfile.first_name} • ${roleNames[currentProfile.role] || currentProfile.role}`;
     document.getElementById('profile-drawer-backdrop').classList.remove('hidden');
@@ -1125,7 +1126,7 @@ function openMyProfileSection() {
 function renderMyProfile() {
     const el = document.getElementById('my-profile-card');
     if (!el || !currentProfile) return;
-    const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель' };
+    const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель', staff: 'Техперсонал' };
     el.innerHTML = `
         <p><strong>Фамилия:</strong> ${escapeHtml(currentProfile.last_name || '')}</p>
         <p><strong>Имя:</strong> ${escapeHtml(currentProfile.first_name || '')}</p>
