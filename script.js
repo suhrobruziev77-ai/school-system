@@ -285,11 +285,14 @@ function showSection(section) {
         navBtns[sectionMap[section]].classList.add('active');
     }
     
+    activeSection = section;
     // Загружаем данные для секции
     if (section === 'schedule') renderSchedule('monday');
     if (section === 'notes') renderNotes();
     if (section === 'tasks') renderTasks();
     if (section === 'contacts') renderContacts();
+    if (section === 'staff') loadAndRenderStaff();
+    if (section === 'my-profile') renderMyProfile();
     
     // Прокрутка вверх
     document.querySelector('.main-content').scrollTop = 0;
@@ -776,21 +779,27 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
     document.getElementById('login-screen').classList.add('active');
     document.body.classList.add('on-login');    
-    // Кнопка меню
-    document.getElementById('menu-btn').addEventListener('click', () => {
-        showToast('Меню в разработке');
+    // Кнопка трёх полосок — выпадающее меню с ролевыми чатами
+    document.getElementById('menu-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeProfileDrawer();
+        renderHamburgerMenuByRole();
+        document.getElementById('hamburger-menu').classList.toggle('hidden');
     });
-    
-        // Кнопка профиля — выход
-    document.getElementById('profile-btn').addEventListener('click', () => {
-        if (currentProfile) {
-            const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель' };
-            showToast(`${currentProfile.last_name} ${currentProfile.first_name} • ${roleNames[currentProfile.role]}`);
-            setTimeout(() => {
-                if (confirm('Выйти из аккаунта?')) logout();
-            }, 1500);
-        } else {
-            showToast('Вы не вошли');
+
+    // Кнопка профиля — правая выдвижная панель
+    document.getElementById('profile-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        document.getElementById('hamburger-menu').classList.add('hidden');
+        openProfileDrawer();
+    });
+
+    // Закрытие выпадающего меню при клике вне
+    document.addEventListener('click', (e) => {
+        const menu = document.getElementById('hamburger-menu');
+        const btn = document.getElementById('menu-btn');
+        if (menu && !menu.contains(e.target) && e.target !== btn) {
+            menu.classList.add('hidden');
         }
     });
     
@@ -905,3 +914,292 @@ window.logout = logout;
 window.showSection = showSection;
 window.showHome = showHome;
 window.togglePasswordVisibility = window.togglePasswordVisibility || togglePasswordVisibility;
+
+// ============ ПАНЕЛЬ ПРОФИЛЯ И МЕНЮ ОБРАЩЕНИЙ ============
+let currentChatChannel = 'director';
+let chatThreads = {
+    to_director: [],
+    to_deputy: [],
+    to_teachers: [],
+    complaints: [],
+    other: []
+};
+let staffProfiles = [];
+
+function openProfileDrawer() {
+    if (!currentProfile) {
+        showToast('Сначала войдите в систему', 'error');
+        return;
+    }
+    const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель' };
+    document.getElementById('drawer-user-summary').textContent =
+        `${currentProfile.last_name} ${currentProfile.first_name} • ${roleNames[currentProfile.role] || currentProfile.role}`;
+    document.getElementById('profile-drawer-backdrop').classList.remove('hidden');
+    document.getElementById('profile-drawer').classList.add('open');
+}
+
+function closeProfileDrawer() {
+    document.getElementById('profile-drawer-backdrop').classList.add('hidden');
+    document.getElementById('profile-drawer').classList.remove('open');
+}
+
+function openMyProfileSection() {
+    closeProfileDrawer();
+    showSection('my-profile');
+}
+
+function renderMyProfile() {
+    const el = document.getElementById('my-profile-card');
+    if (!el || !currentProfile) return;
+    const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель' };
+    el.innerHTML = `
+        <p><strong>Фамилия:</strong> ${escapeHtml(currentProfile.last_name || '')}</p>
+        <p><strong>Имя:</strong> ${escapeHtml(currentProfile.first_name || '')}</p>
+        <p><strong>Должность:</strong> ${escapeHtml(currentProfile.position || roleNames[currentProfile.role] || currentProfile.role)}</p>
+        <p><strong>Телефон:</strong> ${escapeHtml(currentProfile.phone || 'Не указан')}</p>
+    `;
+}
+
+async function forceSyncNow() {
+    closeProfileDrawer();
+    await loadAppState();
+    if (activeSection === 'staff') await loadAndRenderStaff();
+    showToast('Синхронизация выполнена', 'success');
+}
+
+function renderHamburgerMenuByRole() {
+    const container = document.getElementById('role-appeals-container');
+    if (!container) return;
+
+    const role = currentRole || 'teacher';
+    const buttons = [];
+
+    if (role === 'teacher') {
+        buttons.push({ channel: 'to_director', label: 'Обращение к директору' });
+        buttons.push({ channel: 'to_deputy', label: 'Обращение к завучу' });
+    } else if (role === 'deputy') {
+        buttons.push({ channel: 'to_director', label: 'Обращение к директору' });
+        buttons.push({ channel: 'to_teachers', label: 'Обращение к учителям' });
+    } else if (role === 'director') {
+        buttons.push({ channel: 'to_deputy', label: 'Обращение к завучам' });
+        buttons.push({ channel: 'to_teachers', label: 'Обращение к учителям' });
+    }
+
+    container.innerHTML = buttons.map(b => `
+        <button type="button" class="dropdown-item" onclick="openChatChannel('${b.channel}', '${b.label}')">
+            <span>💬</span>
+            <span>${b.label}</span>
+        </button>
+    `).join('');
+}
+
+function openMenuSection(kind) {
+    document.getElementById('hamburger-menu').classList.add('hidden');
+    if (kind === 'complaints') {
+        openChatChannel('complaints', 'Жалобы');
+    } else {
+        openChatChannel('other', 'Прочее');
+    }
+}
+
+function openChatChannel(channel, title) {
+    document.getElementById('hamburger-menu').classList.add('hidden');
+    currentChatChannel = channel;
+    document.getElementById('chat-title').textContent = `💬 ${title}`;
+    renderChatMessages();
+    showSection('chat');
+}
+
+function renderChatMessages() {
+    const list = document.getElementById('chat-messages');
+    if (!list) return;
+    const items = chatThreads[currentChatChannel] || [];
+    if (items.length === 0) {
+        list.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:16px;">Сообщений пока нет</p>';
+        return;
+    }
+    list.innerHTML = items.map(m => `
+        <div class="chat-bubble">
+            <div class="chat-meta">${escapeHtml(m.author || 'Сотрудник')} • ${escapeHtml(m.date || '')}</div>
+            <div>${escapeHtml(m.text || '')}</div>
+        </div>
+    `).join('');
+}
+
+async function sendChatMessage() {
+    const input = document.getElementById('chat-input');
+    const text = input.value.trim();
+    if (!text) {
+        showToast('Введите сообщение', 'error');
+        return;
+    }
+    if (!chatThreads[currentChatChannel]) chatThreads[currentChatChannel] = [];
+    chatThreads[currentChatChannel].push({
+        id: 'msg-' + Date.now(),
+        text,
+        author: currentProfile ? `${currentProfile.last_name} ${currentProfile.first_name}` : 'Пользователь',
+        date: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+    });
+    input.value = '';
+    renderChatMessages();
+    await saveAppState();
+    showToast('Сообщение отправлено', 'success');
+}
+
+// ============ РАЗДЕЛ «ПЕРСОНАЛ» ============
+async function loadAndRenderStaff() {
+    try {
+        const { data, error } = await supabaseClient
+            .from('profiles')
+            .select('*');
+        if (error) {
+            showToast('Не удалось загрузить персонал', 'error');
+            return;
+        }
+        // Исключаем самого директора из списка
+        staffProfiles = (data || []).filter(p => p.role !== 'director');
+        renderStaffList();
+    } catch (e) {
+        console.error('loadAndRenderStaff:', e);
+        showToast('Ошибка загрузки персонала', 'error');
+    }
+}
+
+function renderStaffList() {
+    const list = document.getElementById('staff-list');
+    if (!list) return;
+    const q = (document.getElementById('staff-search')?.value || '').trim().toLowerCase();
+
+    const filtered = staffProfiles.filter(p => {
+        const haystack = [
+            p.first_name,
+            p.last_name,
+            p.phone,
+            p.role,
+            p.position
+        ].map(v => String(v || '').toLowerCase()).join(' ');
+        return !q || haystack.includes(q);
+    });
+
+    if (filtered.length === 0) {
+        list.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:16px;">Сотрудники не найдены</p>';
+        return;
+    }
+
+    list.innerHTML = filtered.map(p => `
+        <div class="contact-item">
+            <div class="contact-avatar">${escapeHtml((p.last_name || p.first_name || '?').charAt(0).toUpperCase())}</div>
+            <div class="contact-info">
+                <h4>${escapeHtml(`${p.last_name || ''} ${p.first_name || ''}`.trim())}</h4>
+                <p>${escapeHtml(p.position || p.role || '')} ${p.phone ? '• ' + escapeHtml(p.phone) : ''}</p>
+            </div>
+            <div class="staff-card-actions">
+                <button type="button" class="back-btn" onclick="startEditStaff('${escapeHtml(String(p.id))}')">✏️</button>
+            </div>
+        </div>
+    `).join('');
+}
+
+function toggleAddTeacherForm(forceState) {
+    const form = document.getElementById('add-teacher-form');
+    if (!form) return;
+    const nextHidden = typeof forceState === 'boolean' ? !forceState : !form.classList.contains('hidden');
+    form.classList.toggle('hidden', nextHidden);
+    document.getElementById('staff-edit-form')?.classList.add('hidden');
+}
+
+async function createTeacherProfile() {
+    const last_name = document.getElementById('new-teacher-lastname').value.trim();
+    const first_name = document.getElementById('new-teacher-firstname').value.trim();
+    const phone = document.getElementById('new-teacher-phone').value.trim();
+    const position = document.getElementById('new-teacher-position').value.trim() || 'Учитель';
+    const password = document.getElementById('new-teacher-password').value.trim();
+
+    if (!last_name || !first_name || !password) {
+        showToast('Заполните фамилию, имя и пароль', 'error');
+        return;
+    }
+
+    const { error } = await supabaseClient.from('profiles').insert({
+        last_name,
+        first_name,
+        phone,
+        position,
+        role: 'teacher',
+        password
+    });
+
+    if (error) {
+        console.error('createTeacherProfile:', error);
+        showToast('Ошибка добавления учителя', 'error');
+        return;
+    }
+
+    ['new-teacher-lastname', 'new-teacher-firstname', 'new-teacher-phone', 'new-teacher-position', 'new-teacher-password']
+        .forEach(id => { document.getElementById(id).value = ''; });
+    toggleAddTeacherForm(false);
+    await loadAndRenderStaff();
+    showToast('Учитель добавлен', 'success');
+}
+
+function startEditStaff(id) {
+    const p = staffProfiles.find(item => String(item.id) === String(id));
+    if (!p) return;
+    document.getElementById('add-teacher-form')?.classList.add('hidden');
+    const form = document.getElementById('staff-edit-form');
+    form.classList.remove('hidden');
+
+    document.getElementById('edit-staff-id').value = p.id;
+    document.getElementById('edit-staff-lastname').value = p.last_name || '';
+    document.getElementById('edit-staff-firstname').value = p.first_name || '';
+    document.getElementById('edit-staff-phone').value = p.phone || '';
+    document.getElementById('edit-staff-role').value = p.role || 'teacher';
+    document.getElementById('edit-staff-position').value = p.position || '';
+}
+
+function cancelStaffEdit() {
+    document.getElementById('staff-edit-form')?.classList.add('hidden');
+}
+
+async function saveStaffEdit() {
+    const id = document.getElementById('edit-staff-id').value;
+    const last_name = document.getElementById('edit-staff-lastname').value.trim();
+    const first_name = document.getElementById('edit-staff-firstname').value.trim();
+    const phone = document.getElementById('edit-staff-phone').value.trim();
+    const role = document.getElementById('edit-staff-role').value.trim() || 'teacher';
+    const position = document.getElementById('edit-staff-position').value.trim();
+
+    if (!last_name || !first_name) {
+        showToast('Фамилия и имя обязательны', 'error');
+        return;
+    }
+
+    const { error } = await supabaseClient
+        .from('profiles')
+        .update({ last_name, first_name, phone, role, position })
+        .eq('id', id);
+
+    if (error) {
+        console.error('saveStaffEdit:', error);
+        showToast('Ошибка обновления профиля', 'error');
+        return;
+    }
+
+    cancelStaffEdit();
+    await loadAndRenderStaff();
+    showToast('Данные сотрудника обновлены', 'success');
+}
+
+window.openProfileDrawer = openProfileDrawer;
+window.closeProfileDrawer = closeProfileDrawer;
+window.openMyProfileSection = openMyProfileSection;
+window.forceSyncNow = forceSyncNow;
+window.openMenuSection = openMenuSection;
+window.openChatChannel = openChatChannel;
+window.sendChatMessage = sendChatMessage;
+window.renderStaffList = renderStaffList;
+window.toggleAddTeacherForm = toggleAddTeacherForm;
+window.createTeacherProfile = createTeacherProfile;
+window.startEditStaff = startEditStaff;
+window.cancelStaffEdit = cancelStaffEdit;
+window.saveStaffEdit = saveStaffEdit;

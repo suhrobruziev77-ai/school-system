@@ -874,6 +874,168 @@ body.on-login .app-header {
     padding: 12px;
 }
 
+/* Выпадающее меню по трём полоскам */
+.hamburger-dropdown {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 20px;
+    width: 270px;
+    background: var(--card-bg);
+    color: var(--text-primary);
+    border-radius: 14px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.2);
+    padding: 8px;
+    z-index: 300;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.hamburger-dropdown.hidden {
+    display: none;
+}
+
+.dropdown-item {
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    padding: 11px 12px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.92rem;
+    text-align: left;
+    cursor: pointer;
+}
+
+.dropdown-item:hover {
+    background: var(--bg-color);
+}
+
+/* Правая панель профиля */
+.drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.45);
+    z-index: 900;
+}
+
+.drawer-backdrop.hidden {
+    display: none;
+}
+
+.profile-drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    width: min(320px, 86vw);
+    height: 100vh;
+    background: var(--card-bg);
+    box-shadow: -8px 0 28px rgba(0, 0, 0, 0.2);
+    z-index: 950;
+    transform: translateX(100%);
+    transition: transform 0.25s ease;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.profile-drawer.open {
+    transform: translateX(0);
+}
+
+.drawer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.drawer-close {
+    border: none;
+    background: var(--bg-color);
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    cursor: pointer;
+    font-size: 1rem;
+}
+
+.drawer-user-summary {
+    background: var(--bg-color);
+    padding: 12px;
+    border-radius: 12px;
+    font-size: 0.9rem;
+    color: var(--text-secondary);
+}
+
+.drawer-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.drawer-btn {
+    border: none;
+    background: var(--bg-color);
+    color: var(--text-primary);
+    padding: 13px 14px;
+    border-radius: 12px;
+    font-size: 0.95rem;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    text-align: left;
+}
+
+.drawer-btn.danger {
+    background: #FEE2E2;
+    color: #B91C1C;
+    font-weight: 600;
+}
+
+/* Чат обращений и раздел Персонал */
+.chat-messages {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.chat-bubble {
+    background: var(--card-bg);
+    border-radius: 12px;
+    padding: 12px 14px;
+    box-shadow: var(--shadow);
+}
+
+.chat-meta {
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+    margin-bottom: 4px;
+}
+
+.staff-toolbar {
+    margin-bottom: 12px;
+}
+
+.search-input {
+    width: 100%;
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1px solid var(--border-color);
+    background: var(--card-bg);
+    font-size: 0.92rem;
+}
+
+.staff-card-actions {
+    display: flex;
+    gap: 6px;
+}
+
 /* Уведомления строго от сайта */
 .toast {
     position: fixed;

@@ -14,11 +14,52 @@
             <div class="header-content">
                 <h1 id="header-title">📚 Школьный помощник</h1>
                 <div class="header-actions">
-                    <button id="menu-btn" class="icon-btn">☰</button>
-                    <button id="profile-btn" class="icon-btn">👤</button>
+                    <button id="menu-btn" class="icon-btn" aria-label="Меню">☰</button>
+                    <button id="profile-btn" class="icon-btn" aria-label="Профиль">👤</button>
                 </div>
             </div>
+
+            <!-- Выпадающее меню по трём полоскам -->
+            <div id="hamburger-menu" class="hamburger-dropdown hidden">
+                <div id="role-appeals-container"></div>
+                <button type="button" class="dropdown-item" onclick="openMenuSection('complaints')">
+                    <span>⚠️</span>
+                    <span>Жалобы</span>
+                </button>
+                <button type="button" class="dropdown-item" onclick="openMenuSection('other')">
+                    <span>📁</span>
+                    <span>Прочее</span>
+                </button>
+            </div>
         </header>
+
+        <!-- Правая панель профиля -->
+        <div id="profile-drawer-backdrop" class="drawer-backdrop hidden" onclick="closeProfileDrawer()"></div>
+        <aside id="profile-drawer" class="profile-drawer" aria-hidden="true">
+            <div class="drawer-header">
+                <h3>Профиль</h3>
+                <button type="button" class="drawer-close" onclick="closeProfileDrawer()">✕</button>
+            </div>
+            <div id="drawer-user-summary" class="drawer-user-summary">Гость</div>
+            <div class="drawer-actions">
+                <button type="button" class="drawer-btn" onclick="openMyProfileSection()">
+                    <span>🪪</span>
+                    <span>Мои данные</span>
+                </button>
+                <button type="button" class="drawer-btn" onclick="forceSyncNow()">
+                    <span>🔄</span>
+                    <span>Синхронизировать сейчас</span>
+                </button>
+                <button type="button" class="drawer-btn" onclick="showToast('Сессия управляется при входе', 'success')">
+                    <span>🔐</span>
+                    <span>Безопасность и сессия</span>
+                </button>
+                <button type="button" class="drawer-btn danger" onclick="logout()">
+                    <span>🚪</span>
+                    <span>Выйти</span>
+                </button>
+            </div>
+        </aside>
 
         <!-- Основной контент -->
         <main id="main-content" class="main-content">
@@ -239,6 +280,68 @@
                         </button>
                     </div>
                 </div>
+            </div>
+
+            <!-- Экран: Мои данные -->
+            <div id="my-profile-screen" class="screen">
+                <div class="screen-header">
+                    <button class="back-btn" onclick="showHome()">← Назад</button>
+                    <h2>🪪 Мои данные</h2>
+                </div>
+                <div id="my-profile-card" class="add-form"></div>
+            </div>
+
+            <!-- Экран: Чат обращений / Жалобы / Прочее -->
+            <div id="chat-screen" class="screen">
+                <div class="screen-header">
+                    <button class="back-btn" onclick="showHome()">← Назад</button>
+                    <h2 id="chat-title">💬 Обращения</h2>
+                </div>
+                <div id="chat-messages" class="chat-messages"></div>
+                <div class="add-form">
+                    <textarea id="chat-input" placeholder="Напишите сообщение..."></textarea>
+                    <div class="form-actions">
+                        <button type="button" class="save-btn" onclick="sendChatMessage()">Отправить</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Экран: Персонал -->
+            <div id="staff-screen" class="screen">
+                <div class="screen-header">
+                    <button class="back-btn" onclick="showHome()">← Назад</button>
+                    <h2>👥 Персонал</h2>
+                    <button type="button" class="add-btn" onclick="toggleAddTeacherForm()" title="Добавить учителя">+</button>
+                </div>
+                <div class="staff-toolbar">
+                    <input type="text" id="staff-search" class="search-input" placeholder="Поиск: имя, фамилия, телефон, должность..." oninput="renderStaffList()">
+                </div>
+                <div id="add-teacher-form" class="add-form hidden">
+                    <h3 style="margin-bottom:10px;">Добавить учителя</h3>
+                    <input type="text" id="new-teacher-lastname" placeholder="Фамилия">
+                    <input type="text" id="new-teacher-firstname" placeholder="Имя">
+                    <input type="tel" id="new-teacher-phone" placeholder="Телефон">
+                    <input type="text" id="new-teacher-position" placeholder="Должность / предмет (например: Учитель математики)">
+                    <input type="password" id="new-teacher-password" placeholder="Пароль для входа">
+                    <div class="form-actions">
+                        <button type="button" class="cancel-btn" onclick="toggleAddTeacherForm(false)">Отмена</button>
+                        <button type="button" class="save-btn" onclick="createTeacherProfile()">Сохранить</button>
+                    </div>
+                </div>
+                <div id="staff-edit-form" class="add-form hidden">
+                    <h3 style="margin-bottom:10px;">Редактирование сотрудника</h3>
+                    <input type="hidden" id="edit-staff-id">
+                    <input type="text" id="edit-staff-lastname" placeholder="Фамилия">
+                    <input type="text" id="edit-staff-firstname" placeholder="Имя">
+                    <input type="tel" id="edit-staff-phone" placeholder="Телефон">
+                    <input type="text" id="edit-staff-role" placeholder="Роль (teacher / deputy)">
+                    <input type="text" id="edit-staff-position" placeholder="Должность">
+                    <div class="form-actions">
+                        <button type="button" class="cancel-btn" onclick="cancelStaffEdit()">Отмена</button>
+                        <button type="button" class="save-btn" onclick="saveStaffEdit()">Обновить</button>
+                    </div>
+                </div>
+                <div id="staff-list" class="contacts-list"></div>
             </div>
 
             <!-- Экран для учителя -->
