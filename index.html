@@ -74,7 +74,10 @@
                             <input type="text" id="login-lastname" placeholder="Фамилия" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="school_ln_x">
                             <div id="saved-profiles-dropdown" class="saved-dropdown hidden"></div>
                         </div>
-                        <input type="text" id="login-firstname" placeholder="Имя" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="school_fn_x">
+                        <div class="input-wrap">
+                            <input type="text" id="login-firstname" placeholder="Имя" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="school_fn_x">
+                            <div id="saved-profiles-firstname-dropdown" class="saved-dropdown compact-dropdown hidden"></div>
+                        </div>
                         <div class="input-wrap">
                             <input type="password" id="login-password" placeholder="Пароль" autocomplete="new-password" name="school_pw_x">
                             <button type="button" id="toggle-password" class="eye-btn" tabindex="-1" aria-label="Показать пароль">👁</button>
@@ -321,7 +324,12 @@
                     <input type="text" id="new-teacher-lastname" placeholder="Фамилия">
                     <input type="text" id="new-teacher-firstname" placeholder="Имя">
                     <input type="tel" id="new-teacher-phone" placeholder="Телефон">
-                    <input type="text" id="new-teacher-position" placeholder="Должность / предмет (например: Учитель математики)">
+                    <select id="new-teacher-position" class="select-input">
+                        <option value="" disabled selected>Выберите должность</option>
+                        <option value="Завуч">Завуч</option>
+                        <option value="Учитель">Учитель</option>
+                        <option value="Техперсонал">Техперсонал</option>
+                    </select>
                     <input type="password" id="new-teacher-password" placeholder="Пароль для входа">
                     <div class="form-actions">
                         <button type="button" class="cancel-btn" onclick="toggleAddTeacherForm(false)">Отмена</button>

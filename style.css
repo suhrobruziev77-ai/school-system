@@ -777,20 +777,51 @@ body.on-login .app-header {
     opacity: 1;
 }
 
-/* Выпадающий список сохранённых профилей */
+/* Компактный выпадающий список сохранённых профилей */
 .saved-dropdown {
     position: absolute;
-    top: 100%;
+    top: calc(100% - 8px);
     left: 0;
     right: 0;
     background: var(--card-bg);
     border: 1px solid var(--border-color);
-    border-radius: 10px;
-    box-shadow: 0 4px 15px rgba(0,0,0,0.12);
+    border-radius: 8px;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.12);
     z-index: 50;
-    max-height: 200px;
+    max-height: 148px;
     overflow-y: auto;
-    margin-top: 4px;
+}
+
+.saved-dropdown.compact-dropdown .saved-dropdown-item {
+    padding: 8px 12px;
+    font-size: 0.85rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.saved-dropdown.compact-dropdown .saved-sub {
+    display: inline;
+    margin-top: 0;
+    font-size: 0.75rem;
+}
+
+.select-input {
+    width: 100%;
+    padding: 12px 15px;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    font-size: 0.95rem;
+    font-family: inherit;
+    background: var(--card-bg);
+    color: var(--text-primary);
+    margin-bottom: 12px;
+    outline: none;
+}
+
+.select-input:focus {
+    border-color: var(--primary-color);
 }
 
 .saved-dropdown.hidden {

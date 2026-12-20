@@ -866,52 +866,88 @@ document.addEventListener('DOMContentLoaded', () => {
         showToast('Сессия не сохранена на этом устройстве', 'error');
     });
 
-    // Дропдаун сохранённых профилей при вводе фамилии или имени
-    const showDropdown = (query) => {
-        const dd = document.getElementById('saved-profiles-dropdown');
-        const q = query.trim().toLowerCase();
+   // Компактный выпадающий список сохранённых профилей при вводе фамилии или имени
+    const roleLabels = {
+        director: 'Директор',
+        deputy: 'Завуч',
+        teacher: 'Учитель',
+        staff: 'Техперсонал'
+    };
+
+    const showDropdown = (query, targetDropdownId) => {
+        const ddLast = document.getElementById('saved-profiles-dropdown');
+        const ddFirst = document.getElementById('saved-profiles-firstname-dropdown');
+        const activeDd = document.getElementById(targetDropdownId);
+        if (!activeDd) return;
+
+        // Показываем список только если есть сохранённая сессия или сохранённые профили
+        const savedSession = getSavedSession();
+        const profiles = getSavedProfiles();
+        if (!savedSession && (!profiles || profiles.length === 0)) {
+            ddLast?.classList.add('hidden');
+            ddFirst?.classList.add('hidden');
+            return;
+        }
+
+        const q = String(query || '').trim().toLowerCase();
         if (!q) {
-            dd.classList.add('hidden');
+            activeDd.classList.add('hidden');
             return;
         }
-        const list = getSavedProfiles().filter(p =>
-            p.last_name.toLowerCase().startsWith(q) ||
-            p.first_name.toLowerCase().startsWith(q)
+
+        const list = profiles.filter(p =>
+            String(p.last_name || '').toLowerCase().startsWith(q) ||
+            String(p.first_name || '').toLowerCase().startsWith(q)
         );
+
         if (list.length === 0) {
-            dd.classList.add('hidden');
+            activeDd.classList.add('hidden');
             return;
         }
-        dd.innerHTML = list.map((p, i) => `
+
+        ddLast?.classList.add('hidden');
+        ddFirst?.classList.add('hidden');
+
+        activeDd.innerHTML = list.map((p, i) => `
             <div class="saved-dropdown-item" data-index="${i}">
-                ${p.last_name} ${p.first_name}
-                <span class="saved-sub">${p.role || ''}</span>
+                <span>${escapeHtml(p.last_name)} ${escapeHtml(p.first_name)}</span>
+                <span class="saved-sub">${escapeHtml(p.position || roleLabels[p.role] || p.role || '')}</span>
             </div>
         `).join('');
-        dd.classList.remove('hidden');
+        activeDd.classList.remove('hidden');
 
-        // Клик по элементу — автозаполнение
-        dd.querySelectorAll('.saved-dropdown-item').forEach(item => {
+        activeDd.querySelectorAll('.saved-dropdown-item').forEach(item => {
             item.addEventListener('click', () => {
                 const idx = parseInt(item.dataset.index, 10);
                 const p = list[idx];
-                document.getElementById('login-lastname').value = p.last_name;
-                document.getElementById('login-firstname').value = p.first_name;
-                document.getElementById('login-password').value = p.password;
-                dd.classList.add('hidden');
+                if (!p) return;
+                document.getElementById('login-lastname').value = p.last_name || '';
+                document.getElementById('login-firstname').value = p.first_name || '';
+                document.getElementById('login-password').value = p.password || '';
+                if (p.role) currentRole = p.role;
+                activeDd.classList.add('hidden');
             });
         });
     };
 
-    document.getElementById('login-lastname').addEventListener('input', (e) => showDropdown(e.target.value));
-    document.getElementById('login-firstname').addEventListener('input', (e) => showDropdown(e.target.value));
+    document.getElementById('login-lastname').addEventListener('input', (e) => {
+        showDropdown(e.target.value, 'saved-profiles-dropdown');
+    });
+    document.getElementById('login-firstname').addEventListener('input', (e) => {
+        showDropdown(e.target.value, 'saved-profiles-firstname-dropdown');
+    });
 
-    // Скрываем дропдаун при клике вне
+    // Скрываем оба дропдауна при клике вне
     document.addEventListener('click', (e) => {
-        const dd = document.getElementById('saved-profiles-dropdown');
+        const ddLast = document.getElementById('saved-profiles-dropdown');
+        const ddFirst = document.getElementById('saved-profiles-firstname-dropdown');
         const ln = document.getElementById('login-lastname');
-        if (!dd.contains(e.target) && e.target !== ln) {
-            dd.classList.add('hidden');
+        const fn = document.getElementById('login-firstname');
+        if (ddLast && !ddLast.contains(e.target) && e.target !== ln) {
+            ddLast.classList.add('hidden');
+        }
+        if (ddFirst && !ddFirst.contains(e.target) && e.target !== fn) {
+            ddFirst.classList.add('hidden');
         }
     });
        ['login-lastname', 'login-firstname', 'login-password'].forEach(id => {
@@ -1208,20 +1244,27 @@ async function createTeacherProfile() {
     const last_name = document.getElementById('new-teacher-lastname').value.trim();
     const first_name = document.getElementById('new-teacher-firstname').value.trim();
     const phone = document.getElementById('new-teacher-phone').value.trim();
-    const position = document.getElementById('new-teacher-position').value.trim() || 'Учитель';
+    const position = document.getElementById('new-teacher-position').value.trim();
     const password = document.getElementById('new-teacher-password').value.trim();
 
-    if (!last_name || !first_name || !password) {
-        showToast('Заполните фамилию, имя и пароль', 'error');
+    if (!last_name || !first_name || !position || !password) {
+        showToast('Заполните фамилию, имя, должность и пароль', 'error');
         return;
     }
+
+    const roleByPosition = {
+        'Завуч': 'deputy',
+        'Учитель': 'teacher',
+        'Техперсонал': 'staff'
+    };
+    const role = roleByPosition[position] || 'teacher';
 
     const payload = {
         last_name,
         first_name,
         phone,
         position,
-        role: 'teacher',
+        role,
         password
     };
 
