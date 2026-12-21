@@ -1126,3 +1126,40 @@ body.on-login .app-header {
 .workload-row input {
     margin-bottom: 0;
 }
+.modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1100;
+    padding: 20px;
+}
+
+.modal.hidden {
+    display: none;
+}
+
+.modal-card {
+    background: var(--card-bg);
+    border-radius: 18px;
+    padding: 22px 20px;
+    width: 100%;
+    max-width: 380px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
+}
+
+.modal-card h3 {
+    margin-bottom: 8px;
+    text-align: center;
+}
+
+.modal-card > input[type="number"] {
+    width: 100%;
+    padding: 12px 15px;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    font-size: 0.95rem;
+    margin-bottom: 14px;
+}
