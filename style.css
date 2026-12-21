@@ -1105,3 +1105,24 @@ body.on-login .app-header {
         transform: translateX(-50%) translateY(0);
     }
 }
+.workload-trigger {
+    cursor: pointer;
+    background: #F8FAFC;
+}
+
+.workload-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.workload-row {
+    display: grid;
+    grid-template-columns: 1fr 96px;
+    gap: 8px;
+}
+
+.workload-row input {
+    margin-bottom: 0;
+}

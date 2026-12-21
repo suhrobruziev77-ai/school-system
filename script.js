@@ -1253,12 +1253,106 @@ function renderStaffList() {
     `).join('');
 }
 
+let pendingWorkload = { totalHours: 0, items: [] };
+
+function canAssignWorkload(position) {
+    return position === 'Завуч' || position === 'Учитель';
+}
+
+function handleNewStaffPositionChange() {
+    const position = document.getElementById('new-teacher-position')?.value || '';
+    const wrap = document.getElementById('new-teacher-workload-wrap');
+    const input = document.getElementById('new-teacher-workload');
+    if (!wrap || !input) return;
+
+    if (canAssignWorkload(position)) {
+        wrap.classList.remove('hidden');
+    } else {
+        wrap.classList.add('hidden');
+        pendingWorkload = { totalHours: 0, items: [] };
+        input.value = '';
+    }
+}
+
+function openWorkloadModal() {
+    const position = document.getElementById('new-teacher-position')?.value || '';
+    if (!canAssignWorkload(position)) {
+        showToast('Нагрузка доступна только для завуча и учителя', 'error');
+        return;
+    }
+
+    const rowsEl = document.getElementById('workload-rows');
+    const totalEl = document.getElementById('workload-total-hours');
+    if (rowsEl) {
+        const items = pendingWorkload.items.length ? pendingWorkload.items : [{ subject: '', hours: '' }];
+        rowsEl.innerHTML = items.map(item => `
+            <div class="workload-row">
+                <input type="text" class="wl-subject" placeholder="Предмет (например: Математика)" value="${escapeHtml(item.subject || '')}">
+                <input type="number" class="wl-hours" min="0" max="60" step="0.5" placeholder="Часы" value="${item.hours ?? ''}" oninput="recalcWorkloadTotal()">
+            </div>
+        `).join('');
+    }
+    if (totalEl) totalEl.value = pendingWorkload.totalHours || '';
+    document.getElementById('workload-modal')?.classList.remove('hidden');
+}
+
+function closeWorkloadModal() {
+    document.getElementById('workload-modal')?.classList.add('hidden');
+}
+
+function addWorkloadRow() {
+    const rowsEl = document.getElementById('workload-rows');
+    if (!rowsEl) return;
+    const row = document.createElement('div');
+    row.className = 'workload-row';
+    row.innerHTML = `
+        <input type="text" class="wl-subject" placeholder="Предмет (например: Физика)">
+        <input type="number" class="wl-hours" min="0" max="60" step="0.5" placeholder="Часы" oninput="recalcWorkloadTotal()">
+    `;
+    rowsEl.appendChild(row);
+}
+
+function recalcWorkloadTotal() {
+    const hoursInputs = document.querySelectorAll('#workload-rows .wl-hours');
+    let sum = 0;
+    hoursInputs.forEach(el => {
+        const val = parseFloat(el.value);
+        if (!Number.isNaN(val) && val > 0) sum += val;
+    });
+    const totalEl = document.getElementById('workload-total-hours');
+    if (totalEl && sum > 0) totalEl.value = sum;
+}
+
+function applyWorkloadModal() {
+    const rows = Array.from(document.querySelectorAll('#workload-rows .workload-row'));
+    const items = rows.map(row => ({
+        subject: row.querySelector('.wl-subject')?.value.trim() || '',
+        hours: parseFloat(row.querySelector('.wl-hours')?.value || '0') || 0
+    })).filter(item => item.subject || item.hours > 0);
+
+    const sumFromRows = items.reduce((acc, item) => acc + item.hours, 0);
+    const manualTotal = parseFloat(document.getElementById('workload-total-hours')?.value || '0') || 0;
+    const totalHours = manualTotal > 0 ? manualTotal : sumFromRows;
+
+    pendingWorkload = { totalHours, items };
+
+    const input = document.getElementById('new-teacher-workload');
+    if (input) {
+        input.value = totalHours > 0 ? `${totalHours} ч/нед` : 'Нагрузка: 0 ч';
+    }
+    closeWorkloadModal();
+}
+
 function toggleAddTeacherForm(forceState) {
     const form = document.getElementById('add-teacher-form');
     if (!form) return;
     const nextHidden = typeof forceState === 'boolean' ? !forceState : !form.classList.contains('hidden');
     form.classList.toggle('hidden', nextHidden);
     document.getElementById('staff-edit-form')?.classList.add('hidden');
+    if (!nextHidden) {
+        pendingWorkload = { totalHours: 0, items: [] };
+        handleNewStaffPositionChange();
+    }
 }
 
 async function createTeacherProfile() {
@@ -1279,6 +1373,8 @@ async function createTeacherProfile() {
         'Техперсонал': 'staff'
     };
     const role = roleByPosition[position] || 'teacher';
+    const teachingHours = canAssignWorkload(position) ? pendingWorkload.totalHours : 0;
+    const workloadDetails = canAssignWorkload(position) ? pendingWorkload.items : [];
 
     const payload = {
         id: (crypto && crypto.randomUUID) ? crypto.randomUUID() : ('prof-' + Date.now()),
@@ -1287,7 +1383,9 @@ async function createTeacherProfile() {
         phone,
         position,
         role,
-        password
+        password,
+        teaching_hours: teachingHours,
+        workload_items: workloadDetails
     };
 
     let { error } = await supabaseClient.from('profiles').insert(payload);
