@@ -408,10 +408,6 @@ function renderHomeRoleActions(role = currentRole) {
 }
 
 function openRoleSection(section) {
-    if (['director', 'deputy', 'teacher'].includes(section)) {
-        enterRolePanel(section);
-        return;
-    }
     showSection(section);
 }
 
@@ -535,24 +531,8 @@ async function handleLogin() {
     }
 }
 
-function enterRolePanel(role) {
-    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
-
-    if (role === 'director') {
-        activeSection = 'director';
-        saveActiveSection('director');
-        document.getElementById('director-screen').classList.add('active');
-    } else if (role === 'deputy') {
-        activeSection = 'deputy';
-        saveActiveSection('deputy');
-        document.getElementById('deputy-screen').classList.add('active');
-    } else if (role === 'teacher') {
-        activeSection = 'teacher';
-        saveActiveSection('teacher');
-        document.getElementById('teacher-screen').classList.add('active');
-    } else {
-        showHome();
-    }
+function enterRolePanel() {
+    showHome();
 }
 
 function logout() {
@@ -1053,19 +1033,17 @@ async function restoreSessionOnLoad() {
 
         const validSections = [
             'home', 'schedule', 'notes', 'tasks', 'contacts',
-            'director', 'deputy', 'teacher', 'staff', 'my-profile', 'chat'
+            'staff', 'my-profile', 'chat'
         ];
 
         if (savedSection && validSections.includes(savedSection)) {
-            if (['director', 'deputy', 'teacher'].includes(savedSection)) {
-                enterRolePanel(savedSection);
-            } else if (savedSection === 'home') {
+            if (savedSection === 'home') {
                 showHome();
             } else {
                 showSection(savedSection);
             }
         } else {
-            enterRolePanel(profile.role);
+            showHome();
         }
     } catch (e) {
         console.error('restoreSessionOnLoad error:', e);
