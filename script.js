@@ -3496,12 +3496,18 @@ function renderSubjectsModalList() {
         listEl.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:12px;">Предметов пока нет</p>';
         return;
     }
-    listEl.innerHTML = schoolSubjects.map(s => `
+   listEl.innerHTML = schoolSubjects.map(s => {
+        const tjLine = s.name_tj && s.name_tj !== s.name_ru
+            ? `<p>TJ: ${escapeHtml(s.name_tj)}</p>`
+            : '<p>TJ: не задано</p>';
+        return `
         <div class="contact-item">
             <div class="contact-info">
                 <h4>${escapeHtml(s.name_ru || '—')}</h4>
-                <p>TJ: ${escapeHtml(s.name_tj || '—')}</p>
+                ${tjLine}
             </div>
+        `;
+    }).join('');
             <div class="staff-card-actions">
                 <button type="button" class="back-btn" onclick="startEditSubject('${escapeHtml(String(s.id))}')">✏️</button>
                 <button type="button" class="delete-btn" style="position:static;" onclick="deleteSubjectItem('${escapeHtml(String(s.id))}')">✕</button>
