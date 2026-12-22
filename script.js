@@ -3457,16 +3457,21 @@ async function saveSubjectItem() {
         return;
     }
 
+    const stream = nameRu && nameTj ? 'mixed' : (nameRu ? 'ru' : 'tj');
+    const normalizedRu = nameRu || '';
+    const normalizedTj = nameTj || '';
+
     if (id) {
         schoolSubjects = schoolSubjects.map(s => String(s.id) === id
-            ? { ...s, name_ru: nameRu || nameTj, name_tj: nameTj || nameRu }
+            ? { ...s, name_ru: normalizedRu, name_tj: normalizedTj, stream }
             : s
         );
     } else {
         schoolSubjects.unshift({
             id: 'subj-' + Date.now(),
-            name_ru: nameRu || nameTj,
-            name_tj: nameTj || nameRu
+            name_ru: normalizedRu,
+            name_tj: normalizedTj,
+            stream
         });
     }
 
@@ -3628,10 +3633,20 @@ function openHoursModal() {
         ).join('');
     }
 
-    if (!schoolSubjects.length) {
-        subjSel.innerHTML = '<option value="">Сначала добавьте предмет</option>';
+    const selectedClassObj = (schoolClasses || []).find(c => String(c.id) === String(classSel.value));
+    const classStream = normalizeStreamCode(selectedClassObj?.stream);
+    const subjectsForClass = classStream && classStream !== 'mixed'
+        ? schoolSubjects.filter(s => {
+            const subjStream = normalizeStreamCode(s.stream)
+                || (s.name_ru && s.name_tj ? 'mixed' : (s.name_ru ? 'ru' : 'tj'));
+            return subjStream === classStream || subjStream === 'mixed';
+        })
+        : schoolSubjects;
+
+    if (!subjectsForClass.length) {
+        subjSel.innerHTML = '<option value="">Нет предметов для потока класса</option>';
     } else {
-        subjSel.innerHTML = schoolSubjects.map(s =>
+        subjSel.innerHTML = subjectsForClass.map(s =>
             `<option value="${escapeHtml(String(s.id))}">${escapeHtml(formatSubjectLabel(s))}</option>`
         ).join('');
     }
