@@ -172,10 +172,11 @@ let homeworkList = [];
 let schoolSubjects = [];
 let schoolClasses = [];
 let classSubjectHours = {}; // { [classId]: { [subjectId]: hours } }
+let manualVacancies = [];
 
 function getAllowedKeysForRole(role) {
-    if (role === 'director') return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'parents', 'students', 'homework', 'subjects', 'classes', 'class_hours'];
-    if (role === 'deputy') return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'parents', 'students', 'homework', 'subjects', 'classes', 'class_hours'];
+    if (role === 'director') return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'parents', 'students', 'homework', 'subjects', 'classes', 'class_hours', 'vacancies'];
+    if (role === 'deputy') return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'parents', 'students', 'homework', 'subjects', 'classes', 'class_hours', 'vacancies'];
     if (role === 'teacher') return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'parents', 'students', 'homework', 'subjects', 'classes', 'class_hours'];
     return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'homework'];
 }
@@ -207,6 +208,9 @@ if (allowed.includes('notes')) notes = Array.isArray(serverPayload.notes) ? serv
         classSubjectHours = (serverPayload.class_hours && typeof serverPayload.class_hours === 'object')
             ? serverPayload.class_hours
             : {};
+    }
+    if (allowed.includes('vacancies')) {
+        manualVacancies = Array.isArray(serverPayload.vacancies) ? serverPayload.vacancies : [];
     }
     renderNotes();
     renderTasks();
@@ -283,7 +287,8 @@ async function saveAppState() {
             homework: homeworkList,
             subjects: schoolSubjects,
             classes: schoolClasses,
-            class_hours: classSubjectHours
+            class_hours: classSubjectHours,
+            vacancies: manualVacancies
         };
 
         const { error } = await supabaseClient
@@ -2943,29 +2948,143 @@ function normalizeVacancyRecord(row, source = 'vacancies') {
     };
 }
 
+function computeComputedVacanciesFromPlan() {
+    const assignedHoursBySubject = {};
+    (vacanciesProfilesCache || []).forEach(p => {
+        if (isProfileVacant(p)) return;
+        const items = Array.isArray(p.workload_items) ? p.workload_items : [];
+        items.forEach(item => {
+            const key = String(item?.subject || '').trim().toLowerCase();
+            if (!key) return;
+            assignedHoursBySubject[key] = (assignedHoursBySubject[key] || 0) + (Number(item?.hours) || 0);
+        });
+    });
+
+    const result = [];
+    Object.entries(classSubjectHours || {}).forEach(([classId, subjMap]) => {
+        if (!subjMap || typeof subjMap !== 'object') return;
+        const cls = (schoolClasses || []).find(c => String(c.id) === String(classId));
+        const classLabel = cls ? cls.name : classId;
+
+        Object.entries(subjMap).forEach(([subjId, hrs]) => {
+            const plannedHours = Number(hrs) || 0;
+            if (plannedHours <= 0) return;
+
+            const subj = (schoolSubjects || []).find(s => String(s.id) === String(subjId));
+            const subjLabel = subj ? formatSubjectLabel(subj) : subjId;
+            const lookupKeys = [
+                String(subj?.name_ru || '').trim().toLowerCase(),
+                String(subj?.name_tj || '').trim().toLowerCase()
+            ].filter(Boolean);
+
+            const covered = lookupKeys.some(k => (assignedHoursBySubject[k] || 0) >= plannedHours);
+            if (!covered) {
+                result.push({
+                    id: `auto-${classId}-${subjId}`,
+                    source: 'computed',
+                    title: `Вакансия: ${subjLabel}`,
+                    subjects: [subjLabel],
+                    classes: [classLabel],
+                    hours: plannedHours,
+                    status: 'open'
+                });
+            }
+        });
+    });
+    return result;
+}
+
 async function loadVacanciesFromDb() {
+    const combined = [];
+
+    // 1. Ручные вакансии из school_app_state
+    (manualVacancies || []).forEach(v => {
+        if (v?.is_open === false) return;
+        combined.push({ ...normalizeVacancyRecord(v, 'manual'), source: 'manual' });
+    });
+
+    // 2. Таблица vacancies в Supabase (если уже создана)
     try {
         const { data, error } = await supabaseClient
             .from('vacancies')
             .select('*');
 
         if (!error && Array.isArray(data)) {
-            const openRows = data.filter(r => {
-                if (r?.is_open === false) return false;
-                const st = String(r?.status || 'open').toLowerCase();
-                return !['closed', 'filled', 'archived'].includes(st);
-            });
-            if (openRows.length > 0) {
-                return openRows.map(r => normalizeVacancyRecord(r, 'vacancies'));
-            }
+            data
+                .filter(r => {
+                    if (r?.is_open === false) return false;
+                    const st = String(r?.status || 'open').toLowerCase();
+                    return !['closed', 'filled', 'archived'].includes(st);
+                })
+                .forEach(r => combined.push({ ...normalizeVacancyRecord(r, 'vacancies'), source: 'db' }));
         }
     } catch (e) {
-        // Таблицы vacancies может ещё не быть — используем fallback на profiles
+        // Таблицы vacancies может ещё не быть
     }
 
-    return (vacanciesProfilesCache || [])
+    // 3. Вакантные профили из profiles
+    (vacanciesProfilesCache || [])
         .filter(isProfileVacant)
-        .map(p => normalizeVacancyRecord(p, 'profiles'));
+        .forEach(p => combined.push({ ...normalizeVacancyRecord(p, 'profiles'), source: 'profiles' }));
+
+    // 4. Незакрытые часы из плана «Классы + Предметы + Часы»
+    combined.push(...computeComputedVacanciesFromPlan());
+
+    return combined;
+}
+
+function populateVacancyFormSelects() {
+    const clsSel = document.getElementById('vac-class-select');
+    const subjSel = document.getElementById('vac-subject-select');
+    if (clsSel) {
+        clsSel.innerHTML = '<option value="">Класс (необязательно)</option>' +
+            (schoolClasses || []).map(c => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join('');
+    }
+    if (subjSel) {
+        subjSel.innerHTML = '<option value="">Предмет (необязательно)</option>' +
+            (schoolSubjects || []).map(s => {
+                const label = formatSubjectLabel(s);
+                return `<option value="${escapeHtml(label)}">${escapeHtml(label)}</option>`;
+            }).join('');
+    }
+}
+
+async function addManualVacancy() {
+    if (!canViewVacanciesWorkload()) return;
+    const title = document.getElementById('vac-title-input')?.value.trim() || '';
+    const className = document.getElementById('vac-class-select')?.value.trim() || '';
+    const subjectName = document.getElementById('vac-subject-select')?.value.trim() || '';
+    const hours = parseFloat(document.getElementById('vac-hours-input')?.value || '0') || 0;
+
+    if (!title && !subjectName) {
+        showToast('Укажите должность или предмет', 'error');
+        return;
+    }
+
+    manualVacancies.unshift({
+        id: 'vac-' + Date.now(),
+        title: title || `Вакансия: ${subjectName}`,
+        subjects: subjectName ? [subjectName] : [],
+        classes: className ? [className] : [],
+        hours,
+        status: 'open'
+    });
+
+    await saveAppState();
+    document.getElementById('vac-title-input').value = '';
+    document.getElementById('vac-hours-input').value = '';
+    const vacancies = await loadVacanciesFromDb();
+    renderVacanciesModalList(vacancies);
+    showToast('Вакансия добавлена', 'success');
+}
+
+async function deleteManualVacancy(id) {
+    if (!canViewVacanciesWorkload()) return;
+    manualVacancies = (manualVacancies || []).filter(v => String(v.id) !== String(id));
+    await saveAppState();
+    const vacancies = await loadVacanciesFromDb();
+    renderVacanciesModalList(vacancies);
+    showToast('Вакансия удалена', 'success');
 }
 
 function renderVacanciesModalList(items) {
@@ -2981,14 +3100,19 @@ function renderVacanciesModalList(items) {
         const subjText = v.subjects.length ? `Предметы: ${v.subjects.join(', ')}` : 'Предметы: не указаны';
         const clsText = v.classes.length ? `Классы: ${v.classes.join(', ')}` : 'Классы: не указаны';
         const hrsText = v.hours > 0 ? `${v.hours} ч/нед` : 'Часы: не указаны';
+        const badge = v.source === 'computed' ? 'Из плана часов' : 'Добавлена';
+        const delBtn = v.source === 'manual'
+            ? `<button type="button" class="delete-btn" style="position:static;" onclick="deleteManualVacancy('${escapeHtml(String(v.id))}')">✕</button>`
+            : '';
         return `
             <div class="contact-item">
                 <div class="contact-info">
                     <h4>${escapeHtml(v.title)}</h4>
-                    <p>${escapeHtml(hrsText)}</p>
+                    <p>${escapeHtml(badge)} • ${escapeHtml(hrsText)}</p>
                     <p>${escapeHtml(subjText)}</p>
                     <p>${escapeHtml(clsText)}</p>
                 </div>
+                ${delBtn}
             </div>
         `;
     }).join('');
@@ -3000,6 +3124,7 @@ async function openVacanciesModal() {
     const listEl = document.getElementById('vacancies-modal-list');
     if (!modal) return;
 
+    populateVacancyFormSelects();
     if (listEl) {
         listEl.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:14px;">Загрузка вакансий...</p>';
     }
@@ -3344,6 +3469,8 @@ window.loadAndRenderVacancies = loadAndRenderVacancies;
 window.openVacanciesTab = openVacanciesTab;
 window.openVacanciesModal = openVacanciesModal;
 window.closeVacanciesModal = closeVacanciesModal;
+window.addManualVacancy = addManualVacancy;
+window.deleteManualVacancy = deleteManualVacancy;
 window.handleNewStaffPositionChange = handleNewStaffPositionChange;
 window.handleEditStaffPositionChange = handleEditStaffPositionChange;
 window.openWorkloadModal = openWorkloadModal;

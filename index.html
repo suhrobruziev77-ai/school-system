@@ -795,12 +795,21 @@
 </div>
 
 <div id="vacancies-modal" class="modal hidden" aria-hidden="true" onclick="if (event.target === this) closeVacanciesModal()">
-    <div class="modal-card">
+    <div class="modal-card" style="max-width:450px;">
         <h3>Доступные вакансии</h3>
         <p style="font-size:0.85rem;color:#64748B;margin-bottom:12px;">
-            Учитываются предметы, классы и часы из базы.
+            Считаются по часам классов/предметов, профилям и добавленным вакансиям.
         </p>
-        <div id="vacancies-modal-list" class="contacts-list" style="max-height:55vh;overflow-y:auto;"></div>
+        <div class="add-form" style="margin-top:0;padding:12px;margin-bottom:12px;">
+            <input type="text" id="vac-title-input" placeholder="Должность (например: Учитель математики)">
+            <select id="vac-class-select" class="select-input"></select>
+            <select id="vac-subject-select" class="select-input"></select>
+            <input type="number" id="vac-hours-input" min="0.5" max="40" step="0.5" placeholder="Часов в неделю">
+            <div class="form-actions">
+                <button type="button" class="save-btn" onclick="addManualVacancy()">Добавить вакансию</button>
+            </div>
+        </div>
+        <div id="vacancies-modal-list" class="contacts-list" style="max-height:42vh;overflow-y:auto;"></div>
         <div class="modal-actions" style="margin-top:14px;">
             <button type="button" class="cancel-btn" onclick="closeVacanciesModal()">Закрыть</button>
         </div>
