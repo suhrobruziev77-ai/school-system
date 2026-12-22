@@ -2906,6 +2906,7 @@ function openVacanciesTab(tab) {
         openHoursModal();
         return;
     }
+}
 
 function normalizeVacancyRecord(row, source = 'vacancies') {
     const subjectsArr = Array.isArray(row?.subjects)
