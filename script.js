@@ -1726,7 +1726,15 @@ async function getFreeVacanciesForWorkload(excludeUserId = null) {
         });
     });
 
-    return slots;
+    const uniqueSlots = [];
+    const seenKeys = new Set();
+    slots.forEach(slot => {
+        const key = `${normalizeClassKey(slot.class_name)}||${normalizeStreamCode(slot.stream)}||${String(slot.subject || '').trim().toLowerCase()}`;
+        if (seenKeys.has(key)) return;
+        seenKeys.add(key);
+        uniqueSlots.push(slot);
+    });
+    return uniqueSlots;
 }
 
 function populateWorkloadPickerFilters(slots) {
@@ -1778,7 +1786,8 @@ function renderWorkloadPickerList() {
         const subj = v.subject || v.title || 'Предмет';
         const hrs = Number(v.hours) > 0 ? Number(v.hours) : 1;
         const clsText = v.class_name ? `Класс: ${v.class_name}` : 'Класс: не указан';
-        const streamText = streamLabels[v.stream] ? ` • ${streamLabels[v.stream]}` : '';
+        const resolvedStream = getClassStreamByName(v.class_name) || normalizeStreamCode(v.stream);
+        const streamText = streamLabels[resolvedStream] ? ` • ${streamLabels[resolvedStream]}` : '';
         const groupsText = v.groups_count > 1 ? ` • групп: ${v.groups_count}` : '';
         return `
             <div class="contact-item" style="cursor:pointer;" onclick="applyVacancyToWorkloadModal(${idx})">
