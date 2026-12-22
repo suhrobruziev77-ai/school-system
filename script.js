@@ -1515,6 +1515,9 @@ function handleEditStaffPositionChange() {
 
 function openWorkloadModal(target = 'create') {
     workloadModalTarget = target === 'edit' ? 'edit' : 'create';
+    window.editingWorkloadUserId = workloadModalTarget === 'edit'
+        ? (document.getElementById('edit-staff-id')?.value || null)
+        : null;
     const positionSelectId = workloadModalTarget === 'edit' ? 'edit-staff-position' : 'new-teacher-position';
     const position = document.getElementById(positionSelectId)?.value || '';
     if (!canAssignWorkload(position)) {
@@ -1570,6 +1573,127 @@ function updateHomeroomLimitUI() {
     }
 }
 
+function closeWorkloadPickerModal() {
+    const modal = document.getElementById('workload-picker-modal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.setAttribute('aria-hidden', 'true');
+}
+
+function getTakenClassNames(excludeUserId = null) {
+    const taken = new Set();
+    const profiles = Array.isArray(staffProfiles) && staffProfiles.length
+        ? staffProfiles
+        : (Array.isArray(vacanciesProfilesCache) ? vacanciesProfilesCache : []);
+
+    profiles.forEach(p => {
+        if (!p || (excludeUserId && String(p.id) === String(excludeUserId))) return;
+        const list = Array.isArray(p.homeroom_classes)
+            ? p.homeroom_classes
+            : (Array.isArray(p.class_leadership) ? p.class_leadership : []);
+        list.forEach(cls => {
+            const norm = String(cls || '').trim().toLowerCase();
+            if (norm) taken.add(norm);
+        });
+    });
+    return taken;
+}
+
+async function getFreeVacanciesForWorkload(excludeUserId = null) {
+    const allVacancies = await loadVacanciesFromDb();
+    const profiles = Array.isArray(staffProfiles) && staffProfiles.length
+        ? staffProfiles
+        : (Array.isArray(vacanciesProfilesCache) ? vacanciesProfilesCache : []);
+    const takenSubjects = new Set();
+
+    profiles.forEach(p => {
+        if (!p || (excludeUserId && String(p.id) === String(excludeUserId))) return;
+        const role = String(p.role || '').toLowerCase();
+        if (!['teacher', 'учитель', 'deputy', 'завуч', 'admin', 'director'].some(r => role.includes(r))) return;
+        const items = Array.isArray(p.workload_items) ? p.workload_items : [];
+        items.forEach(item => {
+            const s = String(item?.subject || '').trim().toLowerCase();
+            if (s) takenSubjects.add(s);
+        });
+    });
+
+    return (allVacancies || []).filter(v => {
+        const subs = Array.isArray(v.subjects) ? v.subjects : [];
+        if (!subs.length) return true;
+        return subs.some(s => !takenSubjects.has(String(s || '').trim().toLowerCase()));
+    });
+}
+
+async function openWorkloadVacanciesPicker() {
+    const modal = document.getElementById('workload-picker-modal');
+    const titleEl = document.getElementById('workload-picker-title');
+    const listEl = document.getElementById('workload-picker-list');
+    if (!modal || !titleEl || !listEl) return;
+
+    titleEl.textContent = 'Доступные вакансии';
+    listEl.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:12px;">Загрузка...</p>';
+    modal.classList.remove('hidden');
+    modal.setAttribute('aria-hidden', 'false');
+
+    if (!vacanciesProfilesCache.length && typeof supabaseClient !== 'undefined') {
+        try {
+            const { data } = await supabaseClient.from('profiles').select('*');
+            if (Array.isArray(data)) vacanciesProfilesCache = data.filter(p => p.role !== 'director');
+        } catch (e) {}
+    }
+
+    const freeVacancies = await getFreeVacanciesForWorkload(window.editingWorkloadUserId || null);
+    if (!freeVacancies.length) {
+        listEl.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:12px;">Свободных вакансий нет</p>';
+        return;
+    }
+
+    window._workloadPickerVacanciesCache = freeVacancies;
+    listEl.innerHTML = freeVacancies.map((v, idx) => {
+        const subj = (v.subjects && v.subjects[0]) || v.title || 'Предмет';
+        const hrs = Number(v.hours) > 0 ? Number(v.hours) : 1;
+        const clsText = (v.classes && v.classes.length) ? `Классы: ${v.classes.join(', ')}` : 'Классы: не указаны';
+        return `
+            <div class="contact-item" style="cursor:pointer;" onclick="applyVacancyToWorkloadModal(${idx})">
+                <div class="contact-info">
+                    <h4>${escapeHtml(v.title || subj)}</h4>
+                    <p>${escapeHtml(subj)} • ${hrs} ч/нед</p>
+                    <p>${escapeHtml(clsText)}</p>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function applyVacancyToWorkloadModal(idx) {
+    const v = (window._workloadPickerVacanciesCache || [])[idx];
+    if (!v) return;
+
+    const rowsEl = document.getElementById('workload-rows');
+    const subj = (v.subjects && v.subjects[0]) || v.title || '';
+    const hrs = Number(v.hours) > 0 ? Number(v.hours) : '';
+
+    if (rowsEl) {
+        const firstRow = rowsEl.querySelector('.workload-row');
+        const firstSubj = firstRow?.querySelector('.wl-subject');
+        const firstHrs = firstRow?.querySelector('.wl-hours');
+        if (firstSubj && !firstSubj.value.trim()) {
+            firstSubj.value = subj;
+            if (firstHrs && hrs !== '') firstHrs.value = hrs;
+        } else {
+            const row = document.createElement('div');
+            row.className = 'workload-row';
+            row.innerHTML = `
+                <input type="text" class="wl-subject" placeholder="Предмет (например: Физика)" value="${escapeHtml(subj)}">
+                <input type="number" class="wl-hours" min="0" max="60" step="0.5" placeholder="Часы" value="${hrs}" oninput="recalcWorkloadTotal()">
+            `;
+            rowsEl.appendChild(row);
+        }
+        recalcWorkloadTotal();
+    }
+    closeWorkloadPickerModal();
+}
+
 function addHomeroomRow() {
     const homeroomEl = document.getElementById('homeroom-rows');
     if (!homeroomEl) return;
@@ -1579,8 +1703,57 @@ function addHomeroomRow() {
         updateHomeroomLimitUI();
         return;
     }
-    homeroomEl.insertAdjacentHTML('beforeend', createHomeroomRowHtml(''));
+
+    const modal = document.getElementById('workload-picker-modal');
+    const titleEl = document.getElementById('workload-picker-title');
+    const listEl = document.getElementById('workload-picker-list');
+    if (!modal || !titleEl || !listEl) {
+        homeroomEl.insertAdjacentHTML('beforeend', createHomeroomRowHtml(''));
+        updateHomeroomLimitUI();
+        return;
+    }
+
+    const currentSelected = new Set(
+        Array.from(homeroomEl.querySelectorAll('.hr-class'))
+            .map(el => String(el.value || '').trim().toLowerCase())
+            .filter(Boolean)
+    );
+    const takenClasses = getTakenClassNames(window.editingWorkloadUserId || null);
+    const availableClasses = (schoolClasses || [])
+        .map(c => String(c?.name || c || '').trim())
+        .filter(name => name && !takenClasses.has(name.toLowerCase()) && !currentSelected.has(name.toLowerCase()));
+
+    titleEl.textContent = 'Доступные классы для руководства';
+    modal.classList.remove('hidden');
+    modal.setAttribute('aria-hidden', 'false');
+
+    if (!availableClasses.length) {
+        listEl.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:12px;">Свободных классов нет</p>';
+        return;
+    }
+
+    listEl.innerHTML = availableClasses.map(cls => `
+        <div class="contact-item" style="cursor:pointer;" onclick="selectClassLeadershipFromPicker('${escapeHtml(cls)}')">
+            <div class="contact-info">
+                <h4>${escapeHtml(cls)}</h4>
+                <p>Свободен</p>
+            </div>
+        </div>
+    `).join('');
+}
+
+function selectClassLeadershipFromPicker(className) {
+    const homeroomEl = document.getElementById('homeroom-rows');
+    if (!homeroomEl) return;
+    const count = homeroomEl.querySelectorAll('.homeroom-row').length;
+    if (count >= MAX_HOMEROOM_CLASSES) {
+        showToast('Максимум 2 класса для классного руководства', 'error');
+        closeWorkloadPickerModal();
+        return;
+    }
+    homeroomEl.insertAdjacentHTML('beforeend', createHomeroomRowHtml(className));
     updateHomeroomLimitUI();
+    closeWorkloadPickerModal();
 }
 
 function removeHomeroomRow(btn) {
@@ -3410,3 +3583,8 @@ window.addHomeroomRow = addHomeroomRow;
 window.removeHomeroomRow = removeHomeroomRow;
 window.recalcWorkloadTotal = recalcWorkloadTotal;
 window.applyWorkloadModal = applyWorkloadModal;
+window.closeWorkloadPickerModal = closeWorkloadPickerModal;
+window.openWorkloadVacanciesPicker = openWorkloadVacanciesPicker;
+window.applyVacancyToWorkloadModal = applyVacancyToWorkloadModal;
+window.selectClassLeadershipFromPicker = selectClassLeadershipFromPicker;
+```[cite: 11]
