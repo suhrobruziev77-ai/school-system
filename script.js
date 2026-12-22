@@ -3338,6 +3338,7 @@ window.openHoursModal = openHoursModal;
 window.upsertClassSubjectHours = upsertClassSubjectHours;
 window.renderHoursForSelectedClass = renderHoursForSelectedClass;
 window.prefillHoursEditor = prefillHoursEditor;
+
 window.loadAndRenderVacancies = loadAndRenderVacancies;
 window.openVacanciesTab = openVacanciesTab;
 window.openVacanciesModal = openVacanciesModal;
