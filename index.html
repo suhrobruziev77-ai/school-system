@@ -205,9 +205,12 @@
                         <input type="text" id="contact-name" placeholder="Имя">
                         <input type="tel" id="contact-phone" placeholder="Телефон">
                         <input type="text" id="contact-role" placeholder="Должность/класс">
-                        <div class="form-actions">
-                            <button class="cancel-btn" onclick="cancelAddContact()">Отмена</button>
-                            <button class="save-btn" onclick="saveContact()">Сохранить</button>
+                        <div class="form-actions edit-actions-spread">
+                            <button type="button" class="danger-btn" onclick="confirmDeleteStaff(document.getElementById('edit-staff-id').value)">Удалить</button>
+                            <div class="form-actions-right">
+                                <button type="button" class="cancel-btn" onclick="cancelStaffEdit()">Отмена</button>
+                                <button type="button" class="save-btn" onclick="saveStaffEdit()">Обновить</button>
+                            </div>
                         </div>
                     </div>
                 </div>
