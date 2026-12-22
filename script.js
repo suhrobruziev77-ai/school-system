@@ -2037,11 +2037,36 @@ function renderParentStudentSuggestions() {
 
     if (matches.length === 0) {
         dropdown.innerHTML = '<div class="saved-dropdown-item"><span class="saved-sub">Ученики не найдены</span></div>';
-        dropdown.classList.remove('hidden');аstudentsList.unshift({
+        dropdown.classList.remove('hidden');
+        return;
+    }
+
+    dropdown.innerHTML = matches.map(s => `
+        <div class="saved-dropdown-item" onclick="selectParentStudent('${escapeHtml(String(s.id))}')">
+            <span>${escapeHtml(`${s.last_name || ''} ${s.first_name || ''}`.trim())}</span>
+            <span class="saved-sub">Класс: ${escapeHtml(s.class_name || '—')}</span>
+        </div>
+    `).join('');
+    dropdown.classList.remove('hidden');
+}
+
+async function addStudentItem() {
+    if (!canManageStudentsAndParents()) return;
+    const lastName = document.getElementById('new-student-lastname')?.value.trim() || '';
+    const firstName = document.getElementById('new-student-firstname')?.value.trim() || '';
+    const className = document.getElementById('new-student-class')?.value.trim() || '';
+
+    if (!lastName || !firstName || !className) {
+        showToast('Заполните фамилию, имя и класс учащегося', 'error');
+        return;
+    }
+
+    studentsList.unshift({
         id: 'stu-' + Date.now(),
         last_name: lastName,
         first_name: firstName,
-        class_name: className
+        class_name: className,
+        parent_ids: []
     });
 
     await saveAppState();
