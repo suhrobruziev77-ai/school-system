@@ -29,12 +29,7 @@ function isSessionAcceptedForUser(profile) {
     if (!key || key === '::') return false;
 
     const savedSession = getSavedSession();
-    if (savedSession && makeUserKey(savedSession) === key) {
-        return true;
-    }
-
-    const savedProfiles = getSavedProfiles();
-    return Array.isArray(savedProfiles) && savedProfiles.some(p => makeUserKey(p) === key);
+    return Boolean(savedSession && makeUserKey(savedSession) === key);
 }
 
 function markUserSessionDeclined(profile) {
@@ -558,8 +553,10 @@ async function handleLogin() {
          
 
         // Успешный вход
+        const wasAlreadyActiveSession = isSessionAcceptedForUser(profile);
         currentProfile = profile;
         currentRole = profile.role;
+        clearUserSessionDeclined(profile);
         saveSessionToDevice(profile);
 
 // Обновляем UI
@@ -586,8 +583,11 @@ async function handleLogin() {
         enterRolePanel(profile.role);
         showToast(`Добро пожаловать, ${profile.first_name}!`, 'success');
 
-        // Показываем модалку только если сессия ещё не сохранена для этого пользователя
-        if (!isSessionAcceptedForUser(profile)) {
+        // Показываем модалку, если этот профиль ещё не был сохранён в списке устройств
+        const savedProfiles = getSavedProfiles();
+        const isInSavedProfiles = Array.isArray(savedProfiles)
+            && savedProfiles.some(p => makeUserKey(p) === makeUserKey(profile));
+        if (!wasAlreadyActiveSession && !isInSavedProfiles) {
             pendingProfileToSave = profile;
             document.getElementById('save-login-modal').classList.remove('hidden');
         }
@@ -615,6 +615,7 @@ function logout() {
     lastStateSignature = '';
     navigationHistory = [];
     clearSavedActiveSection();
+    clearSavedSession();
 
     // Скрываем шапку и нижнюю навигацию
     document.body.classList.add('on-login');
