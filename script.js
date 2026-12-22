@@ -997,29 +997,35 @@ if (noteTextEl) {
         togglePasswordVisibility(e);
     });
 
-   // Модалка сохранения сессии на текущем устройстве
-    document.getElementById('save-login-yes').addEventListener('click', () => {
-        if (pendingProfileToSave) {
-            clearUserSessionDeclined(pendingProfileToSave);
-            addSavedProfile(pendingProfileToSave);
-            saveSessionToDevice(pendingProfileToSave);
-        }
-        pendingProfileToSave = null;
-        document.getElementById('save-login-modal').classList.add('hidden');
-        showToast('Сессия сохранена на этом устройстве', 'success');
-    });
-
-    document.getElementById('save-login-no').addEventListener('click', () => {
-        if (pendingProfileToSave) {
-            markUserSessionDeclined(pendingProfileToSave);
-            if (makeUserKey(getSavedSession()) === makeUserKey(pendingProfileToSave)) {
-                clearSavedSession();
+  // Модалка сохранения сессии на текущем устройстве
+    const saveLoginYesEl = document.getElementById('save-login-yes');
+    if (saveLoginYesEl) {
+        saveLoginYesEl.addEventListener('click', () => {
+            if (pendingProfileToSave) {
+                clearUserSessionDeclined(pendingProfileToSave);
+                addSavedProfile(pendingProfileToSave);
+                saveSessionToDevice(pendingProfileToSave);
             }
-        }
-        pendingProfileToSave = null;
-        document.getElementById('save-login-modal').classList.add('hidden');
-        showToast('Сессия не сохранена на этом устройстве', 'error');
-    });
+            pendingProfileToSave = null;
+            document.getElementById('save-login-modal')?.classList.add('hidden');
+            showToast('Сессия сохранена на этом устройстве', 'success');
+        });
+    }
+
+    const saveLoginNoEl = document.getElementById('save-login-no');
+    if (saveLoginNoEl) {
+        saveLoginNoEl.addEventListener('click', () => {
+            if (pendingProfileToSave) {
+                markUserSessionDeclined(pendingProfileToSave);
+                if (makeUserKey(getSavedSession()) === makeUserKey(pendingProfileToSave)) {
+                    clearSavedSession();
+                }
+            }
+            pendingProfileToSave = null;
+            document.getElementById('save-login-modal')?.classList.add('hidden');
+            showToast('Сессия не сохранена на этом устройстве', 'error');
+        });
+    }
 
    // Компактный выпадающий список сохранённых профилей при вводе фамилии или имени
     const roleLabels = {
