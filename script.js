@@ -3587,4 +3587,4 @@ window.closeWorkloadPickerModal = closeWorkloadPickerModal;
 window.openWorkloadVacanciesPicker = openWorkloadVacanciesPicker;
 window.applyVacancyToWorkloadModal = applyVacancyToWorkloadModal;
 window.selectClassLeadershipFromPicker = selectClassLeadershipFromPicker;
-```[cite: 11]
+ 
