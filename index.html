@@ -305,6 +305,41 @@
                 </div>
             </div>
 
+            <!-- Экран: Мой класс (классное руководство учителя) -->
+            <div id="class-screen" class="screen">
+                <div class="screen-header">
+                    <button type="button" class="back-btn" onclick="goBackFromSection()">← Назад</button>
+                    <h2 id="my-class-title">👥 Мой класс</h2>
+                </div>
+
+                <div id="my-class-filter-bar" class="sp-tabs hidden"></div>
+
+                <div class="sp-tabs">
+                    <button type="button" id="mc-tab-students" class="day-tab active" onclick="switchMyClassTab('students')">
+                        🎒 Учащиеся
+                    </button>
+                    <button type="button" id="mc-tab-parents" class="day-tab" onclick="switchMyClassTab('parents')">
+                        👪 Родители
+                    </button>
+                </div>
+
+                <div id="mc-students-panel" class="sp-panel">
+                    <div class="sp-toolbar">
+                        <button type="button" class="icon-btn sp-search-toggle" onclick="toggleMyClassSearch('students')" aria-label="Поиск по учащимся класса">🔍</button>
+                        <input type="text" id="mc-students-search" class="search-input hidden" placeholder="Поиск учащегося (ФИО, класс)..." oninput="renderMyClassStudentsList()">
+                    </div>
+                    <div id="mc-students-list" class="contacts-list"></div>
+                </div>
+
+                <div id="mc-parents-panel" class="sp-panel hidden">
+                    <div class="sp-toolbar">
+                        <button type="button" class="icon-btn sp-search-toggle" onclick="toggleMyClassSearch('parents')" aria-label="Поиск по родителям класса">🔍</button>
+                        <input type="text" id="mc-parents-search" class="search-input hidden" placeholder="Поиск родителя (ФИО, телефон, ученик)..." oninput="renderMyClassParentsList()">
+                    </div>
+                    <div id="mc-parents-list" class="contacts-list"></div>
+                </div>
+            </div>
+
             <!-- Экран: Учащиеся и их родители -->
             <div id="students_parents-screen" class="screen">
                 <div class="screen-header">
@@ -362,7 +397,6 @@
                         <input type="text" id="new-parent-lastname" placeholder="Фамилия">
                         <input type="text" id="new-parent-firstname" placeholder="Имя">
                         <input type="tel" id="new-parent-phone" placeholder="Телефон">
-                        <input type="text" id="new-parent-class" placeholder="Класс ребёнка (например: 7А)" oninput="renderParentStudentSuggestions()">
                         <div class="input-wrap">
                             <input type="text" id="new-parent-student-query" placeholder="Имя или фамилия ребёнка (начните вводить)" autocomplete="off" oninput="onParentStudentQueryInput()" onfocus="renderParentStudentSuggestions()">
                             <input type="hidden" id="new-parent-student-id">

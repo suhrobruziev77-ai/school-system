@@ -173,6 +173,7 @@ let homeworkList = [];
 function getAllowedKeysForRole(role) {
     if (role === 'director') return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'parents', 'students', 'homework'];
     if (role === 'deputy') return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'parents', 'students', 'homework'];
+    if (role === 'teacher') return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'parents', 'students', 'homework'];
     return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'homework'];
 }
 
@@ -422,6 +423,15 @@ function showSection(section, options = {}) {
             return;
         }
         renderStudentsParents();
+    }
+    if (section === 'class') {
+        const classes = getTeacherHomeroomClasses();
+        if (currentRole !== 'teacher' || classes.length === 0) {
+            showToast('Раздел доступен только учителям с классным руководством', 'error');
+            showHome({ pushHistory: false });
+            return;
+        }
+        renderMyClassSection();
     }
     if (section === 'homework') renderHomework();
     if (section === 'staff') loadAndRenderStaff();
@@ -1101,7 +1111,7 @@ function applySessionUi(profile, savedSection) {
 
     const validSections = [
         'home', 'schedule', 'notes', 'tasks', 'contacts',
-        'staff', 'students_parents', 'homework', 'my-profile', 'chat'
+        'staff', 'students_parents', 'class', 'homework', 'my-profile', 'chat'
     ];
 
     renderHomeRoleActions(currentRole);
@@ -2012,13 +2022,10 @@ function onParentStudentQueryInput() {
 function renderParentStudentSuggestions() {
     const dropdown = document.getElementById('parent-student-dropdown');
     const queryInput = document.getElementById('new-parent-student-query');
-    const classInput = document.getElementById('new-parent-class');
     if (!dropdown || !queryInput) return;
 
     const q = queryInput.value.trim().toLowerCase();
-    const clsFilter = (classInput?.value || '').trim().toLowerCase();
-
-    if (!q && !clsFilter) {
+    if (!q) {
         dropdown.classList.add('hidden');
         return;
     }
@@ -2028,11 +2035,7 @@ function renderParentStudentSuggestions() {
         const fn = String(s.first_name || '').toLowerCase();
         const full = `${ln} ${fn}`.trim();
         const rev = `${fn} ${ln}`.trim();
-        const sClass = String(s.class_name || '').toLowerCase();
-
-        const classOk = !clsFilter || sClass.includes(clsFilter);
-        const nameOk = !q || ln.startsWith(q) || fn.startsWith(q) || full.includes(q) || rev.includes(q);
-        return classOk && nameOk;
+        return ln.startsWith(q) || fn.startsWith(q) || full.includes(q) || rev.includes(q);
     }).slice(0, 12);
 
    if (matches.length === 0) {
@@ -2056,16 +2059,13 @@ function selectParentStudent(studentId) {
     const student = (studentsList || []).find(s => String(s.id) === String(studentId));
     if (!student) return;
 
-    const hiddenId = document.getElementById('new-parent-student-id');
+const hiddenId = document.getElementById('new-parent-student-id');
     const queryInput = document.getElementById('new-parent-student-query');
-    const classInput = document.getElementById('new-parent-class');
     const dropdown = document.getElementById('parent-student-dropdown');
     const hint = document.getElementById('parent-linked-student-hint');
 
     if (hiddenId) hiddenId.value = student.id;
-    if (queryInput) queryInput.value = `${student.last_name || ''} ${student.first_name || ''}`.trim();
-    if (classInput && student.class_name) classInput.value = student.class_name;
-    if (dropdown) dropdown.classList.add('hidden');
+    if (queryInput) queryInput.value = `${student.last_name || ''} ${student.first_name || ''}`.trim();    if (dropdown) dropdown.classList.add('hidden');
     if (hint) {
         hint.textContent = `Будет привязан к ученику: ${student.last_name || ''} ${student.first_name || ''} (${student.class_name || '—'})`;
         hint.classList.remove('hidden');
@@ -2124,7 +2124,6 @@ async function addParentItem() {
     const lastName = document.getElementById('new-parent-lastname')?.value.trim() || '';
     const firstName = document.getElementById('new-parent-firstname')?.value.trim() || '';
     const phone = document.getElementById('new-parent-phone')?.value.trim() || '';
-    const className = document.getElementById('new-parent-class')?.value.trim() || '';
     const linkedStudentId = document.getElementById('new-parent-student-id')?.value.trim() || '';
 
     if (!lastName || !firstName) {
@@ -2140,7 +2139,7 @@ async function addParentItem() {
         last_name: lastName,
         first_name: firstName,
         phone,
-        class_name: student ? (student.class_name || className) : className,
+        class_name: student ? (student.class_name || '') : '',
         student_id: student ? student.id : null
     });
 
@@ -2152,7 +2151,7 @@ async function addParentItem() {
     }
 
     await saveAppState();
-    ['new-parent-lastname', 'new-parent-firstname', 'new-parent-phone', 'new-parent-class', 'new-parent-student-query', 'new-parent-student-id'].forEach(id => {
+    ['new-parent-lastname', 'new-parent-firstname', 'new-parent-phone', 'new-parent-student-query', 'new-parent-student-id'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = '';
     });
@@ -2286,6 +2285,203 @@ window.onParentStudentQueryInput = onParentStudentQueryInput;
 window.renderParentStudentSuggestions = renderParentStudentSuggestions;
 window.selectParentStudent = selectParentStudent;
 window.openStudentFromParent = openStudentFromParent;
+
+// ============ МОЙ КЛАСС (КЛАССНОЕ РУКОВОДСТВО УЧИТЕЛЯ) ============
+let activeMyClassTab = 'students';
+let selectedMyClassFilter = 'ALL';
+let highlightedMyClassStudentId = null;
+
+function getTeacherHomeroomClasses() {
+    if (!Array.isArray(currentProfile?.homeroom_classes)) return [];
+    return currentProfile.homeroom_classes
+        .map(c => String(c || '').trim())
+        .filter(Boolean)
+        .slice(0, 2);
+}
+
+function normalizeClassKey(cls) {
+    return String(cls || '').trim().toLowerCase();
+}
+
+function isStudentInTeacherClasses(student, classes) {
+    const allowed = new Set((classes || []).map(normalizeClassKey));
+    return allowed.has(normalizeClassKey(student?.class_name));
+}
+
+function getScopedClassStudents() {
+    const homeroom = getTeacherHomeroomClasses();
+    const base = (studentsList || []).filter(s => isStudentInTeacherClasses(s, homeroom));
+    if (selectedMyClassFilter === 'ALL') return base;
+    const target = normalizeClassKey(selectedMyClassFilter);
+    return base.filter(s => normalizeClassKey(s.class_name) === target);
+}
+
+function getScopedClassParents() {
+    const students = getScopedClassStudents();
+    const studentIds = new Set(students.map(s => String(s.id)));
+    const homeroom = getTeacherHomeroomClasses();
+    const allowedClasses = new Set(
+        (selectedMyClassFilter === 'ALL' ? homeroom : [selectedMyClassFilter]).map(normalizeClassKey)
+    );
+
+    return (parentsList || []).filter(p => (
+        (p.student_id && studentIds.has(String(p.student_id))) ||
+        allowedClasses.has(normalizeClassKey(p.class_name))
+    ));
+}
+
+function renderMyClassFilterBar() {
+    const bar = document.getElementById('my-class-filter-bar');
+    const title = document.getElementById('my-class-title');
+    const classes = getTeacherHomeroomClasses();
+
+    if (title) {
+        title.textContent = classes.length ? `👥 Мой класс (${classes.join(', ')})` : '👥 Мой класс';
+    }
+    if (!bar) return;
+
+    if (classes.length <= 1) {
+        selectedMyClassFilter = classes[0] || 'ALL';
+        bar.classList.add('hidden');
+        bar.innerHTML = '';
+        return;
+    }
+
+    if (selectedMyClassFilter !== 'ALL' && !classes.some(c => normalizeClassKey(c) === normalizeClassKey(selectedMyClassFilter))) {
+        selectedMyClassFilter = 'ALL';
+    }
+
+    bar.classList.remove('hidden');
+    bar.innerHTML = [
+        `<button type="button" class="day-tab ${selectedMyClassFilter === 'ALL' ? 'active' : ''}" onclick="setMyClassFilter('ALL')">Все (${classes.join(', ')})</button>`,
+        ...classes.map(cls => `
+            <button type="button" class="day-tab ${normalizeClassKey(selectedMyClassFilter) === normalizeClassKey(cls) ? 'active' : ''}" onclick="setMyClassFilter('${escapeHtml(cls)}')">${escapeHtml(cls)}</button>
+        `)
+    ].join('');
+}
+
+function setMyClassFilter(filter) {
+    selectedMyClassFilter = filter;
+    renderMyClassFilterBar();
+    renderMyClassStudentsList();
+    renderMyClassParentsList();
+}
+
+function switchMyClassTab(tab) {
+    activeMyClassTab = tab === 'parents' ? 'parents' : 'students';
+    document.getElementById('mc-tab-students')?.classList.toggle('active', activeMyClassTab === 'students');
+    document.getElementById('mc-tab-parents')?.classList.toggle('active', activeMyClassTab === 'parents');
+    document.getElementById('mc-students-panel')?.classList.toggle('hidden', activeMyClassTab !== 'students');
+    document.getElementById('mc-parents-panel')?.classList.toggle('hidden', activeMyClassTab !== 'parents');
+    renderMyClassStudentsList();
+    renderMyClassParentsList();
+}
+
+function toggleMyClassSearch(type) {
+    const inputId = type === 'parents' ? 'mc-parents-search' : 'mc-students-search';
+    const input = document.getElementById(inputId);
+    if (!input) return;
+    const isHidden = input.classList.toggle('hidden');
+    if (!isHidden) {
+        input.focus();
+    } else {
+        input.value = '';
+        if (type === 'parents') renderMyClassParentsList();
+        else renderMyClassStudentsList();
+    }
+}
+
+function openMyClassStudentFromParent(studentId) {
+    if (!studentId) {
+        showToast('Этот родитель не привязан к ученику', 'error');
+        return;
+    }
+    const exists = getScopedClassStudents().some(s => String(s.id) === String(studentId));
+    if (!exists) {
+        showToast('Ученик не найден в вашем классе', 'error');
+        return;
+    }
+    highlightedMyClassStudentId = String(studentId);
+    switchMyClassTab('students');
+    const card = document.querySelector(`#mc-students-list [data-student-id="${CSS.escape(String(studentId))}"]`);
+    if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function renderMyClassStudentsList() {
+    const list = document.getElementById('mc-students-list');
+    if (!list) return;
+    const q = (document.getElementById('mc-students-search')?.value || '').trim().toLowerCase();
+
+    const filtered = getScopedClassStudents().filter(s => {
+        const hay = `${s.last_name || ''} ${s.first_name || ''} ${s.class_name || ''}`.toLowerCase();
+        return !q || hay.includes(q);
+    });
+
+    if (filtered.length === 0) {
+        list.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:16px;">В вашем классе пока нет учащихся</p>';
+        return;
+    }
+
+    list.innerHTML = filtered.map(s => {
+        const isHighlighted = highlightedMyClassStudentId && String(s.id) === String(highlightedMyClassStudentId);
+        return `
+        <div class="contact-item ${isHighlighted ? 'highlighted-student' : ''}" data-student-id="${escapeHtml(String(s.id))}">
+            <div class="contact-avatar">${escapeHtml((s.last_name || s.first_name || '?').charAt(0).toUpperCase())}</div>
+            <div class="contact-info">
+                <h4>${escapeHtml(`${s.last_name || ''} ${s.first_name || ''}`.trim())}</h4>
+                <p>Класс: ${escapeHtml(s.class_name || '—')}</p>
+            </div>
+        </div>
+    `;
+    }).join('');
+}
+
+function renderMyClassParentsList() {
+    const list = document.getElementById('mc-parents-list');
+    if (!list) return;
+    const q = (document.getElementById('mc-parents-search')?.value || '').trim().toLowerCase();
+    const scopedStudents = getScopedClassStudents();
+
+    const filtered = getScopedClassParents().filter(p => {
+        const student = scopedStudents.find(s => String(s.id) === String(p.student_id));
+        const studentLabel = student ? `${student.last_name || ''} ${student.first_name || ''}` : '';
+        const hay = `${p.last_name || ''} ${p.first_name || ''} ${p.phone || ''} ${p.class_name || ''} ${studentLabel}`.toLowerCase();
+        return !q || hay.includes(q);
+    });
+
+    if (filtered.length === 0) {
+        list.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:16px;">В вашем классе пока нет родителей</p>';
+        return;
+    }
+
+    list.innerHTML = filtered.map(p => {
+        const student = scopedStudents.find(s => String(s.id) === String(p.student_id));
+        const studentText = student
+            ? ` • Ученик: ${escapeHtml(`${student.last_name || ''} ${student.first_name || ''}`.trim())}`
+            : '';
+        return `
+        <div class="contact-item clickable-card" onclick="openMyClassStudentFromParent('${escapeHtml(String(p.student_id || ''))}')">
+            <div class="contact-avatar">${escapeHtml((p.last_name || p.first_name || '?').charAt(0).toUpperCase())}</div>
+            <div class="contact-info">
+                <h4>${escapeHtml(`${p.last_name || ''} ${p.first_name || ''}`.trim())}</h4>
+                <p>${p.class_name ? 'Класс: ' + escapeHtml(p.class_name) : ''}${p.phone ? ' • ' + escapeHtml(p.phone) : ''}${studentText}</p>
+            </div>
+        </div>
+    `;
+    }).join('');
+}
+
+function renderMyClassSection() {
+    renderMyClassFilterBar();
+    renderMyClassStudentsList();
+    renderMyClassParentsList();
+}
+
+window.setMyClassFilter = setMyClassFilter;
+window.switchMyClassTab = switchMyClassTab;
+window.toggleMyClassSearch = toggleMyClassSearch;
+window.openMyClassStudentFromParent = openMyClassStudentFromParent;
+window.renderMyClassSection = renderMyClassSection;;
 window.handleNewStaffPositionChange = handleNewStaffPositionChange;
 window.handleEditStaffPositionChange = handleEditStaffPositionChange;
 window.openWorkloadModal = openWorkloadModal;
