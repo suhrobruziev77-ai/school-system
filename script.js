@@ -560,6 +560,7 @@ async function handleLogin() {
         // Успешный вход
         currentProfile = profile;
         currentRole = profile.role;
+        saveSessionToDevice(profile);
 
 // Обновляем UI
         const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель', staff: 'Техперсонал' };
@@ -605,6 +606,8 @@ function enterRolePanel() {
 }
 
 function logout() {
+    closeProfileDrawer();
+    document.getElementById('hamburger-menu')?.classList.add('hidden');
     stopAutoSync();
     currentProfile = null;
     currentRole = null;
@@ -1173,8 +1176,13 @@ function openProfileDrawer() {
 }
 
 function closeProfileDrawer() {
-    document.getElementById('profile-drawer-backdrop').classList.add('hidden');
-    document.getElementById('profile-drawer').classList.remove('open');
+    const backdrop = document.getElementById('profile-drawer-backdrop');
+    const drawer = document.getElementById('profile-drawer');
+    if (backdrop) backdrop.classList.add('hidden');
+    if (drawer) {
+        drawer.classList.remove('open');
+        drawer.setAttribute('aria-hidden', 'true');
+    }
 }
 
 function openMyProfileSection() {
