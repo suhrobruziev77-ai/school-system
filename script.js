@@ -1918,9 +1918,49 @@ window.renderHomework = renderHomework;
 
 // ============ УЧАЩИЕСЯ И РОДИТЕЛИ (ДИРЕКТОР / ЗАВУЧ) ============
 let activeSpTab = 'students';
+let highlightedStudentId = null;
+
+const SCHOOL_CLASSES = (() => {
+    const letters = ['А', 'Б', 'В', 'Г', 'Д', 'Е', 'Ж', 'З', 'И', 'К', 'Л', 'М'];
+    const list = [];
+    for (let grade = 1; grade <= 11; grade++) {
+        for (const letter of letters) {
+            list.push(`${grade}${letter}`);
+        }
+    }
+    return list;
+})();
 
 function canManageStudentsAndParents() {
     return currentRole === 'director' || currentRole === 'deputy';
+}
+
+function buildStudentClassPicker(selectedValue = '') {
+    const picker = document.getElementById('student-class-picker');
+    if (!picker) return;
+    picker.innerHTML = SCHOOL_CLASSES.map(cls => `
+        <button type="button" class="class-option-btn ${cls === selectedValue ? 'active' : ''}" onclick="selectStudentClass('${cls}')">
+            ${cls}
+        </button>
+    `).join('');
+}
+
+function toggleStudentClassPicker() {
+    if (!canManageStudentsAndParents()) return;
+    const picker = document.getElementById('student-class-picker');
+    if (!picker) return;
+    const currentVal = document.getElementById('new-student-class')?.value || '';
+    buildStudentClassPicker(currentVal);
+    picker.classList.toggle('hidden');
+}
+
+function selectStudentClass(cls) {
+    const hiddenInput = document.getElementById('new-student-class');
+    const btn = document.getElementById('new-student-class-btn');
+    const picker = document.getElementById('student-class-picker');
+    if (hiddenInput) hiddenInput.value = cls;
+    if (btn) btn.textContent = `Класс: ${cls}`;
+    if (picker) picker.classList.add('hidden');
 }
 
 function switchSpTab(tab) {
@@ -1953,20 +1993,51 @@ function toggleSpAddForm(type, forceState) {
     if (!form) return;
     const nextHidden = typeof forceState === 'boolean' ? !forceState : !form.classList.contains('hidden');
     form.classList.toggle('hidden', nextHidden);
+    if (!nextHidden && type === 'students') {
+        buildStudentClassPicker(document.getElementById('new-student-class')?.value || '');
+    }
+    if (!nextHidden && type === 'parents') {
+        renderParentStudentSuggestions();
+    }
 }
 
-async function addStudentItem() {
-    if (!canManageStudentsAndParents()) return;
-    const lastName = document.getElementById('new-student-lastname')?.value.trim() || '';
-    const firstName = document.getElementById('new-student-firstname')?.value.trim() || '';
-    const className = document.getElementById('new-student-class')?.value.trim() || '';
+function onParentStudentQueryInput() {
+    const hiddenId = document.getElementById('new-parent-student-id');
+    if (hiddenId) hiddenId.value = '';
+    const hint = document.getElementById('parent-linked-student-hint');
+    if (hint) hint.classList.add('hidden');
+    renderParentStudentSuggestions();
+}
 
-    if (!lastName || !firstName || !className) {
-        showToast('Заполните фамилию, имя и класс учащегося', 'error');
+function renderParentStudentSuggestions() {
+    const dropdown = document.getElementById('parent-student-dropdown');
+    const queryInput = document.getElementById('new-parent-student-query');
+    const classInput = document.getElementById('new-parent-class');
+    if (!dropdown || !queryInput) return;
+
+    const q = queryInput.value.trim().toLowerCase();
+    const clsFilter = (classInput?.value || '').trim().toLowerCase();
+
+    if (!q && !clsFilter) {
+        dropdown.classList.add('hidden');
         return;
     }
 
-    studentsList.unshift({
+    const matches = (studentsList || []).filter(s => {
+        const ln = String(s.last_name || '').toLowerCase();
+        const fn = String(s.first_name || '').toLowerCase();
+        const full = `${ln} ${fn}`.trim();
+        const rev = `${fn} ${ln}`.trim();
+        const sClass = String(s.class_name || '').toLowerCase();
+
+        const classOk = !clsFilter || sClass.includes(clsFilter);
+        const nameOk = !q || ln.startsWith(q) || fn.startsWith(q) || full.includes(q) || rev.includes(q);
+        return classOk && nameOk;
+    }).slice(0, 12);
+
+    if (matches.length === 0) {
+        dropdown.innerHTML = '<div class="saved-dropdown-item"><span class="saved-sub">Ученики не найдены</span></div>';
+        dropdown.classList.remove('hidden');аstudentsList.unshift({
         id: 'stu-' + Date.now(),
         last_name: lastName,
         first_name: firstName,
@@ -2028,6 +2099,167 @@ async function deleteParentItem(index) {
     renderParentsList();
     showToast('Родитель удалён', 'success');
 }
+        return;
+    }
+
+    dropdown.innerHTML = matches.map(s => `
+        <div class="saved-dropdown-item" onclick="selectParentStudent('${escapeHtml(String(s.id))}')">
+            <span>${escapeHtml(`${s.last_name || ''} ${s.first_name || ''}`.trim())}</span>
+            <span class="saved-sub">Класс: ${escapeHtml(s.class_name || '—')}</span>
+        </div>
+    `).join('');
+    dropdown.classList.remove('hidden');
+}
+
+function selectParentStudent(studentId) {
+    const student = (studentsList || []).find(s => String(s.id) === String(studentId));
+    if (!student) return;
+
+    const hiddenId = document.getElementById('new-parent-student-id');
+    const queryInput = document.getElementById('new-parent-student-query');
+    const classInput = document.getElementById('new-parent-class');
+    const dropdown = document.getElementById('parent-student-dropdown');
+    const hint = document.getElementById('parent-linked-student-hint');
+
+    if (hiddenId) hiddenId.value = student.id;
+    if (queryInput) queryInput.value = `${student.last_name || ''} ${student.first_name || ''}`.trim();
+    if (classInput && student.class_name) classInput.value = student.class_name;
+    if (dropdown) dropdown.classList.add('hidden');
+    if (hint) {
+        hint.textContent = `Будет привязан к ученику: ${student.last_name || ''} ${student.first_name || ''} (${student.class_name || '—'})`;
+        hint.classList.remove('hidden');
+    }
+}
+
+async function addStudentItem() {
+    if (!canManageStudentsAndParents()) return;
+    const lastName = document.getElementById('new-student-lastname')?.value.trim() || '';
+    const firstName = document.getElementById('new-student-firstname')?.value.trim() || '';
+    const className = document.getElementById('new-student-class')?.value.trim() || '';
+
+    if (!lastName || !firstName || !className) {
+        showToast('Заполните фамилию, имя и класс учащегося', 'error');
+        return;
+    }
+
+    studentsList.unshift({
+        id: 'stu-' + Date.now(),
+        last_name: lastName,
+        first_name: firstName,
+        class_name: className,
+        parent_ids: []
+    });
+
+    await saveAppState();
+    ['new-student-lastname', 'new-student-firstname', 'new-student-class'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+    const classBtn = document.getElementById('new-student-class-btn');
+    if (classBtn) classBtn.textContent = 'Выберите класс (1А–11М)';
+    document.getElementById('student-class-picker')?.classList.add('hidden');
+    toggleSpAddForm('students', false);
+    renderStudentsList();
+    showToast('Учащийся добавлен', 'success');
+}
+
+async function deleteStudentItem(studentId) {
+    if (!canManageStudentsAndParents()) return;
+    const idx = studentsList.findIndex(s => String(s.id) === String(studentId));
+    if (idx === -1) return;
+    const removed = studentsList[idx];
+    studentsList.splice(idx, 1);
+    parentsList = (parentsList || []).map(p => (
+        String(p.student_id) === String(removed.id) ? { ...p, student_id: null } : p
+    ));
+    await saveAppState();
+    renderStudentsList();
+    renderParentsList();
+    showToast('Учащийся удалён', 'success');
+}
+
+async function addParentItem() {
+    if (!canManageStudentsAndParents()) return;
+    const lastName = document.getElementById('new-parent-lastname')?.value.trim() || '';
+    const firstName = document.getElementById('new-parent-firstname')?.value.trim() || '';
+    const phone = document.getElementById('new-parent-phone')?.value.trim() || '';
+    const className = document.getElementById('new-parent-class')?.value.trim() || '';
+    const linkedStudentId = document.getElementById('new-parent-student-id')?.value.trim() || '';
+
+    if (!lastName || !firstName) {
+        showToast('Заполните фамилию и имя родителя', 'error');
+        return;
+    }
+
+    const student = (studentsList || []).find(s => String(s.id) === String(linkedStudentId));
+    const parentId = 'par-' + Date.now();
+
+    parentsList.unshift({
+        id: parentId,
+        last_name: lastName,
+        first_name: firstName,
+        phone,
+        class_name: student ? (student.class_name || className) : className,
+        student_id: student ? student.id : null
+    });
+
+    if (student) {
+        const currentParents = Array.isArray(student.parent_ids) ? student.parent_ids : [];
+        if (!currentParents.includes(parentId)) {
+            student.parent_ids = [...currentParents, parentId];
+        }
+    }
+
+    await saveAppState();
+    ['new-parent-lastname', 'new-parent-firstname', 'new-parent-phone', 'new-parent-class', 'new-parent-student-query', 'new-parent-student-id'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+    document.getElementById('parent-student-dropdown')?.classList.add('hidden');
+    const hint = document.getElementById('parent-linked-student-hint');
+    if (hint) {
+        hint.textContent = '';
+        hint.classList.add('hidden');
+    }
+    toggleSpAddForm('parents', false);
+    renderParentsList();
+    renderStudentsList();
+    showToast(student ? 'Родитель добавлен и привязан к ученику' : 'Родитель добавлен', 'success');
+}
+
+async function deleteParentItem(parentId) {
+    if (!canManageStudentsAndParents()) return;
+    const idx = parentsList.findIndex(p => String(p.id) === String(parentId));
+    if (idx === -1) return;
+    const removed = parentsList[idx];
+    parentsList.splice(idx, 1);
+    studentsList = (studentsList || []).map(s => ({
+        ...s,
+        parent_ids: Array.isArray(s.parent_ids) ? s.parent_ids.filter(id => String(id) !== String(removed.id)) : []
+    }));
+    await saveAppState();
+    renderParentsList();
+    renderStudentsList();
+    showToast('Родитель удалён', 'success');
+}
+
+function openStudentFromParent(studentId) {
+    if (!studentId) {
+        showToast('Этот родитель ещё не привязан к ученику', 'error');
+        return;
+    }
+    const exists = (studentsList || []).some(s => String(s.id) === String(studentId));
+    if (!exists) {
+        showToast('Привязанный ученик не найден', 'error');
+        return;
+    }
+    highlightedStudentId = String(studentId);
+    switchSpTab('students');
+    const card = document.querySelector(`[data-student-id="${CSS.escape(String(studentId))}"]`);
+    if (card) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+}
 
 function renderStudentsList() {
     const list = document.getElementById('sp-students-list');
@@ -2044,16 +2276,19 @@ function renderStudentsList() {
         return;
     }
 
-    list.innerHTML = filtered.map((s, idx) => `
-        <div class="contact-item">
+   list.innerHTML = filtered.map(s => {
+        const isHighlighted = highlightedStudentId && String(s.id) === String(highlightedStudentId);
+        return `
+        <div class="contact-item ${isHighlighted ? 'highlighted-student' : ''}" data-student-id="${escapeHtml(String(s.id))}">
             <div class="contact-avatar">${escapeHtml((s.last_name || s.first_name || '?').charAt(0).toUpperCase())}</div>
             <div class="contact-info">
                 <h4>${escapeHtml(`${s.last_name || ''} ${s.first_name || ''}`.trim())}</h4>
                 <p>Класс: ${escapeHtml(s.class_name || '—')}</p>
             </div>
-            <button type="button" class="delete-btn" onclick="deleteStudentItem(${idx})">✕</button>
+            <button type="button" class="delete-btn" onclick="event.stopPropagation(); deleteStudentItem('${escapeHtml(String(s.id))}')">✕</button>
         </div>
-    `).join('');
+    `;
+    }).join('');
 }
 
 function renderParentsList() {
@@ -2062,7 +2297,9 @@ function renderParentsList() {
     const q = (document.getElementById('sp-parents-search')?.value || '').trim().toLowerCase();
 
     const filtered = (parentsList || []).filter(p => {
-        const hay = `${p.last_name || ''} ${p.first_name || ''} ${p.phone || ''} ${p.class_name || ''}`.toLowerCase();
+        const student = (studentsList || []).find(s => String(s.id) === String(p.student_id));
+        const studentLabel = student ? `${student.last_name || ''} ${student.first_name || ''}` : '';
+        const hay = `${p.last_name || ''} ${p.first_name || ''} ${p.phone || ''} ${p.class_name || ''} ${studentLabel}`.toLowerCase();
         return !q || hay.includes(q);
     });
 
@@ -2071,16 +2308,22 @@ function renderParentsList() {
         return;
     }
 
-    list.innerHTML = filtered.map((p, idx) => `
-        <div class="contact-item">
+    list.innerHTML = filtered.map(p => {
+        const student = (studentsList || []).find(s => String(s.id) === String(p.student_id));
+        const studentText = student
+            ? ` • Ученик: ${escapeHtml(`${student.last_name || ''} ${student.first_name || ''}`.trim())}`
+            : '';
+        return `
+        <div class="contact-item clickable-card" onclick="openStudentFromParent('${escapeHtml(String(p.student_id || ''))}')">
             <div class="contact-avatar">${escapeHtml((p.last_name || p.first_name || '?').charAt(0).toUpperCase())}</div>
             <div class="contact-info">
                 <h4>${escapeHtml(`${p.last_name || ''} ${p.first_name || ''}`.trim())}</h4>
-                <p>${p.class_name ? 'Класс: ' + escapeHtml(p.class_name) : ''}${p.phone ? ' • ' + escapeHtml(p.phone) : ''}</p>
+                <p>${p.class_name ? 'Класс: ' + escapeHtml(p.class_name) : ''}${p.phone ? ' • ' + escapeHtml(p.phone) : ''}${studentText}</p>
             </div>
-            <button type="button" class="delete-btn" onclick="deleteParentItem(${idx})">✕</button>
+            <button type="button" class="delete-btn" onclick="event.stopPropagation(); deleteParentItem('${escapeHtml(String(p.id))}')">✕</button>
         </div>
-    `).join('');
+    `;
+    }).join('');
 }
 
 function renderStudentsParents() {
@@ -2096,6 +2339,12 @@ window.deleteStudentItem = deleteStudentItem;
 window.addParentItem = addParentItem;
 window.deleteParentItem = deleteParentItem;
 window.renderStudentsParents = renderStudentsParents;
+window.toggleStudentClassPicker = toggleStudentClassPicker;
+window.selectStudentClass = selectStudentClass;
+window.onParentStudentQueryInput = onParentStudentQueryInput;
+window.renderParentStudentSuggestions = renderParentStudentSuggestions;
+window.selectParentStudent = selectParentStudent;
+window.openStudentFromParent = openStudentFromParent;
 window.handleNewStaffPositionChange = handleNewStaffPositionChange;
 window.handleEditStaffPositionChange = handleEditStaffPositionChange;
 window.openWorkloadModal = openWorkloadModal;

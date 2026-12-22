@@ -1245,6 +1245,63 @@ body.restoring-session #login-screen {
 .sp-toolbar .search-input.hidden {
     display: none;
 }
+
+.class-picker-wrap {
+    position: relative;
+}
+
+.class-picker-btn {
+    text-align: left;
+    cursor: pointer;
+}
+
+.class-picker-dropdown {
+    position: absolute;
+    top: calc(100% - 8px);
+    left: 0;
+    right: 0;
+    max-height: 240px;
+    overflow-y: auto;
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.16);
+    padding: 8px;
+    z-index: 80;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+}
+
+.class-picker-dropdown.hidden {
+    display: none;
+}
+
+.class-option-btn {
+    border: 1px solid var(--border-color);
+    background: var(--bg-color);
+    color: var(--text-primary);
+    border-radius: 8px;
+    padding: 8px 4px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.class-option-btn.active {
+    background: var(--primary-color);
+    color: #FFFFFF;
+    border-color: var(--primary-color);
+}
+
+.contact-item.clickable-card {
+    cursor: pointer;
+}
+
+.contact-item.highlighted-student {
+    outline: 2px solid var(--primary-color);
+    background: #EFF6FF;
+}
 .modal {
     position: fixed;
     inset: 0;

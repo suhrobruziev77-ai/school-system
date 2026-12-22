@@ -333,7 +333,13 @@
                         <h3 style="margin-bottom:10px;">Добавить учащегося</h3>
                         <input type="text" id="new-student-lastname" placeholder="Фамилия">
                         <input type="text" id="new-student-firstname" placeholder="Имя">
-                        <input type="text" id="new-student-class" placeholder="Класс (например: 7А)">
+                        <div class="input-wrap class-picker-wrap">
+                            <button type="button" id="new-student-class-btn" class="select-input class-picker-btn" onclick="toggleStudentClassPicker()">
+                                Выберите класс (1А–11М)
+                            </button>
+                            <input type="hidden" id="new-student-class">
+                            <div id="student-class-picker" class="class-picker-dropdown hidden"></div>
+                        </div>
                         <div class="form-actions">
                             <button type="button" class="cancel-btn" onclick="toggleSpAddForm('students', false)">Отмена</button>
                             <button type="button" class="save-btn" onclick="addStudentItem()">Сохранить</button>
@@ -356,7 +362,13 @@
                         <input type="text" id="new-parent-lastname" placeholder="Фамилия">
                         <input type="text" id="new-parent-firstname" placeholder="Имя">
                         <input type="tel" id="new-parent-phone" placeholder="Телефон">
-                        <input type="text" id="new-parent-class" placeholder="Класс ребёнка (например: 7А)">
+                        <input type="text" id="new-parent-class" placeholder="Класс ребёнка (например: 7А)" oninput="renderParentStudentSuggestions()">
+                        <div class="input-wrap">
+                            <input type="text" id="new-parent-student-query" placeholder="Имя или фамилия ребёнка (начните вводить)" autocomplete="off" oninput="onParentStudentQueryInput()" onfocus="renderParentStudentSuggestions()">
+                            <input type="hidden" id="new-parent-student-id">
+                            <div id="parent-student-dropdown" class="saved-dropdown hidden"></div>
+                        </div>
+                        <div id="parent-linked-student-hint" class="hw-meta hidden"></div>
                         <div class="form-actions">
                             <button type="button" class="cancel-btn" onclick="toggleSpAddForm('parents', false)">Отмена</button>
                             <button type="button" class="save-btn" onclick="addParentItem()">Сохранить</button>
