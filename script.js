@@ -2481,7 +2481,275 @@ window.setMyClassFilter = setMyClassFilter;
 window.switchMyClassTab = switchMyClassTab;
 window.toggleMyClassSearch = toggleMyClassSearch;
 window.openMyClassStudentFromParent = openMyClassStudentFromParent;
-window.renderMyClassSection = renderMyClassSection;;
+window.renderMyClassSection = renderMyClassSection;
+
+let pendingDeleteAction = null;
+
+function openConfirmDeleteModal(text, onConfirm) {
+    pendingDeleteAction = onConfirm;
+    const textEl = document.getElementById('confirm-delete-text');
+    if (textEl) textEl.textContent = text;
+    document.getElementById('confirm-delete-modal')?.classList.remove('hidden');
+}
+
+function closeConfirmDeleteModal() {
+    pendingDeleteAction = null;
+    document.getElementById('confirm-delete-modal')?.classList.add('hidden');
+}
+
+document.getElementById('confirm-delete-yes')?.addEventListener('click', async () => {
+    const fn = pendingDeleteAction;
+    closeConfirmDeleteModal();
+    if (typeof fn === 'function') await fn();
+});
+
+function confirmDeleteStaff(staffId) {
+    if (!staffId) return;
+    const person = staffProfiles.find(p => String(p.id) === String(staffId));
+    const label = person ? `${person.last_name || ''} ${person.first_name || ''}`.trim() : 'сотрудника';
+    openConfirmDeleteModal(
+        `Удалить ${label} из системы и с сервера? Это действие необратимо.`,
+        async () => {
+            const { error } = await supabaseClient.from('profiles').delete().eq('id', staffId);
+            if (error) {
+                console.error('deleteStaffProfile:', error);
+                showToast('Ошибка удаления сотрудника с сервера', 'error');
+                return;
+            }
+            cancelStaffEdit();
+            await loadAndRenderStaff();
+            showToast('Сотрудник полностью удалён', 'success');
+        }
+    );
+}
+
+function confirmDeleteStudent(studentId) {
+    if (!studentId) return;
+    const s = (studentsList || []).find(item => String(item.id) === String(studentId));
+    const label = s ? `${s.last_name || ''} ${s.first_name || ''}`.trim() : 'учащегося';
+    openConfirmDeleteModal(
+        `Удалить учащегося ${label} с сервера и отвязать родителей?`,
+        async () => {
+            await deleteStudentItem(studentId);
+            cancelEditStudent();
+        }
+    );
+}
+
+function confirmDeleteParent(parentId) {
+    if (!parentId) return;
+    const p = (parentsList || []).find(item => String(item.id) === String(parentId));
+    const label = p ? `${p.last_name || ''} ${p.first_name || ''}`.trim() : 'родителя';
+    openConfirmDeleteModal(
+        `Удалить родителя ${label} с сервера?`,
+        async () => {
+            await deleteParentItem(parentId);
+            cancelEditParent();
+        }
+    );
+}
+
+function startEditStudent(studentId, fromMyClass = false) {
+    const s = (studentsList || []).find(item => String(item.id) === String(studentId));
+    if (!s) return;
+    if (fromMyClass) {
+        document.getElementById('mc-add-student-form')?.classList.add('hidden');
+        document.getElementById('mc-edit-student-id').value = s.id;
+        document.getElementById('mc-edit-student-lastname').value = s.last_name || '';
+        document.getElementById('mc-edit-student-firstname').value = s.first_name || '';
+        const sel = document.getElementById('mc-edit-student-class');
+        const classes = getTeacherHomeroomClasses();
+        if (sel) {
+            sel.innerHTML = classes.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+            sel.value = s.class_name || classes[0] || '';
+        }
+        document.getElementById('mc-edit-student-form')?.classList.remove('hidden');
+        return;
+    }
+    document.getElementById('sp-add-student-form')?.classList.add('hidden');
+    document.getElementById('edit-student-id').value = s.id;
+    document.getElementById('edit-student-lastname').value = s.last_name || '';
+    document.getElementById('edit-student-firstname').value = s.first_name || '';
+    document.getElementById('edit-student-class').value = s.class_name || '';
+    const btn = document.getElementById('edit-student-class-btn');
+    if (btn) btn.textContent = s.class_name ? `Класс: ${s.class_name}` : 'Выберите класс (1А–11М)';
+    document.getElementById('sp-edit-student-form')?.classList.remove('hidden');
+}
+
+function cancelEditStudent() {
+    document.getElementById('sp-edit-student-form')?.classList.add('hidden');
+    document.getElementById('mc-edit-student-form')?.classList.add('hidden');
+}
+
+async function saveEditStudent() {
+    const isMyClass = activeSection === 'class';
+    const id = document.getElementById(isMyClass ? 'mc-edit-student-id' : 'edit-student-id')?.value;
+    const lastName = document.getElementById(isMyClass ? 'mc-edit-student-lastname' : 'edit-student-lastname')?.value.trim() || '';
+    const firstName = document.getElementById(isMyClass ? 'mc-edit-student-firstname' : 'edit-student-firstname')?.value.trim() || '';
+    const className = document.getElementById(isMyClass ? 'mc-edit-student-class' : 'edit-student-class')?.value.trim() || '';
+
+    if (!id || !lastName || !firstName || !className) {
+        showToast('Заполните фамилию, имя и класс', 'error');
+        return;
+    }
+
+    const idx = studentsList.findIndex(s => String(s.id) === String(id));
+    if (idx === -1) return;
+
+    studentsList[idx] = { ...studentsList[idx], last_name: lastName, first_name: firstName, class_name: className };
+    parentsList = (parentsList || []).map(p => (
+        String(p.student_id) === String(id) ? { ...p, class_name: className } : p
+    ));
+
+    await saveAppState();
+    cancelEditStudent();
+    renderStudentsParents();
+    if (activeSection === 'class') renderMyClassSection();
+    showToast('Данные учащегося обновлены на сервере', 'success');
+}
+
+function startEditParent(parentId, fromMyClass = false) {
+    const p = (parentsList || []).find(item => String(item.id) === String(parentId));
+    if (!p) return;
+    const student = (studentsList || []).find(s => String(s.id) === String(p.student_id));
+    const prefix = fromMyClass ? 'mc-edit-parent-' : 'edit-parent-';
+    document.getElementById(fromMyClass ? 'mc-add-parent-form' : 'sp-add-parent-form')?.classList.add('hidden');
+    document.getElementById(prefix + 'id').value = p.id;
+    document.getElementById(prefix + 'lastname').value = p.last_name || '';
+    document.getElementById(prefix + 'firstname').value = p.first_name || '';
+    document.getElementById(prefix + 'phone').value = p.phone || '';
+    document.getElementById(prefix + 'student-id').value = p.student_id || '';
+    document.getElementById(prefix + 'student-query').value = student ? `${student.last_name || ''} ${student.first_name || ''}`.trim() : '';
+    document.getElementById(fromMyClass ? 'mc-edit-parent-form' : 'sp-edit-parent-form')?.classList.remove('hidden');
+}
+
+function cancelEditParent() {
+    document.getElementById('sp-edit-parent-form')?.classList.add('hidden');
+    document.getElementById('mc-edit-parent-form')?.classList.add('hidden');
+}
+
+async function saveEditParent() {
+    const isMyClass = activeSection === 'class';
+    const prefix = isMyClass ? 'mc-edit-parent-' : 'edit-parent-';
+    const id = document.getElementById(prefix + 'id')?.value;
+    const lastName = document.getElementById(prefix + 'lastname')?.value.trim() || '';
+    const firstName = document.getElementById(prefix + 'firstname')?.value.trim() || '';
+    const phone = document.getElementById(prefix + 'phone')?.value.trim() || '';
+    const linkedStudentId = document.getElementById(prefix + 'student-id')?.value.trim() || '';
+
+    if (!id || !lastName || !firstName) {
+        showToast('Заполните фамилию и имя родителя', 'error');
+        return;
+    }
+
+    const idx = parentsList.findIndex(p => String(p.id) === String(id));
+    if (idx === -1) return;
+
+    const student = (studentsList || []).find(s => String(s.id) === String(linkedStudentId));
+    parentsList[idx] = {
+        ...parentsList[idx],
+        last_name: lastName,
+        first_name: firstName,
+        phone,
+        student_id: student ? student.id : null,
+        class_name: student ? (student.class_name || '') : (parentsList[idx].class_name || '')
+    };
+
+    studentsList = (studentsList || []).map(s => {
+        const current = Array.isArray(s.parent_ids) ? s.parent_ids.filter(pid => String(pid) !== String(id)) : [];
+        if (student && String(s.id) === String(student.id)) current.push(id);
+        return { ...s, parent_ids: current };
+    });
+
+    await saveAppState();
+    cancelEditParent();
+    renderStudentsParents();
+    if (activeSection === 'class') renderMyClassSection();
+    showToast('Данные родителя обновлены на сервере', 'success');
+}
+
+function toggleMyClassAddForm(type, forceState) {
+    const classes = getTeacherHomeroomClasses();
+    if (currentRole !== 'teacher' || classes.length === 0) return;
+    const formId = type === 'parents' ? 'mc-add-parent-form' : 'mc-add-student-form';
+    const form = document.getElementById(formId);
+    if (!form) return;
+    const nextHidden = typeof forceState === 'boolean' ? !forceState : !form.classList.contains('hidden');
+    form.classList.toggle('hidden', nextHidden);
+    if (!nextHidden && type === 'students') {
+        const sel = document.getElementById('mc-new-student-class');
+        if (sel) {
+            sel.innerHTML = classes.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+        }
+    }
+}
+
+async function addMyClassStudentItem() {
+    const classes = getTeacherHomeroomClasses();
+    const lastName = document.getElementById('mc-new-student-lastname')?.value.trim() || '';
+    const firstName = document.getElementById('mc-new-student-firstname')?.value.trim() || '';
+    const className = document.getElementById('mc-new-student-class')?.value.trim() || '';
+    if (!lastName || !firstName || !classes.some(c => normalizeClassKey(c) === normalizeClassKey(className))) {
+        showToast('Заполните данные в рамках вашего класса', 'error');
+        return;
+    }
+    studentsList.unshift({
+        id: 'stu-' + Date.now(),
+        last_name: lastName,
+        first_name: firstName,
+        class_name: className,
+        parent_ids: []
+    });
+    await saveAppState();
+    toggleMyClassAddForm('students', false);
+    renderMyClassSection();
+    showToast('Учащийся добавлен в класс', 'success');
+}
+
+async function addMyClassParentItem() {
+    const classes = getTeacherHomeroomClasses();
+    const lastName = document.getElementById('mc-new-parent-lastname')?.value.trim() || '';
+    const firstName = document.getElementById('mc-new-parent-firstname')?.value.trim() || '';
+    const phone = document.getElementById('mc-new-parent-phone')?.value.trim() || '';
+    const linkedStudentId = document.getElementById('mc-new-parent-student-id')?.value.trim() || '';
+    if (!lastName || !firstName) {
+        showToast('Заполните фамилию и имя родителя', 'error');
+        return;
+    }
+    const student = getScopedClassStudents().find(s => String(s.id) === String(linkedStudentId));
+    const parentId = 'par-' + Date.now();
+    parentsList.unshift({
+        id: parentId,
+        last_name: lastName,
+        first_name: firstName,
+        phone,
+        class_name: student ? student.class_name : (classes[0] || ''),
+        student_id: student ? student.id : null
+    });
+    if (student) {
+        const current = Array.isArray(student.parent_ids) ? student.parent_ids : [];
+        if (!current.includes(parentId)) student.parent_ids = [...current, parentId];
+    }
+    await saveAppState();
+    toggleMyClassAddForm('parents', false);
+    renderMyClassSection();
+    showToast('Родитель добавлен в класс', 'success');
+}
+
+window.openConfirmDeleteModal = openConfirmDeleteModal;
+window.closeConfirmDeleteModal = closeConfirmDeleteModal;
+window.confirmDeleteStaff = confirmDeleteStaff;
+window.confirmDeleteStudent = confirmDeleteStudent;
+window.confirmDeleteParent = confirmDeleteParent;
+window.startEditStudent = startEditStudent;
+window.cancelEditStudent = cancelEditStudent;
+window.saveEditStudent = saveEditStudent;
+window.startEditParent = startEditParent;
+window.cancelEditParent = cancelEditParent;
+window.saveEditParent = saveEditParent;
+window.toggleMyClassAddForm = toggleMyClassAddForm;
+window.addMyClassStudentItem = addMyClassStudentItem;
+window.addMyClassParentItem = addMyClassParentItem;
 window.handleNewStaffPositionChange = handleNewStaffPositionChange;
 window.handleEditStaffPositionChange = handleEditStaffPositionChange;
 window.openWorkloadModal = openWorkloadModal;

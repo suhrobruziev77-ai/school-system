@@ -154,10 +154,13 @@
                     </div>
                     <div id="add-note-form" class="add-form hidden">
                         <textarea id="note-text" placeholder="Введите текст заметки..."></textarea>
-                        <div class="form-actions">
-                            <button class="cancel-btn" onclick="cancelAddNote()">Отмена</button>
-                            <button class="save-btn" onclick="saveNote()">Сохранить</button>
-                        </div>
+                        <div class="form-actions edit-actions-spread">
+    <button type="button" class="danger-btn" onclick="confirmDeleteStaff(document.getElementById('edit-staff-id').value)">Удалить</button>
+    <div class="form-actions-right">
+        <button type="button" class="cancel-btn" onclick="cancelStaffEdit()">Отмена</button>
+        <button type="button" class="save-btn" onclick="saveStaffEdit()">Сохранить</button>
+    </div>
+</div>
                     </div>
                 </div>
             </div>
@@ -327,6 +330,31 @@
                     <div class="sp-toolbar">
                         <button type="button" class="icon-btn sp-search-toggle" onclick="toggleMyClassSearch('students')" aria-label="Поиск по учащимся класса">🔍</button>
                         <input type="text" id="mc-students-search" class="search-input hidden" placeholder="Поиск учащегося (ФИО, класс)..." oninput="renderMyClassStudentsList()">
+                        <button type="button" class="add-btn" onclick="toggleMyClassAddForm('students')" title="Добавить учащегося в класс">+</button>
+                    </div>
+                    <div id="mc-add-student-form" class="add-form hidden">
+                        <h3 style="margin-bottom:10px;">Добавить учащегося в класс</h3>
+                        <input type="text" id="mc-new-student-lastname" placeholder="Фамилия">
+                        <input type="text" id="mc-new-student-firstname" placeholder="Имя">
+                        <select id="mc-new-student-class" class="select-input"></select>
+                        <div class="form-actions">
+                            <button type="button" class="cancel-btn" onclick="toggleMyClassAddForm('students', false)">Отмена</button>
+                            <button type="button" class="save-btn" onclick="addMyClassStudentItem()">Сохранить</button>
+                        </div>
+                    </div>
+                    <div id="mc-edit-student-form" class="add-form hidden">
+                        <h3 style="margin-bottom:10px;">Редактировать учащегося</h3>
+                        <input type="hidden" id="mc-edit-student-id">
+                        <input type="text" id="mc-edit-student-lastname" placeholder="Фамилия">
+                        <input type="text" id="mc-edit-student-firstname" placeholder="Имя">
+                        <select id="mc-edit-student-class" class="select-input"></select>
+                        <div class="form-actions edit-actions-spread">
+                            <button type="button" class="danger-btn" onclick="confirmDeleteStudent(document.getElementById('mc-edit-student-id').value)">Удалить</button>
+                            <div class="form-actions-right">
+                                <button type="button" class="cancel-btn" onclick="cancelEditStudent()">Отмена</button>
+                                <button type="button" class="save-btn" onclick="saveEditStudent()">Сохранить</button>
+                            </div>
+                        </div>
                     </div>
                     <div id="mc-students-list" class="contacts-list"></div>
                 </div>
@@ -335,6 +363,41 @@
                     <div class="sp-toolbar">
                         <button type="button" class="icon-btn sp-search-toggle" onclick="toggleMyClassSearch('parents')" aria-label="Поиск по родителям класса">🔍</button>
                         <input type="text" id="mc-parents-search" class="search-input hidden" placeholder="Поиск родителя (ФИО, телефон, ученик)..." oninput="renderMyClassParentsList()">
+                        <button type="button" class="add-btn" onclick="toggleMyClassAddForm('parents')" title="Добавить родителя в класс">+</button>
+                    </div>
+                    <div id="mc-add-parent-form" class="add-form hidden">
+                        <h3 style="margin-bottom:10px;">Добавить родителя в класс</h3>
+                        <input type="text" id="mc-new-parent-lastname" placeholder="Фамилия">
+                        <input type="text" id="mc-new-parent-firstname" placeholder="Имя">
+                        <input type="tel" id="mc-new-parent-phone" placeholder="Телефон">
+                        <div class="input-wrap">
+                            <input type="text" id="mc-new-parent-student-query" placeholder="Имя или фамилия ребёнка" autocomplete="off" oninput="onMyClassParentStudentQueryInput()" onfocus="renderMyClassParentStudentSuggestions()">
+                            <input type="hidden" id="mc-new-parent-student-id">
+                            <div id="mc-parent-student-dropdown" class="saved-dropdown hidden"></div>
+                        </div>
+                        <div class="form-actions">
+                            <button type="button" class="cancel-btn" onclick="toggleMyClassAddForm('parents', false)">Отмена</button>
+                            <button type="button" class="save-btn" onclick="addMyClassParentItem()">Сохранить</button>
+                        </div>
+                    </div>
+                    <div id="mc-edit-parent-form" class="add-form hidden">
+                        <h3 style="margin-bottom:10px;">Редактировать родителя</h3>
+                        <input type="hidden" id="mc-edit-parent-id">
+                        <input type="text" id="mc-edit-parent-lastname" placeholder="Фамилия">
+                        <input type="text" id="mc-edit-parent-firstname" placeholder="Имя">
+                        <input type="tel" id="mc-edit-parent-phone" placeholder="Телефон">
+                        <div class="input-wrap">
+                            <input type="text" id="mc-edit-parent-student-query" placeholder="Имя или фамилия ребёнка" autocomplete="off" oninput="onEditParentStudentQueryInput()" onfocus="renderEditParentStudentSuggestions()">
+                            <input type="hidden" id="mc-edit-parent-student-id">
+                            <div id="edit-parent-student-dropdown" class="saved-dropdown hidden"></div>
+                        </div>
+                        <div class="form-actions edit-actions-spread">
+                            <button type="button" class="danger-btn" onclick="confirmDeleteParent(document.getElementById('mc-edit-parent-id').value)">Удалить</button>
+                            <div class="form-actions-right">
+                                <button type="button" class="cancel-btn" onclick="cancelEditParent()">Отмена</button>
+                                <button type="button" class="save-btn" onclick="saveEditParent()">Сохранить</button>
+                            </div>
+                        </div>
                     </div>
                     <div id="mc-parents-list" class="contacts-list"></div>
                 </div>
@@ -381,6 +444,24 @@
                         </div>
                     </div>
 
+                    <div id="sp-edit-student-form" class="add-form hidden">
+                        <h3 style="margin-bottom:10px;">Редактировать учащегося</h3>
+                        <input type="hidden" id="edit-student-id">
+                        <input type="text" id="edit-student-lastname" placeholder="Фамилия">
+                        <input type="text" id="edit-student-firstname" placeholder="Имя">
+                        <div class="input-wrap class-picker-wrap">
+                            <button type="button" id="edit-student-class-btn" class="select-input class-picker-btn" onclick="toggleStudentClassPicker('edit')">Выберите класс (1А–11М)</button>
+                            <input type="hidden" id="edit-student-class">
+                            <div id="edit-student-class-picker" class="class-picker-dropdown hidden"></div>
+                        </div>
+                        <div class="form-actions edit-actions-spread">
+                            <button type="button" class="danger-btn" onclick="confirmDeleteStudent(document.getElementById('edit-student-id').value)">Удалить</button>
+                            <div class="form-actions-right">
+                                <button type="button" class="cancel-btn" onclick="cancelEditStudent()">Отмена</button>
+                                <button type="button" class="save-btn" onclick="saveEditStudent()">Сохранить</button>
+                            </div>
+                        </div>
+                    </div>
                     <div id="sp-students-list" class="contacts-list"></div>
                 </div>
 
@@ -409,6 +490,25 @@
                         </div>
                     </div>
 
+                    <div id="sp-edit-parent-form" class="add-form hidden">
+                        <h3 style="margin-bottom:10px;">Редактировать родителя</h3>
+                        <input type="hidden" id="edit-parent-id">
+                        <input type="text" id="edit-parent-lastname" placeholder="Фамилия">
+                        <input type="text" id="edit-parent-firstname" placeholder="Имя">
+                        <input type="tel" id="edit-parent-phone" placeholder="Телефон">
+                        <div class="input-wrap">
+                            <input type="text" id="edit-parent-student-query" placeholder="Имя или фамилия ребёнка" autocomplete="off" oninput="onEditParentStudentQueryInput()" onfocus="renderEditParentStudentSuggestions()">
+                            <input type="hidden" id="edit-parent-student-id">
+                            <div id="edit-parent-student-dropdown" class="saved-dropdown hidden"></div>
+                        </div>
+                        <div class="form-actions edit-actions-spread">
+                            <button type="button" class="danger-btn" onclick="confirmDeleteParent(document.getElementById('edit-parent-id').value)">Удалить</button>
+                            <div class="form-actions-right">
+                                <button type="button" class="cancel-btn" onclick="cancelEditParent()">Отмена</button>
+                                <button type="button" class="save-btn" onclick="saveEditParent()">Сохранить</button>
+                            </div>
+                        </div>
+                    </div>
                     <div id="sp-parents-list" class="contacts-list"></div>
                 </div>
             </div>
@@ -599,5 +699,15 @@
             });
         }
     </script>
+<div id="confirm-delete-modal" class="modal-backdrop hidden">
+        <div class="modal-card">
+            <h3>Подтверждение удаления</h3>
+            <p id="confirm-delete-text">Вы уверены, что хотите удалить запись с сервера?</p>
+            <div class="modal-actions">
+                <button type="button" class="cancel-btn" onclick="closeConfirmDeleteModal()">Отмена</button>
+                <button type="button" id="confirm-delete-yes" class="danger-btn">Да, удалить</button>
+            </div>
+        </div>
+    </div>
 </body>
 </html>

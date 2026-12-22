@@ -1302,6 +1302,29 @@ body.restoring-session #login-screen {
     outline: 2px solid var(--primary-color);
     background: #EFF6FF;
 }
+
+.edit-actions-spread {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 28px;
+}
+
+.form-actions-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.danger-btn {
+    background: #DC2626;
+    color: #FFFFFF;
+    border: none;
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
 .modal {
     position: fixed;
     inset: 0;
