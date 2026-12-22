@@ -201,6 +201,7 @@ if (allowed.includes('notes')) notes = Array.isArray(serverPayload.notes) ? serv
     renderTasks();
     renderContacts();
     renderHomework();
+    if (activeSection === 'students_parents') renderStudentsParents();
     if (activeSection === 'schedule') {
         const activeTab = document.querySelector('.day-tab.active');
         renderSchedule(activeTab ? activeTab.dataset.day : 'monday');
@@ -414,6 +415,14 @@ function showSection(section, options = {}) {
     if (section === 'notes') renderNotes();
     if (section === 'tasks') renderTasks();
     if (section === 'contacts') renderContacts();
+    if (section === 'students_parents') {
+        if (!canManageStudentsAndParents()) {
+            showToast('Раздел доступен только директору и завучу', 'error');
+            showHome({ pushHistory: false });
+            return;
+        }
+        renderStudentsParents();
+    }
     if (section === 'homework') renderHomework();
     if (section === 'staff') loadAndRenderStaff();
     if (section === 'my-profile') renderMyProfile();
@@ -433,6 +442,7 @@ function renderHomeRoleActions(role = currentRole) {
             { icon: '👥', label: 'Персонал', section: 'staff' }
         ],
         deputy: [
+            { icon: '👨‍👩‍👧‍👦', label: 'Учащиеся и их родители', section: 'students_parents' },
             { icon: '📚', label: 'Уроки', section: 'lessons' },
             { icon: '👨‍🏫', label: 'Учителя', section: 'teachers' },
             { icon: '📊', label: 'Отчеты', section: 'reports' }
@@ -440,7 +450,9 @@ function renderHomeRoleActions(role = currentRole) {
         teacher: [
             { icon: '📝', label: 'Журналы', section: 'grades' },
             { icon: '📚', label: 'Домашние задания', section: 'homework' },
-            { icon: '👥', label: 'Мой класс', section: 'class' }
+            ...(Array.isArray(currentProfile?.homeroom_classes) && currentProfile.homeroom_classes.length > 0
+                ? [{ icon: '👥', label: `Мой класс (${currentProfile.homeroom_classes.slice(0, 2).join(', ')})`, section: 'class' }]
+                : [])
         ],
         staff: [
             { icon: '📋', label: 'Задачи', section: 'tasks' },
@@ -1089,7 +1101,7 @@ function applySessionUi(profile, savedSection) {
 
     const validSections = [
         'home', 'schedule', 'notes', 'tasks', 'contacts',
-        'staff', 'homework', 'my-profile', 'chat'
+        'staff', 'students_parents', 'homework', 'my-profile', 'chat'
     ];
 
     renderHomeRoleActions(currentRole);
@@ -1903,6 +1915,187 @@ window.cancelAddHomework = cancelAddHomework;
 window.saveHomework = saveHomework;
 window.deleteHomework = deleteHomework;
 window.renderHomework = renderHomework;
+
+// ============ УЧАЩИЕСЯ И РОДИТЕЛИ (ДИРЕКТОР / ЗАВУЧ) ============
+let activeSpTab = 'students';
+
+function canManageStudentsAndParents() {
+    return currentRole === 'director' || currentRole === 'deputy';
+}
+
+function switchSpTab(tab) {
+    activeSpTab = tab === 'parents' ? 'parents' : 'students';
+    document.getElementById('sp-tab-students')?.classList.toggle('active', activeSpTab === 'students');
+    document.getElementById('sp-tab-parents')?.classList.toggle('active', activeSpTab === 'parents');
+    document.getElementById('sp-students-panel')?.classList.toggle('hidden', activeSpTab !== 'students');
+    document.getElementById('sp-parents-panel')?.classList.toggle('hidden', activeSpTab !== 'parents');
+    renderStudentsParents();
+}
+
+function toggleSpSearch(type) {
+    const inputId = type === 'parents' ? 'sp-parents-search' : 'sp-students-search';
+    const input = document.getElementById(inputId);
+    if (!input) return;
+    const isHidden = input.classList.toggle('hidden');
+    if (!isHidden) {
+        input.focus();
+    } else {
+        input.value = '';
+        if (type === 'parents') renderParentsList();
+        else renderStudentsList();
+    }
+}
+
+function toggleSpAddForm(type, forceState) {
+    if (!canManageStudentsAndParents()) return;
+    const formId = type === 'parents' ? 'sp-add-parent-form' : 'sp-add-student-form';
+    const form = document.getElementById(formId);
+    if (!form) return;
+    const nextHidden = typeof forceState === 'boolean' ? !forceState : !form.classList.contains('hidden');
+    form.classList.toggle('hidden', nextHidden);
+}
+
+async function addStudentItem() {
+    if (!canManageStudentsAndParents()) return;
+    const lastName = document.getElementById('new-student-lastname')?.value.trim() || '';
+    const firstName = document.getElementById('new-student-firstname')?.value.trim() || '';
+    const className = document.getElementById('new-student-class')?.value.trim() || '';
+
+    if (!lastName || !firstName || !className) {
+        showToast('Заполните фамилию, имя и класс учащегося', 'error');
+        return;
+    }
+
+    studentsList.unshift({
+        id: 'stu-' + Date.now(),
+        last_name: lastName,
+        first_name: firstName,
+        class_name: className
+    });
+
+    await saveAppState();
+    ['new-student-lastname', 'new-student-firstname', 'new-student-class'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+    toggleSpAddForm('students', false);
+    renderStudentsList();
+    showToast('Учащийся добавлен', 'success');
+}
+
+async function deleteStudentItem(index) {
+    if (!canManageStudentsAndParents()) return;
+    studentsList.splice(index, 1);
+    await saveAppState();
+    renderStudentsList();
+    showToast('Учащийся удалён', 'success');
+}
+
+async function addParentItem() {
+    if (!canManageStudentsAndParents()) return;
+    const lastName = document.getElementById('new-parent-lastname')?.value.trim() || '';
+    const firstName = document.getElementById('new-parent-firstname')?.value.trim() || '';
+    const phone = document.getElementById('new-parent-phone')?.value.trim() || '';
+    const className = document.getElementById('new-parent-class')?.value.trim() || '';
+
+    if (!lastName || !firstName) {
+        showToast('Заполните фамилию и имя родителя', 'error');
+        return;
+    }
+
+    parentsList.unshift({
+        id: 'par-' + Date.now(),
+        last_name: lastName,
+        first_name: firstName,
+        phone,
+        class_name: className
+    });
+
+    await saveAppState();
+    ['new-parent-lastname', 'new-parent-firstname', 'new-parent-phone', 'new-parent-class'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+    toggleSpAddForm('parents', false);
+    renderParentsList();
+    showToast('Родитель добавлен', 'success');
+}
+
+async function deleteParentItem(index) {
+    if (!canManageStudentsAndParents()) return;
+    parentsList.splice(index, 1);
+    await saveAppState();
+    renderParentsList();
+    showToast('Родитель удалён', 'success');
+}
+
+function renderStudentsList() {
+    const list = document.getElementById('sp-students-list');
+    if (!list) return;
+    const q = (document.getElementById('sp-students-search')?.value || '').trim().toLowerCase();
+
+    const filtered = (studentsList || []).filter(s => {
+        const hay = `${s.last_name || ''} ${s.first_name || ''} ${s.class_name || ''}`.toLowerCase();
+        return !q || hay.includes(q);
+    });
+
+    if (filtered.length === 0) {
+        list.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:16px;">Список учащихся пуст</p>';
+        return;
+    }
+
+    list.innerHTML = filtered.map((s, idx) => `
+        <div class="contact-item">
+            <div class="contact-avatar">${escapeHtml((s.last_name || s.first_name || '?').charAt(0).toUpperCase())}</div>
+            <div class="contact-info">
+                <h4>${escapeHtml(`${s.last_name || ''} ${s.first_name || ''}`.trim())}</h4>
+                <p>Класс: ${escapeHtml(s.class_name || '—')}</p>
+            </div>
+            <button type="button" class="delete-btn" onclick="deleteStudentItem(${idx})">✕</button>
+        </div>
+    `).join('');
+}
+
+function renderParentsList() {
+    const list = document.getElementById('sp-parents-list');
+    if (!list) return;
+    const q = (document.getElementById('sp-parents-search')?.value || '').trim().toLowerCase();
+
+    const filtered = (parentsList || []).filter(p => {
+        const hay = `${p.last_name || ''} ${p.first_name || ''} ${p.phone || ''} ${p.class_name || ''}`.toLowerCase();
+        return !q || hay.includes(q);
+    });
+
+    if (filtered.length === 0) {
+        list.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:16px;">Список родителей пуст</p>';
+        return;
+    }
+
+    list.innerHTML = filtered.map((p, idx) => `
+        <div class="contact-item">
+            <div class="contact-avatar">${escapeHtml((p.last_name || p.first_name || '?').charAt(0).toUpperCase())}</div>
+            <div class="contact-info">
+                <h4>${escapeHtml(`${p.last_name || ''} ${p.first_name || ''}`.trim())}</h4>
+                <p>${p.class_name ? 'Класс: ' + escapeHtml(p.class_name) : ''}${p.phone ? ' • ' + escapeHtml(p.phone) : ''}</p>
+            </div>
+            <button type="button" class="delete-btn" onclick="deleteParentItem(${idx})">✕</button>
+        </div>
+    `).join('');
+}
+
+function renderStudentsParents() {
+    renderStudentsList();
+    renderParentsList();
+}
+
+window.switchSpTab = switchSpTab;
+window.toggleSpSearch = toggleSpSearch;
+window.toggleSpAddForm = toggleSpAddForm;
+window.addStudentItem = addStudentItem;
+window.deleteStudentItem = deleteStudentItem;
+window.addParentItem = addParentItem;
+window.deleteParentItem = deleteParentItem;
+window.renderStudentsParents = renderStudentsParents;
 window.handleNewStaffPositionChange = handleNewStaffPositionChange;
 window.handleEditStaffPositionChange = handleEditStaffPositionChange;
 window.openWorkloadModal = openWorkloadModal;

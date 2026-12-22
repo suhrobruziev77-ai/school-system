@@ -1211,6 +1211,40 @@ body.restoring-session #login-screen {
 .textbook-link-btn:active {
     opacity: 0.88;
 }
+
+.sp-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 14px;
+}
+
+.sp-panel.hidden {
+    display: none;
+}
+
+.sp-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.sp-search-toggle {
+    background: var(--card-bg);
+    color: var(--text-primary);
+    box-shadow: var(--shadow);
+    flex-shrink: 0;
+}
+
+.sp-toolbar .search-input {
+    margin-bottom: 0;
+    flex: 1;
+}
+
+.sp-toolbar .search-input.hidden {
+    display: none;
+}
 .modal {
     position: fixed;
     inset: 0;

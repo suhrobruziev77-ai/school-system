@@ -305,6 +305,68 @@
                 </div>
             </div>
 
+            <!-- Экран: Учащиеся и их родители -->
+            <div id="students_parents-screen" class="screen">
+                <div class="screen-header">
+                    <button type="button" class="back-btn" onclick="goBackFromSection()">← Назад</button>
+                    <h2>👨‍👩‍👧‍👦 Учащиеся и родители</h2>
+                </div>
+
+                <div class="sp-tabs">
+                    <button type="button" id="sp-tab-students" class="day-tab active" onclick="switchSpTab('students')">
+                        🎒 Учащиеся
+                    </button>
+                    <button type="button" id="sp-tab-parents" class="day-tab" onclick="switchSpTab('parents')">
+                        👪 Родители
+                    </button>
+                </div>
+
+                <!-- Блок: Учащиеся -->
+                <div id="sp-students-panel" class="sp-panel">
+                    <div class="sp-toolbar">
+                        <button type="button" class="icon-btn sp-search-toggle" onclick="toggleSpSearch('students')" aria-label="Поиск по учащимся">🔍</button>
+                        <input type="text" id="sp-students-search" class="search-input hidden" placeholder="Поиск учащегося (ФИО, класс)..." oninput="renderStudentsList()">
+                        <button type="button" class="add-btn" onclick="toggleSpAddForm('students')" title="Добавить учащегося">+</button>
+                    </div>
+
+                    <div id="sp-add-student-form" class="add-form hidden">
+                        <h3 style="margin-bottom:10px;">Добавить учащегося</h3>
+                        <input type="text" id="new-student-lastname" placeholder="Фамилия">
+                        <input type="text" id="new-student-firstname" placeholder="Имя">
+                        <input type="text" id="new-student-class" placeholder="Класс (например: 7А)">
+                        <div class="form-actions">
+                            <button type="button" class="cancel-btn" onclick="toggleSpAddForm('students', false)">Отмена</button>
+                            <button type="button" class="save-btn" onclick="addStudentItem()">Сохранить</button>
+                        </div>
+                    </div>
+
+                    <div id="sp-students-list" class="contacts-list"></div>
+                </div>
+
+                <!-- Блок: Родители -->
+                <div id="sp-parents-panel" class="sp-panel hidden">
+                    <div class="sp-toolbar">
+                        <button type="button" class="icon-btn sp-search-toggle" onclick="toggleSpSearch('parents')" aria-label="Поиск по родителям">🔍</button>
+                        <input type="text" id="sp-parents-search" class="search-input hidden" placeholder="Поиск родителя (ФИО, телефон, класс)..." oninput="renderParentsList()">
+                        <button type="button" class="add-btn" onclick="toggleSpAddForm('parents')" title="Добавить родителя">+</button>
+                    </div>
+
+                    <div id="sp-add-parent-form" class="add-form hidden">
+                        <h3 style="margin-bottom:10px;">Добавить родителя</h3>
+                        <input type="text" id="new-parent-lastname" placeholder="Фамилия">
+                        <input type="text" id="new-parent-firstname" placeholder="Имя">
+                        <input type="tel" id="new-parent-phone" placeholder="Телефон">
+                        <input type="text" id="new-parent-class" placeholder="Класс ребёнка (например: 7А)">
+                        <div class="form-actions">
+                            <button type="button" class="cancel-btn" onclick="toggleSpAddForm('parents', false)">Отмена</button>
+                            <button type="button" class="save-btn" onclick="addParentItem()">Сохранить</button>
+                        </div>
+                    </div>
+
+                    <div id="sp-parents-list" class="contacts-list"></div>
+                </div>
+            </div>
+
             <!-- Экран: Домашние задания -->
             <div id="homework-screen" class="screen">
                 <div class="screen-header">
