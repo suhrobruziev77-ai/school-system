@@ -434,6 +434,14 @@ function showSection(section, options = {}) {
         renderMyClassSection();
     }
     if (section === 'homework') renderHomework();
+    if (section === 'vacancies') {
+        if (!canViewVacanciesWorkload()) {
+            showToast('Раздел доступен только директору и завучу', 'error');
+            showHome({ pushHistory: false });
+            return;
+        }
+        loadAndRenderVacancies();
+    }
     if (section === 'staff') loadAndRenderStaff();
     if (section === 'my-profile') renderMyProfile();
     
@@ -448,10 +456,12 @@ function renderHomeRoleActions(role = currentRole) {
     const roleMenus = {
         director: [
             { icon: '📊', label: 'Отчеты', section: 'reports' },
+            { icon: '📌', label: 'Вакант, предметы, классы и часы', section: 'vacancies' },
             { icon: '👨‍👩‍👧‍👦', label: 'Учащиеся и их родители', section: 'students_parents' },
             { icon: '👥', label: 'Персонал', section: 'staff' }
         ],
         deputy: [
+            { icon: '📌', label: 'Вакант, предметы, классы и часы', section: 'vacancies' },
             { icon: '👨‍👩‍👧‍👦', label: 'Учащиеся и их родители', section: 'students_parents' },
             { icon: '📚', label: 'Уроки', section: 'lessons' },
             { icon: '👨‍🏫', label: 'Учителя', section: 'teachers' },
@@ -1113,7 +1123,7 @@ function applySessionUi(profile, savedSection) {
 
     const validSections = [
         'home', 'schedule', 'notes', 'tasks', 'contacts',
-        'staff', 'students_parents', 'class', 'homework', 'my-profile', 'chat'
+        'staff', 'students_parents', 'class', 'vacancies', 'homework', 'my-profile', 'chat'
     ];
 
     renderHomeRoleActions(currentRole);
@@ -2785,6 +2795,130 @@ window.saveEditParent = saveEditParent;
 window.toggleMyClassAddForm = toggleMyClassAddForm;
 window.addMyClassStudentItem = addMyClassStudentItem;
 window.addMyClassParentItem = addMyClassParentItem;
+
+// ============ ВАКАНТ, ПРЕДМЕТЫ, КЛАССЫ И ЧАСЫ (ДИРЕКТОР / ЗАВУЧ) ============
+let vacanciesFilter = 'all';
+let vacanciesProfilesCache = [];
+
+function canViewVacanciesWorkload() {
+    return currentRole === 'director' || currentRole === 'deputy';
+}
+
+function setVacanciesFilter(filter) {
+    vacanciesFilter = filter === 'vacant' ? 'vacant' : 'all';
+    document.querySelectorAll('#vacancies-filter-bar .day-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.vacFilter === vacanciesFilter);
+    });
+    renderVacanciesWorkload();
+}
+
+function isProfileVacant(profile) {
+    const role = String(profile?.role || '').toLowerCase();
+    const pos = String(profile?.position || '').toLowerCase();
+    const isVacantRole = role === 'vacant' || pos.includes('вакант');
+    const hours = Number(profile?.teaching_hours || 0);
+    const hasItems = Array.isArray(profile?.workload_items) && profile.workload_items.length > 0;
+    return isVacantRole || (role === 'teacher' && hours <= 0 && !hasItems);
+}
+
+async function loadAndRenderVacancies() {
+    if (!canViewVacanciesWorkload()) return;
+    try {
+        const { data, error } = await supabaseClient
+            .from('profiles')
+            .select('*');
+        if (error) {
+            console.error('loadAndRenderVacancies:', error);
+            showToast('Не удалось загрузить данные по нагрузке', 'error');
+            return;
+        }
+        vacanciesProfilesCache = Array.isArray(data) ? data : [];
+        renderVacanciesWorkload();
+    } catch (e) {
+        console.error('loadAndRenderVacancies:', e);
+        showToast('Ошибка загрузки раздела нагрузки', 'error');
+    }
+}
+
+function renderVacanciesWorkload() {
+    const summaryEl = document.getElementById('vacancies-summary');
+    const listEl = document.getElementById('vacancies-list');
+    if (!listEl) return;
+
+    const q = (document.getElementById('vacancies-search')?.value || '').trim().toLowerCase();
+    const profiles = (vacanciesProfilesCache || []).filter(p => p.role !== 'director');
+
+    const totalHours = profiles.reduce((sum, p) => sum + (Number(p.teaching_hours) || 0), 0);
+    const vacantCount = profiles.filter(isProfileVacant).length;
+    const homeroomCount = profiles.reduce((sum, p) => {
+        const cls = Array.isArray(p.homeroom_classes) ? p.homeroom_classes : [];
+        return sum + cls.filter(Boolean).length;
+    }, 0);
+
+    if (summaryEl) {
+        summaryEl.innerHTML = `
+            <div class="stat-card">
+                <div class="stat-number">${vacantCount}</div>
+                <div class="stat-label">Вакант / без часов</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number">${totalHours}</div>
+                <div class="stat-label">Всего часов / нед</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number">${homeroomCount}</div>
+                <div class="stat-label">Классов рук.</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number">${profiles.length}</div>
+                <div class="stat-label">Сотрудников</div>
+            </div>
+        `;
+    }
+
+    const filtered = profiles.filter(p => {
+        if (vacanciesFilter === 'vacant' && !isProfileVacant(p)) return false;
+        const subjects = Array.isArray(p.workload_items)
+            ? p.workload_items.map(i => `${i.subject || ''} ${i.hours || ''}`).join(' ')
+            : '';
+        const classes = Array.isArray(p.homeroom_classes) ? p.homeroom_classes.join(' ') : '';
+        const hay = `${p.last_name || ''} ${p.first_name || ''} ${p.position || ''} ${p.role || ''} ${subjects} ${classes}`.toLowerCase();
+        return !q || hay.includes(q);
+    });
+
+    if (filtered.length === 0) {
+        listEl.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:16px;">Записей по фильтру не найдено</p>';
+        return;
+    }
+
+    listEl.innerHTML = filtered.map(p => {
+        const vacant = isProfileVacant(p);
+        const posLabel = vacant ? 'Вакант' : normalizePositionRu(p.position, p.role);
+        const hours = Number(p.teaching_hours || 0);
+        const items = Array.isArray(p.workload_items) ? p.workload_items : [];
+        const subjectsText = items.length
+            ? items.map(i => `${i.subject || 'Предмет'}${i.hours ? ` (${i.hours} ч)` : ''}`).join(', ')
+            : 'Предметы не указаны';
+        const classes = Array.isArray(p.homeroom_classes) ? p.homeroom_classes.filter(Boolean) : [];
+        const classesText = classes.length ? `Классы: ${classes.join(', ')}` : 'Классное руководство: нет';
+
+        return `
+            <div class="contact-item">
+                <div class="contact-avatar">${escapeHtml((p.last_name || p.first_name || 'В').charAt(0).toUpperCase())}</div>
+                <div class="contact-info">
+                    <h4>${escapeHtml(`${p.last_name || ''} ${p.first_name || ''}`.trim() || 'Вакантная позиция')}</h4>
+                    <p>${escapeHtml(posLabel)} • ${hours} ч/нед</p>
+                    <p>${escapeHtml(subjectsText)}</p>
+                    <p>${escapeHtml(classesText)}</p>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+window.setVacanciesFilter = setVacanciesFilter;
+window.loadAndRenderVacancies = loadAndRenderVacancies;
+window.renderVacanciesWorkload = renderVacanciesWorkload;
 window.handleNewStaffPositionChange = handleNewStaffPositionChange;
 window.handleEditStaffPositionChange = handleEditStaffPositionChange;
 window.openWorkloadModal = openWorkloadModal;

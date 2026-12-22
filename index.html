@@ -281,6 +281,26 @@
                 </div>
             </div>
 
+            <!-- Экран: Вакант, предметы, классы и часы -->
+            <div id="vacancies-screen" class="screen">
+                <div class="screen-header">
+                    <button type="button" class="back-btn" onclick="goBackFromSection()">← Назад</button>
+                    <h2>📌 Вакант, предметы, классы и часы</h2>
+                </div>
+
+                <div class="sp-tabs" id="vacancies-filter-bar">
+                    <button type="button" class="day-tab active" data-vac-filter="all" onclick="setVacanciesFilter('all')">Все</button>
+                    <button type="button" class="day-tab" data-vac-filter="vacant" onclick="setVacanciesFilter('vacant')">Вакант</button>
+                </div>
+
+                <div class="staff-toolbar">
+                    <input type="text" id="vacancies-search" class="search-input" placeholder="Поиск по ФИО, предмету, классу или статусу..." oninput="renderVacanciesWorkload()">
+                </div>
+
+                <div id="vacancies-summary" class="stats-grid"></div>
+                <div id="vacancies-list" class="contacts-list"></div>
+            </div>
+
             <!-- Экран: Мои данные -->
             <div id="my-profile-screen" class="screen">
                 <div class="screen-header">
