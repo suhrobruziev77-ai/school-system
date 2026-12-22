@@ -1635,12 +1635,38 @@ function getTakenClassNames(excludeUserId = null) {
     return taken;
 }
 
+function normalizeStreamCode(stream) {
+    const raw = String(stream || '').trim().toLowerCase();
+    if (['ru', 'рус', 'русский', 'russian'].includes(raw)) return 'ru';
+    if (['tj', 'тадж', 'таджикский', 'tajik'].includes(raw)) return 'tj';
+    if (['mixed', 'bi', 'bilingual', 'смешанный'].includes(raw)) return 'mixed';
+    return '';
+}
+
+function getClassStreamByName(className) {
+    const target = normalizeClassKey(className);
+    const found = (schoolClasses || []).find(c => normalizeClassKey(c?.name) === target);
+    return normalizeStreamCode(found?.stream);
+}
+
+function getClassGroupCountByName(className) {
+    const target = normalizeClassKey(className);
+    const found = (schoolClasses || []).find(c => normalizeClassKey(c?.name) === target);
+    const groups = Array.isArray(found?.groups) ? found.groups.filter(Boolean) : [];
+    return groups.length > 0 ? groups.length : 1;
+}
+
+function buildVacancySlotKey(className, stream, subject) {
+    return `${normalizeClassKey(className)}||${normalizeStreamCode(stream)}||${String(subject || '').trim().toLowerCase()}`;
+}
+
 async function getFreeVacanciesForWorkload(excludeUserId = null) {
     const allVacancies = await loadVacanciesFromDb();
     const profiles = Array.isArray(staffProfiles) && staffProfiles.length
         ? staffProfiles
         : (Array.isArray(vacanciesProfilesCache) ? vacanciesProfilesCache : []);
-    const takenSubjects = new Set();
+
+    const takenBySlot = {};
 
     profiles.forEach(p => {
         if (!p || (excludeUserId && String(p.id) === String(excludeUserId))) return;
@@ -1648,25 +1674,133 @@ async function getFreeVacanciesForWorkload(excludeUserId = null) {
         if (!['teacher', 'учитель', 'deputy', 'завуч', 'admin', 'director'].some(r => role.includes(r))) return;
         const items = Array.isArray(p.workload_items) ? p.workload_items : [];
         items.forEach(item => {
-            const s = String(item?.subject || '').trim().toLowerCase();
-            if (s) takenSubjects.add(s);
+            const subj = String(item?.subject || '').trim().toLowerCase();
+            if (!subj) return;
+            const classes = Array.isArray(item?.classes) && item.classes.length
+                ? item.classes
+                : (Array.isArray(p.homeroom_classes) ? p.homeroom_classes : ['']);
+            const hrs = Number(item?.hours) > 0 ? Number(item.hours) : 1;
+            const groupsCount = Math.max(1, Number(item?.groups_count) || 1);
+
+            classes.forEach(cls => {
+                const stream = normalizeStreamCode(item?.stream) || getClassStreamByName(cls);
+                const key = buildVacancySlotKey(cls, stream, subj);
+                takenBySlot[key] = (takenBySlot[key] || 0) + (hrs * groupsCount);
+            });
         });
     });
 
-    return (allVacancies || []).filter(v => {
-        const subs = Array.isArray(v.subjects) ? v.subjects : [];
-        if (!subs.length) return true;
-        return subs.some(s => !takenSubjects.has(String(s || '').trim().toLowerCase()));
+    const slots = [];
+    (allVacancies || []).forEach(v => {
+        const subs = Array.isArray(v.subjects) && v.subjects.length ? v.subjects : [v.title || 'Предмет'];
+        const classes = Array.isArray(v.classes) && v.classes.length ? v.classes : [''];
+        const baseHours = Number(v.hours) > 0 ? Number(v.hours) : 1;
+
+        classes.forEach(cls => {
+            const stream = normalizeStreamCode(v.stream) || getClassStreamByName(cls);
+            const groupsCount = cls ? getClassGroupCountByName(cls) : 1;
+
+            subs.forEach(subj => {
+                const subjClean = String(subj || '').trim();
+                if (!subjClean) return;
+                const slotKey = buildVacancySlotKey(cls, stream, subjClean);
+                const assignedHours = takenBySlot[slotKey] || 0;
+                const totalSlotHours = baseHours * groupsCount;
+                const remainingHours = cls ? Math.max(0, totalSlotHours - assignedHours) : baseHours;
+
+                if (cls && remainingHours <= 0) return;
+
+                slots.push({
+                    id: `${v.id || 'vac'}-${cls || 'any'}-${subjClean}`,
+                    title: v.title || subjClean,
+                    subject: subjClean,
+                    subjects: [subjClean],
+                    class_name: cls,
+                    classes: cls ? [cls] : [],
+                    stream,
+                    groups_count: groupsCount,
+                    hours: cls ? remainingHours : baseHours,
+                    unit_hours: baseHours
+                });
+            });
+        });
     });
+
+    return slots;
+}
+
+function populateWorkloadPickerFilters(slots) {
+    const classSel = document.getElementById('picker-filter-class');
+    const streamSel = document.getElementById('picker-filter-stream');
+    const subjSel = document.getElementById('picker-filter-subject');
+    if (!classSel || !streamSel || !subjSel) return;
+
+    const prevClass = classSel.value;
+    const prevStream = streamSel.value;
+    const prevSubj = subjSel.value;
+
+    const classNames = Array.from(new Set((slots || []).map(s => String(s.class_name || '').trim()).filter(Boolean))).sort();
+    const subjects = Array.from(new Set((slots || []).map(s => String(s.subject || '').trim()).filter(Boolean))).sort();
+
+    classSel.innerHTML = '<option value="">Все классы</option>' + classNames.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+    subjSel.innerHTML = '<option value="">Все предметы</option>' + subjects.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+
+    if (classNames.includes(prevClass)) classSel.value = prevClass;
+    if (prevStream) streamSel.value = prevStream;
+    if (subjects.includes(prevSubj)) subjSel.value = prevSubj;
+}
+
+function renderWorkloadPickerList() {
+    const listEl = document.getElementById('workload-picker-list');
+    if (!listEl) return;
+
+    const allSlots = Array.isArray(window._workloadPickerAllSlots) ? window._workloadPickerAllSlots : [];
+    const clsFilter = normalizeClassKey(document.getElementById('picker-filter-class')?.value || '');
+    const streamFilter = normalizeStreamCode(document.getElementById('picker-filter-stream')?.value || '');
+    const subjFilter = String(document.getElementById('picker-filter-subject')?.value || '').trim().toLowerCase();
+
+    const filtered = allSlots.filter(v => {
+        if (clsFilter && normalizeClassKey(v.class_name) !== clsFilter) return false;
+        if (streamFilter && normalizeStreamCode(v.stream) !== streamFilter) return false;
+        if (subjFilter && String(v.subject || '').trim().toLowerCase() !== subjFilter) return false;
+        return true;
+    });
+
+    window._workloadPickerVacanciesCache = filtered;
+
+    if (!filtered.length) {
+        listEl.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:12px;">Подходящих свободных вакансий нет</p>';
+        return;
+    }
+
+    const streamLabels = { ru: 'RU поток', tj: 'TJ поток', mixed: 'Смешанный' };
+    listEl.innerHTML = filtered.map((v, idx) => {
+        const subj = v.subject || v.title || 'Предмет';
+        const hrs = Number(v.hours) > 0 ? Number(v.hours) : 1;
+        const clsText = v.class_name ? `Класс: ${v.class_name}` : 'Класс: не указан';
+        const streamText = streamLabels[v.stream] ? ` • ${streamLabels[v.stream]}` : '';
+        const groupsText = v.groups_count > 1 ? ` • групп: ${v.groups_count}` : '';
+        return `
+            <div class="contact-item" style="cursor:pointer;" onclick="applyVacancyToWorkloadModal(${idx})">
+                <div class="contact-info">
+                    <h4>${escapeHtml(subj)}</h4>
+                    <p>${escapeHtml(clsText)}${escapeHtml(streamText)}${escapeHtml(groupsText)}</p>
+                    <p>Свободно: ${hrs} ч/нед</p>
+                </div>
+            </div>
+        `;
+    }).join('');
 }
 
 async function openWorkloadVacanciesPicker() {
     const modal = document.getElementById('workload-picker-modal');
     const titleEl = document.getElementById('workload-picker-title');
+    const filtersEl = document.getElementById('workload-picker-filters');
     const listEl = document.getElementById('workload-picker-list');
     if (!modal || !titleEl || !listEl) return;
 
     titleEl.textContent = 'Доступные вакансии';
+    filtersEl?.classList.remove('hidden');
     listEl.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:12px;">Загрузка...</p>';
     modal.classList.remove('hidden');
     modal.setAttribute('aria-hidden', 'false');
@@ -1678,27 +1812,10 @@ async function openWorkloadVacanciesPicker() {
         } catch (e) {}
     }
 
-    const freeVacancies = await getFreeVacanciesForWorkload(window.editingWorkloadUserId || null);
-    if (!freeVacancies.length) {
-        listEl.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:12px;">Свободных вакансий нет</p>';
-        return;
-    }
-
-    window._workloadPickerVacanciesCache = freeVacancies;
-    listEl.innerHTML = freeVacancies.map((v, idx) => {
-        const subj = (v.subjects && v.subjects[0]) || v.title || 'Предмет';
-        const hrs = Number(v.hours) > 0 ? Number(v.hours) : 1;
-        const clsText = (v.classes && v.classes.length) ? `Классы: ${v.classes.join(', ')}` : 'Классы: не указаны';
-        return `
-            <div class="contact-item" style="cursor:pointer;" onclick="applyVacancyToWorkloadModal(${idx})">
-                <div class="contact-info">
-                    <h4>${escapeHtml(v.title || subj)}</h4>
-                    <p>${escapeHtml(subj)} • ${hrs} ч/нед</p>
-                    <p>${escapeHtml(clsText)}</p>
-                </div>
-            </div>
-        `;
-    }).join('');
+    const freeSlots = await getFreeVacanciesForWorkload(window.editingWorkloadUserId || null);
+    window._workloadPickerAllSlots = freeSlots;
+    populateWorkloadPickerFilters(freeSlots);
+    renderWorkloadPickerList();
 }
 
 function applyVacancyToWorkloadModal(idx) {
@@ -3528,13 +3645,24 @@ async function upsertClassSubjectHours() {
         return;
     }
 
-    if (!classSubjectHours[classId]) classSubjectHours[classId] = {};
-    classSubjectHours[classId][subjectId] = hours;
+    const baseClass = (schoolClasses || []).find(c => String(c.id) === String(classId));
+    const targetStream = normalizeStreamCode(baseClass?.stream);
+    const sameStreamClassIds = targetStream
+        ? (schoolClasses || [])
+            .filter(c => normalizeClassKey(c.name) === normalizeClassKey(baseClass?.name) || normalizeStreamCode(c.stream) === targetStream)
+            .map(c => String(c.id))
+        : [String(classId)];
+
+    const idsToUpdate = Array.from(new Set([String(classId), ...sameStreamClassIds]));
+    idsToUpdate.forEach(id => {
+        if (!classSubjectHours[id]) classSubjectHours[id] = {};
+        classSubjectHours[id][subjectId] = hours;
+    });
 
     await saveAppState();
     document.getElementById('hours-value-input').value = '';
     renderHoursForSelectedClass();
-    showToast('Часы для класса обновлены', 'success');
+    showToast('Часы обновлены для всех групп потока', 'success');
 }
 
 function renderHoursForSelectedClass() {
@@ -3617,6 +3745,7 @@ window.applyWorkloadModal = applyWorkloadModal;
 window.removeSelectedWorkloadVacancy = removeSelectedWorkloadVacancy;
 window.closeWorkloadPickerModal = closeWorkloadPickerModal;
 window.openWorkloadVacanciesPicker = openWorkloadVacanciesPicker;
+window.renderWorkloadPickerList = renderWorkloadPickerList;
 window.applyVacancyToWorkloadModal = applyVacancyToWorkloadModal;
 window.selectClassLeadershipFromPicker = selectClassLeadershipFromPicker;
  
