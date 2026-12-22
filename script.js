@@ -1615,7 +1615,7 @@ function toggleAddTeacherForm(forceState) {
     form.classList.toggle('hidden', nextHidden);
     document.getElementById('staff-edit-form')?.classList.add('hidden');
     if (!nextHidden) {
-        pendingWorkload = { totalHours: 0, items: [] };
+        pendingWorkload = { totalHours: 0, items: [], homeroomClasses: [] };
         handleNewStaffPositionChange();
     }
 }
@@ -2035,7 +2035,7 @@ function renderParentStudentSuggestions() {
         return classOk && nameOk;
     }).slice(0, 12);
 
-    if (matches.length === 0) {
+   if (matches.length === 0) {
         dropdown.innerHTML = '<div class="saved-dropdown-item"><span class="saved-sub">Ученики не найдены</span></div>';
         dropdown.classList.remove('hidden');
         return;
@@ -2050,91 +2050,7 @@ function renderParentStudentSuggestions() {
     dropdown.classList.remove('hidden');
 }
 
-async function addStudentItem() {
-    if (!canManageStudentsAndParents()) return;
-    const lastName = document.getElementById('new-student-lastname')?.value.trim() || '';
-    const firstName = document.getElementById('new-student-firstname')?.value.trim() || '';
-    const className = document.getElementById('new-student-class')?.value.trim() || '';
-
-    if (!lastName || !firstName || !className) {
-        showToast('Заполните фамилию, имя и класс учащегося', 'error');
-        return;
-    }
-
-    studentsList.unshift({
-        id: 'stu-' + Date.now(),
-        last_name: lastName,
-        first_name: firstName,
-        class_name: className,
-        parent_ids: []
-    });
-
-    await saveAppState();
-    ['new-student-lastname', 'new-student-firstname', 'new-student-class'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.value = '';
-    });
-    toggleSpAddForm('students', false);
-    renderStudentsList();
-    showToast('Учащийся добавлен', 'success');
-}
-
-async function deleteStudentItem(index) {
-    if (!canManageStudentsAndParents()) return;
-    studentsList.splice(index, 1);
-    await saveAppState();
-    renderStudentsList();
-    showToast('Учащийся удалён', 'success');
-}
-
-async function addParentItem() {
-    if (!canManageStudentsAndParents()) return;
-    const lastName = document.getElementById('new-parent-lastname')?.value.trim() || '';
-    const firstName = document.getElementById('new-parent-firstname')?.value.trim() || '';
-    const phone = document.getElementById('new-parent-phone')?.value.trim() || '';
-    const className = document.getElementById('new-parent-class')?.value.trim() || '';
-
-    if (!lastName || !firstName) {
-        showToast('Заполните фамилию и имя родителя', 'error');
-        return;
-    }
-
-    parentsList.unshift({
-        id: 'par-' + Date.now(),
-        last_name: lastName,
-        first_name: firstName,
-        phone,
-        class_name: className
-    });
-
-    await saveAppState();
-    ['new-parent-lastname', 'new-parent-firstname', 'new-parent-phone', 'new-parent-class'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.value = '';
-    });
-    toggleSpAddForm('parents', false);
-    renderParentsList();
-    showToast('Родитель добавлен', 'success');
-}
-
-async function deleteParentItem(index) {
-    if (!canManageStudentsAndParents()) return;
-    parentsList.splice(index, 1);
-    await saveAppState();
-    renderParentsList();
-    showToast('Родитель удалён', 'success');
-}
-        return;
-    }
-
-    dropdown.innerHTML = matches.map(s => `
-        <div class="saved-dropdown-item" onclick="selectParentStudent('${escapeHtml(String(s.id))}')">
-            <span>${escapeHtml(`${s.last_name || ''} ${s.first_name || ''}`.trim())}</span>
-            <span class="saved-sub">Класс: ${escapeHtml(s.class_name || '—')}</span>
-        </div>
-    `).join('');
-    dropdown.classList.remove('hidden');
-}
+ 
 
 function selectParentStudent(studentId) {
     const student = (studentsList || []).find(s => String(s.id) === String(studentId));
