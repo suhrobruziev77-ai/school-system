@@ -3502,14 +3502,28 @@ function renderSubjectsModalList() {
         return;
     }
    listEl.innerHTML = schoolSubjects.map(s => {
-        const tjLine = s.name_tj && s.name_tj !== s.name_ru
-            ? `<p>TJ: ${escapeHtml(s.name_tj)}</p>`
-            : '<p>TJ: не задано</p>';
+        const hasRu = Boolean(String(s.name_ru || '').trim());
+        const hasTj = Boolean(String(s.name_tj || '').trim());
+        const stream = normalizeStreamCode(s.stream) || (hasRu && hasTj ? 'mixed' : (hasRu ? 'ru' : 'tj'));
+
+        const title = hasRu
+            ? s.name_ru
+            : (hasTj ? s.name_tj : '—');
+
+        let streamLine = '<p>Поток не задан</p>';
+        if (stream === 'ru') {
+            streamLine = '<p>RU: русский поток</p>';
+        } else if (stream === 'tj') {
+            streamLine = '<p>TJ: таджикский поток</p>';
+        } else if (stream === 'mixed') {
+            streamLine = '<p>RU: русский поток • TJ: таджикский поток</p>';
+        }
+
         return `
         <div class="contact-item">
             <div class="contact-info">
-                <h4>${escapeHtml(s.name_ru || '—')}</h4>
-                ${tjLine}
+                <h4>${escapeHtml(title)}</h4>
+                ${streamLine}
             </div>
             <div class="staff-card-actions">
                 <button type="button" class="back-btn" onclick="startEditSubject('${escapeHtml(String(s.id))}')">✏️</button>
@@ -3518,7 +3532,6 @@ function renderSubjectsModalList() {
         </div>
         `;
     }).join('');
-}
 
 function resetClassForm() {
     document.getElementById('edit-class-id').value = '';
