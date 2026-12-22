@@ -1080,6 +1080,8 @@ document.addEventListener('DOMContentLoaded', () => {
             el.disabled = false;
         }
     });
+   closeConfirmDeleteModal();
+
     // Первый рендер
     renderNotes();
     renderTasks();
@@ -2487,14 +2489,22 @@ let pendingDeleteAction = null;
 
 function openConfirmDeleteModal(text, onConfirm) {
     pendingDeleteAction = onConfirm;
+    const modal = document.getElementById('confirm-delete-modal');
     const textEl = document.getElementById('confirm-delete-text');
     if (textEl) textEl.textContent = text;
-    document.getElementById('confirm-delete-modal')?.classList.remove('hidden');
+    if (modal) {
+        modal.classList.remove('hidden');
+        modal.setAttribute('aria-hidden', 'false');
+    }
 }
 
 function closeConfirmDeleteModal() {
     pendingDeleteAction = null;
-    document.getElementById('confirm-delete-modal')?.classList.add('hidden');
+    const modal = document.getElementById('confirm-delete-modal');
+    if (modal) {
+        modal.classList.add('hidden');
+        modal.setAttribute('aria-hidden', 'true');
+    }
 }
 
 document.getElementById('confirm-delete-yes')?.addEventListener('click', async () => {

@@ -1325,6 +1325,38 @@ body.restoring-session #login-screen {
     font-weight: 600;
     cursor: pointer;
 }
+
+#confirm-delete-modal {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(15, 23, 42, 0.55);
+    z-index: 9999;
+}
+
+#confirm-delete-modal.hidden {
+    display: none;
+}
+
+#confirm-delete-modal .modal-card {
+    width: 100%;
+    max-width: 380px;
+    background: var(--card-bg, #FFFFFF);
+    border-radius: 16px;
+    padding: 20px;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.25);
+}
+
+#confirm-delete-modal .modal-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 16px;
+}
 .modal {
     position: fixed;
     inset: 0;
