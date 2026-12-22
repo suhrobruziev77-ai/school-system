@@ -987,7 +987,8 @@ if (noteTextEl) {
 }
     
     // Привязка кнопки входа через addEventListener (надёжнее, чем onclick)
-    document.getElementById('login-btn').addEventListener('click', handleLogin);
+    const loginBtnEl = document.getElementById('login-btn');
+    if (loginBtnEl) loginBtnEl.addEventListener('click', handleLogin);
 
     // Кнопка-глазок для пароля (делегирование + прямой вызов)
     document.addEventListener('click', (e) => {
@@ -1819,11 +1820,14 @@ function renderWorkloadPickerList() {
     }
     return normalizeStreamCode(fallbackStream);
 }
+    const streamLabels = { ru: 'RU поток', tj: 'TJ поток', mixed: 'Смешанный' };
     listEl.innerHTML = filtered.map((v, idx) => {
         const subj = v.subject || v.title || 'Предмет';
         const hrs = Number(v.hours) > 0 ? Number(v.hours) : 1;
         const clsText = v.class_name ? `Класс: ${v.class_name}` : 'Класс: не указан';
-        const resolvedStream = v._resolvedStream;
+        const resolvedStream = normalizeStreamCode(v._resolvedStream || v.stream)
+            || resolveSubjectStream(subj, '')
+            || getClassStreamByName(v.class_name);
         const streamText = streamLabels[resolvedStream] ? ` • ${streamLabels[resolvedStream]}` : '';
         const groupsText = v.groups_count > 1 ? ` • групп: ${v.groups_count}` : '';
         return `
