@@ -54,6 +54,10 @@ body.on-login .app-header {
     display: none;
 }
 
+/* Предотвращаем мелькание экрана входа при восстановлении сохранённой сессии */
+body.restoring-session #login-screen {
+    display: none !important;
+}
 .header-content {
     display: flex;
     justify-content: space-between;

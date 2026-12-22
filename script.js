@@ -614,8 +614,9 @@ function logout() {
     pendingProfileToSave = null;
     lastStateSignature = '';
     navigationHistory = [];
-    clearSavedActiveSection();
+   clearSavedActiveSection();
     clearSavedSession();
+    document.body.classList.remove('restoring-session');
 
     // Скрываем шапку и нижнюю навигацию
     document.body.classList.add('on-login');
@@ -898,6 +899,9 @@ function showToast(message, type = 'success') {
 
 // ============ ИНИЦИАЛИЗАЦИЯ ============
 document.addEventListener('DOMContentLoaded', () => {
+    if (hasRestorableSession()) {
+        document.body.classList.add('restoring-session');
+    }
     // Пробуем восстановить сохранённую сессию и последний открытый экран
     restoreSessionOnLoad();   
     // Кнопка трёх полосок — выпадающее меню с ролевыми чатами
@@ -1060,36 +1064,95 @@ document.addEventListener('DOMContentLoaded', () => {
     renderContacts();
 });
 
+function hasRestorableSession() {
+    const savedSession = getSavedSession();
+    return Boolean(
+        savedSession &&
+        String(savedSession.last_name || '').trim() &&
+        String(savedSession.first_name || '').trim()
+    );
+}
+
+function applySessionUi(profile, savedSection) {
+    currentProfile = profile;
+    currentRole = profile.role || 'teacher';
+
+    const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель', staff: 'Техперсонал' };
+    const userRoleEl = document.getElementById('user-role');
+    if (userRoleEl) {
+        userRoleEl.textContent = `${profile.last_name} ${profile.first_name} • ${roleNames[currentRole] || currentRole}`;
+    }
+
+    document.body.classList.remove('on-login');
+    document.body.classList.remove('restoring-session');
+    document.querySelector('.bottom-nav')?.classList.add('visible');
+
+    const validSections = [
+        'home', 'schedule', 'notes', 'tasks', 'contacts',
+        'staff', 'homework', 'my-profile', 'chat'
+    ];
+
+    renderHomeRoleActions(currentRole);
+
+    if (savedSection && validSections.includes(savedSection)) {
+        if (savedSection === 'home') {
+            showHome({ pushHistory: false });
+        } else {
+            showSection(savedSection, { pushHistory: false });
+        }
+    } else {
+        showHome({ pushHistory: false });
+    }
+}
+
+function fallbackToLoginOnInvalidSession() {
+    clearSavedSession();
+    clearSavedActiveSection();
+    currentProfile = null;
+    currentRole = null;
+    stopAutoSync();
+    document.body.classList.remove('restoring-session');
+    document.body.classList.add('on-login');
+    document.querySelector('.bottom-nav')?.classList.remove('visible');
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById('login-screen')?.classList.add('active');
+}
+
 async function restoreSessionOnLoad() {
     const savedSession = getSavedSession();
     const savedSection = getSavedActiveSection();
 
-    // По умолчанию показываем логин, пока не подтвердим сессию
-    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
-    document.getElementById('login-screen').classList.add('active');
-    document.body.classList.add('on-login');
-
-    if (!savedSession || !savedSession.last_name || !savedSession.first_name) {
+    if (!hasRestorableSession()) {
+        fallbackToLoginOnInvalidSession();
         return;
     }
+
+    // Мгновенно открываем сохранённый экран без показа логина
+    applySessionUi(savedSession, savedSection);
+
+    const ln = String(savedSession.last_name).trim().toLowerCase();
+    const fn = String(savedSession.first_name).trim().toLowerCase();
 
     try {
         const { data, error } = await supabaseClient
             .from('profiles')
             .select('*');
 
-        if (error || !Array.isArray(data)) return;
+        if (error || !Array.isArray(data)) {
+            console.error('restoreSessionOnLoad query error:', error);
+            return;
+        }
 
-        const ln = String(savedSession.last_name).trim().toLowerCase();
-        const fn = String(savedSession.first_name).trim().toLowerCase();
         let profile = data.find(p =>
             String(p.last_name || '').trim().toLowerCase() === ln &&
             String(p.first_name || '').trim().toLowerCase() === fn
         );
 
-        if (!profile) return;
+        if (!profile) {
+            fallbackToLoginOnInvalidSession();
+            return;
+        }
 
-        // Подтягиваем актуальную запись профиля напрямую по id/ключу, чтобы видеть изменения нагрузки сразу после F5
         if (profile.id) {
             const { data: freshProfile } = await supabaseClient
                 .from('profiles')
@@ -1099,36 +1162,9 @@ async function restoreSessionOnLoad() {
             if (freshProfile) profile = freshProfile;
         }
 
-        currentProfile = profile;
-        currentRole = profile.role;
-
-        const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель', staff: 'Техперсонал' };
-        const userRoleEl = document.getElementById('user-role');
-        if (userRoleEl) {
-            userRoleEl.textContent = `${profile.last_name} ${profile.first_name} • ${roleNames[profile.role] || profile.role}`;
-        }
-
+        applySessionUi(profile, savedSection);
         await loadAppState();
-        renderHomeRoleActions(profile.role);
         startAutoSync();
-
-        document.body.classList.remove('on-login');
-        document.querySelector('.bottom-nav')?.classList.add('visible');
-
-        const validSections = [
-            'home', 'schedule', 'notes', 'tasks', 'contacts',
-            'staff', 'my-profile', 'chat'
-        ];
-
-        if (savedSection && validSections.includes(savedSection)) {
-            if (savedSection === 'home') {
-                showHome();
-            } else {
-                showSection(savedSection);
-            }
-        } else {
-            showHome();
-        }
     } catch (e) {
         console.error('restoreSessionOnLoad error:', e);
     }
