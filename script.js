@@ -2507,10 +2507,19 @@ function closeConfirmDeleteModal() {
     }
 }
 
-document.getElementById('confirm-delete-yes')?.addEventListener('click', async () => {
+document.addEventListener('click', async (e) => {
+    const btn = e.target.closest('#confirm-delete-yes');
+    if (!btn) return;
+    e.preventDefault();
+    e.stopPropagation();
+
     const fn = pendingDeleteAction;
     closeConfirmDeleteModal();
-    if (typeof fn === 'function') await fn();
+    if (typeof fn === 'function') {
+        await fn();
+    } else {
+        showToast('Действие удаления не найдено', 'error');
+    }
 });
 
 function confirmDeleteStaff(staffId) {
