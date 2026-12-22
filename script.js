@@ -172,11 +172,12 @@ async function loadAppState() {
 let newsList = [];
 let parentsList = [];
 let studentsList = [];
+let homeworkList = [];
 
 function getAllowedKeysForRole(role) {
-    if (role === 'director') return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'parents', 'students'];
-    if (role === 'deputy') return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'parents', 'students'];
-    return ['notes', 'tasks', 'contacts', 'schedule', 'news'];
+    if (role === 'director') return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'parents', 'students', 'homework'];
+    if (role === 'deputy') return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'parents', 'students', 'homework'];
+    return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'homework'];
 }
 
 function applyServerPayload(serverPayload, { notifyOnChange = true } = {}) {
@@ -199,9 +200,11 @@ if (allowed.includes('notes')) notes = Array.isArray(serverPayload.notes) ? serv
     if (allowed.includes('news')) newsList = Array.isArray(serverPayload.news) ? serverPayload.news : [];
     if (allowed.includes('parents')) parentsList = Array.isArray(serverPayload.parents) ? serverPayload.parents : [];
     if (allowed.includes('students')) studentsList = Array.isArray(serverPayload.students) ? serverPayload.students : [];
+    if (allowed.includes('homework')) homeworkList = Array.isArray(serverPayload.homework) ? serverPayload.homework : [];
     renderNotes();
     renderTasks();
     renderContacts();
+    renderHomework();
     if (activeSection === 'schedule') {
         const activeTab = document.querySelector('.day-tab.active');
         renderSchedule(activeTab ? activeTab.dataset.day : 'monday');
@@ -268,7 +271,8 @@ async function saveAppState() {
             schedule: scheduleData,
             news: newsList,
             parents: parentsList,
-            students: studentsList
+            students: studentsList,
+            homework: homeworkList
         };
 
         const { error } = await supabaseClient
@@ -356,6 +360,7 @@ function showSection(section) {
     if (section === 'notes') renderNotes();
     if (section === 'tasks') renderTasks();
     if (section === 'contacts') renderContacts();
+    if (section === 'homework') renderHomework();
     if (section === 'staff') loadAndRenderStaff();
     if (section === 'my-profile') renderMyProfile();
     
@@ -1656,6 +1661,137 @@ window.createTeacherProfile = createTeacherProfile;
 window.startEditStaff = startEditStaff;
 window.cancelStaffEdit = cancelStaffEdit;
 window.saveStaffEdit = saveStaffEdit;
+
+// ============ ДОМАШНИЕ ЗАДАНИЯ ============
+function canManageHomework() {
+    return currentRole === 'teacher' || currentRole === 'deputy';
+}
+
+function sanitizeTextbookUrl(rawUrl) {
+    const trimmed = String(rawUrl || '').trim();
+    if (!trimmed) return '';
+    try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+            return parsed.href;
+        }
+    } catch (e) {}
+    return '';
+}
+
+function showAddHomeworkForm() {
+    if (!canManageHomework()) {
+        showToast('Выдавать ДЗ могут только учитель и завуч', 'error');
+        return;
+    }
+    document.getElementById('add-homework-form')?.classList.remove('hidden');
+    document.getElementById('hw-class')?.focus();
+}
+
+function cancelAddHomework() {
+    document.getElementById('add-homework-form')?.classList.add('hidden');
+    ['hw-class', 'hw-subject', 'hw-text', 'hw-due-date', 'hw-book-url', 'hw-book-label'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+}
+
+async function saveHomework() {
+    if (!canManageHomework()) {
+        showToast('Недостаточно прав для публикации ДЗ', 'error');
+        return;
+    }
+
+    const className = document.getElementById('hw-class')?.value.trim() || '';
+    const subject = document.getElementById('hw-subject')?.value.trim() || '';
+    const text = document.getElementById('hw-text')?.value.trim() || '';
+    const dueDate = document.getElementById('hw-due-date')?.value || '';
+    const rawUrl = document.getElementById('hw-book-url')?.value.trim() || '';
+    const bookLabel = document.getElementById('hw-book-label')?.value.trim() || '';
+
+    if (!className || !subject || !text) {
+        showToast('Укажите класс, предмет и текст задания', 'error');
+        return;
+    }
+
+    const bookUrl = sanitizeTextbookUrl(rawUrl);
+    if (rawUrl && !bookUrl) {
+        showToast('Ссылка на учебник должна начинаться с http:// или https://', 'error');
+        return;
+    }
+
+    homeworkList.unshift({
+        id: 'hw-' + Date.now(),
+        class_name: className,
+        subject,
+        text,
+        due_date: dueDate,
+        textbook_url: bookUrl,
+        textbook_label: bookUrl ? (bookLabel || 'Открыть параграф') : '',
+        visible_to_parents: true,
+        author: currentProfile ? `${currentProfile.last_name} ${currentProfile.first_name}` : '',
+        created_at: new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
+    });
+
+    await saveAppState();
+    cancelAddHomework();
+    renderHomework();
+    showToast('Домашнее задание опубликовано', 'success');
+}
+
+async function deleteHomework(index) {
+    if (!canManageHomework()) {
+        showToast('Удалять ДЗ могут только учитель и завуч', 'error');
+        return;
+    }
+    homeworkList.splice(index, 1);
+    await saveAppState();
+    renderHomework();
+    showToast('Домашнее задание удалено', 'success');
+}
+
+function renderHomework() {
+    const list = document.getElementById('homework-list');
+    const addBtn = document.getElementById('add-homework-btn');
+    if (addBtn) {
+        addBtn.classList.toggle('hidden', !canManageHomework());
+    }
+    if (!list) return;
+
+    if (!Array.isArray(homeworkList) || homeworkList.length === 0) {
+        list.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:20px;">Домашних заданий пока нет</p>';
+        return;
+    }
+
+    list.innerHTML = homeworkList.map((hw, idx) => {
+        const dueText = hw.due_date ? ` • Срок: ${escapeHtml(formatDate(hw.due_date))}` : '';
+        const safeUrl = sanitizeTextbookUrl(hw.textbook_url);
+        const linkHtml = safeUrl
+            ? `<a class="textbook-link-btn" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">📖 ${escapeHtml(hw.textbook_label || 'Открыть параграф')}</a>`
+            : '';
+        const deleteHtml = canManageHomework()
+            ? `<button type="button" class="delete-btn" onclick="deleteHomework(${idx})">✕</button>`
+            : '';
+
+        return `
+            <div class="note-item">
+                ${deleteHtml}
+                <div class="hw-badge">Видно родителям</div>
+                <h4>${escapeHtml(hw.subject || '')} • ${escapeHtml(hw.class_name || '')}</h4>
+                <div class="hw-meta">${escapeHtml(hw.author || '')}${dueText}</div>
+                <p>${escapeHtml(hw.text || '')}</p>
+                ${linkHtml}
+                <div class="note-date">${escapeHtml(hw.created_at || '')}</div>
+            </div>
+        `;
+    }).join('');
+}
+
+window.showAddHomeworkForm = showAddHomeworkForm;
+window.cancelAddHomework = cancelAddHomework;
+window.saveHomework = saveHomework;
+window.deleteHomework = deleteHomework;
+window.renderHomework = renderHomework;
 window.handleNewStaffPositionChange = handleNewStaffPositionChange;
 window.handleEditStaffPositionChange = handleEditStaffPositionChange;
 window.openWorkloadModal = openWorkloadModal;

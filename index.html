@@ -305,6 +305,31 @@
                 </div>
             </div>
 
+            <!-- Экран: Домашние задания -->
+            <div id="homework-screen" class="screen">
+                <div class="screen-header">
+                    <button type="button" class="back-btn" onclick="showHome()">← Назад</button>
+                    <h2>📚 Домашние задания</h2>
+                    <button type="button" id="add-homework-btn" class="add-btn hidden" onclick="showAddHomeworkForm()" title="Задать ДЗ">+</button>
+                </div>
+
+                <div id="add-homework-form" class="add-form hidden">
+                    <h3 style="margin-bottom:10px;">Новое домашнее задание</h3>
+                    <input type="text" id="hw-class" placeholder="Класс (например: 7А)">
+                    <input type="text" id="hw-subject" placeholder="Предмет (например: Математика)">
+                    <textarea id="hw-text" placeholder="Описание задания..."></textarea>
+                    <input type="date" id="hw-due-date">
+                    <input type="url" id="hw-book-url" placeholder="Ссылка на страницу электронного учебника (https://...)">
+                    <input type="text" id="hw-book-label" placeholder="Текст кнопки-маскировки (например: §12 или стр. 48, № 5)">
+                    <div class="form-actions">
+                        <button type="button" class="cancel-btn" onclick="cancelAddHomework()">Отмена</button>
+                        <button type="button" class="save-btn" onclick="saveHomework()">Опубликовать</button>
+                    </div>
+                </div>
+
+                <div id="homework-list" class="notes-list"></div>
+            </div>
+
             <!-- Экран: Персонал -->
             <div id="staff-screen" class="screen">
                 <div class="screen-header">
