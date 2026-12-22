@@ -1245,7 +1245,7 @@ function renderMyProfile() {
     const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель', staff: 'Техперсонал' };
    const hours = Number(currentProfile.teaching_hours || 0);
     const workloadRow = (currentProfile.role === 'teacher' || currentProfile.role === 'deputy')
-        ? `<p><strong>Нагрузка:</strong> ${hours > 0 ? `\${hours} ч/нед` : 'Не задана'}</p>`
+        ? `<p><strong>Нагрузка:</strong> ${hours > 0 ? `${hours} ч/нед` : 'Не задана'}</p>`
         : '';
 
     el.innerHTML = `
@@ -1704,7 +1704,7 @@ function startEditStaff(id) {
 }
 
 function cancelStaffEdit() {
-    editingWorkload = { totalHours: 0, items: [] };
+    editingWorkload = { totalHours: 0, items: [], homeroomClasses: [] };
     document.getElementById('staff-edit-form')?.classList.add('hidden');
 }
 
