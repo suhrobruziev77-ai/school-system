@@ -2514,18 +2514,34 @@ document.getElementById('confirm-delete-yes')?.addEventListener('click', async (
 });
 
 function confirmDeleteStaff(staffId) {
-    if (!staffId) return;
-    const person = staffProfiles.find(p => String(p.id) === String(staffId));
+    const cleanId = String(staffId || '').trim();
+    if (!cleanId) {
+        showToast('Не найден ID сотрудника для удаления', 'error');
+        return;
+    }
+    const person = staffProfiles.find(p => String(p.id) === cleanId);
     const label = person ? `${person.last_name || ''} ${person.first_name || ''}`.trim() : 'сотрудника';
     openConfirmDeleteModal(
         `Удалить ${label} из системы и с сервера? Это действие необратимо.`,
         async () => {
-            const { error } = await supabaseClient.from('profiles').delete().eq('id', staffId);
+            const { data, error } = await supabaseClient
+                .from('profiles')
+                .delete()
+                .eq('id', cleanId)
+                .select('id');
+
             if (error) {
                 console.error('deleteStaffProfile:', error);
-                showToast('Ошибка удаления сотрудника с сервера', 'error');
+                showToast(`Ошибка удаления на сервере: ${error.message || error.code}`, 'error');
                 return;
             }
+
+            if (!Array.isArray(data) || data.length === 0) {
+                console.warn('deleteStaffProfile: 0 rows deleted (возможно, RLS блокирует DELETE)', cleanId);
+                showToast('Сервер не удалил запись (проверьте RLS-политику DELETE для profiles)', 'error');
+                return;
+            }
+
             cancelStaffEdit();
             await loadAndRenderStaff();
             showToast('Сотрудник полностью удалён', 'success');
