@@ -979,9 +979,12 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     
     // Проверка добавления форм
-    document.getElementById('note-text').addEventListener('keydown', (e) => {
+const noteTextEl = document.getElementById('note-text');
+if (noteTextEl) {
+    noteTextEl.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && e.ctrlKey) saveNote();
     });
+}
     
     // Привязка кнопки входа через addEventListener (надёжнее, чем onclick)
     document.getElementById('login-btn').addEventListener('click', handleLogin);
@@ -1697,12 +1700,15 @@ async function getFreeVacanciesForWorkload(excludeUserId = null) {
         const baseHours = Number(v.hours) > 0 ? Number(v.hours) : 1;
 
         classes.forEach(cls => {
-            const stream = resolveSubjectStream(subs[0], v.stream) || getClassStreamByName(cls);
+            const classStream = getClassStreamByName(cls);
             const groupsCount = cls ? getClassGroupCountByName(cls) : 1;
 
             subs.forEach(subj => {
                 const subjClean = String(subj || '').trim();
                 if (!subjClean) return;
+                const stream = normalizeStreamCode(v.stream)
+                    || resolveSubjectStream(subjClean, '')
+                    || classStream;
                 const slotKey = buildVacancySlotKey(cls, stream, subjClean);
                 const assignedHours = takenBySlot[slotKey] || 0;
                 const totalSlotHours = baseHours * groupsCount;
@@ -1767,9 +1773,17 @@ function renderWorkloadPickerList() {
     const streamFilter = normalizeStreamCode(document.getElementById('picker-filter-stream')?.value || '');
     const subjFilter = String(document.getElementById('picker-filter-subject')?.value || '').trim().toLowerCase();
 
-    const filtered = allSlots.filter(v => {
+    const enriched = allSlots.map(v => {
+        const subj = v.subject || v.title || 'Предмет';
+        const resolvedStream = normalizeStreamCode(v.stream)
+            || resolveSubjectStream(subj, '')
+            || getClassStreamByName(v.class_name);
+        return { ...v, _resolvedStream: resolvedStream };
+    });
+
+    const filtered = enriched.filter(v => {
         if (clsFilter && normalizeClassKey(v.class_name) !== clsFilter) return false;
-        if (streamFilter && normalizeStreamCode(v.stream) !== streamFilter) return false;
+        if (streamFilter && v._resolvedStream !== streamFilter) return false;
         if (subjFilter && String(v.subject || '').trim().toLowerCase() !== subjFilter) return false;
         return true;
     });
@@ -1782,7 +1796,14 @@ function renderWorkloadPickerList() {
     }
 
     function resolveSubjectStream(subjectName, fallbackStream = '') {
-    const q = String(subjectName || '').trim().toLowerCase();
+    const raw = String(subjectName || '').trim();
+    const q = raw.toLowerCase();
+    if (!q) return normalizeStreamCode(fallbackStream);
+
+    // Если в названии явно указан суффикс tj / ru
+    if (/\btj\b/i.test(raw)) return 'tj';
+    if (/\bru\b/i.test(raw)) return 'ru';
+
     const matched = (schoolSubjects || []).find(s =>
         String(s?.name_ru || '').trim().toLowerCase() === q ||
         String(s?.name_tj || '').trim().toLowerCase() === q
@@ -1798,13 +1819,11 @@ function renderWorkloadPickerList() {
     }
     return normalizeStreamCode(fallbackStream);
 }
-
-    const streamLabels = { ru: 'RU поток', tj: 'TJ поток', mixed: 'Смешанный' };
     listEl.innerHTML = filtered.map((v, idx) => {
         const subj = v.subject || v.title || 'Предмет';
         const hrs = Number(v.hours) > 0 ? Number(v.hours) : 1;
         const clsText = v.class_name ? `Класс: ${v.class_name}` : 'Класс: не указан';
-        const resolvedStream = resolveSubjectStream(subj, v.stream) || getClassStreamByName(v.class_name);
+        const resolvedStream = v._resolvedStream;
         const streamText = streamLabels[resolvedStream] ? ` • ${streamLabels[resolvedStream]}` : '';
         const groupsText = v.groups_count > 1 ? ` • групп: ${v.groups_count}` : '';
         return `
