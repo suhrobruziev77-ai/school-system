@@ -2228,8 +2228,12 @@ function renderStudentsList() {
         return;
     }
 
-   list.innerHTML = filtered.map(s => {
+   const canEdit = canManageStudentsAndParents();
+    list.innerHTML = filtered.map(s => {
         const isHighlighted = highlightedStudentId && String(s.id) === String(highlightedStudentId);
+        const editBtn = canEdit
+            ? `<button type="button" class="back-btn" onclick="event.stopPropagation(); startEditStudent('${escapeHtml(String(s.id))}', false)" title="Редактировать">✏️</button>`
+            : '';
         return `
         <div class="contact-item ${isHighlighted ? 'highlighted-student' : ''}" data-student-id="${escapeHtml(String(s.id))}">
             <div class="contact-avatar">${escapeHtml((s.last_name || s.first_name || '?').charAt(0).toUpperCase())}</div>
@@ -2237,7 +2241,10 @@ function renderStudentsList() {
                 <h4>${escapeHtml(`${s.last_name || ''} ${s.first_name || ''}`.trim())}</h4>
                 <p>Класс: ${escapeHtml(s.class_name || '—')}</p>
             </div>
-            <button type="button" class="delete-btn" onclick="event.stopPropagation(); deleteStudentItem('${escapeHtml(String(s.id))}')">✕</button>
+            <div class="staff-card-actions">
+                ${editBtn}
+                <button type="button" class="delete-btn" onclick="event.stopPropagation(); deleteStudentItem('${escapeHtml(String(s.id))}')">✕</button>
+            </div>
         </div>
     `;
     }).join('');
@@ -2260,10 +2267,14 @@ function renderParentsList() {
         return;
     }
 
+    const canEdit = canManageStudentsAndParents();
     list.innerHTML = filtered.map(p => {
         const student = (studentsList || []).find(s => String(s.id) === String(p.student_id));
         const studentText = student
             ? ` • Ученик: ${escapeHtml(`${student.last_name || ''} ${student.first_name || ''}`.trim())}`
+            : '';
+        const editBtn = canEdit
+            ? `<button type="button" class="back-btn" onclick="event.stopPropagation(); startEditParent('${escapeHtml(String(p.id))}', false)" title="Редактировать">✏️</button>`
             : '';
         return `
         <div class="contact-item clickable-card" onclick="openStudentFromParent('${escapeHtml(String(p.student_id || ''))}')">
@@ -2272,7 +2283,10 @@ function renderParentsList() {
                 <h4>${escapeHtml(`${p.last_name || ''} ${p.first_name || ''}`.trim())}</h4>
                 <p>${p.class_name ? 'Класс: ' + escapeHtml(p.class_name) : ''}${p.phone ? ' • ' + escapeHtml(p.phone) : ''}${studentText}</p>
             </div>
-            <button type="button" class="delete-btn" onclick="event.stopPropagation(); deleteParentItem('${escapeHtml(String(p.id))}')">✕</button>
+            <div class="staff-card-actions">
+                ${editBtn}
+                <button type="button" class="delete-btn" onclick="event.stopPropagation(); deleteParentItem('${escapeHtml(String(p.id))}')">✕</button>
+            </div>
         </div>
     `;
     }).join('');
@@ -2434,8 +2448,12 @@ function renderMyClassStudentsList() {
         return;
     }
 
+    const canEditClass = currentRole === 'teacher' && getTeacherHomeroomClasses().length > 0;
     list.innerHTML = filtered.map(s => {
         const isHighlighted = highlightedMyClassStudentId && String(s.id) === String(highlightedMyClassStudentId);
+        const editBtn = canEditClass
+            ? `<button type="button" class="back-btn" onclick="event.stopPropagation(); startEditStudent('${escapeHtml(String(s.id))}', true)" title="Редактировать">✏️</button>`
+            : '';
         return `
         <div class="contact-item ${isHighlighted ? 'highlighted-student' : ''}" data-student-id="${escapeHtml(String(s.id))}">
             <div class="contact-avatar">${escapeHtml((s.last_name || s.first_name || '?').charAt(0).toUpperCase())}</div>
@@ -2443,6 +2461,7 @@ function renderMyClassStudentsList() {
                 <h4>${escapeHtml(`${s.last_name || ''} ${s.first_name || ''}`.trim())}</h4>
                 <p>Класс: ${escapeHtml(s.class_name || '—')}</p>
             </div>
+            ${editBtn ? `<div class="staff-card-actions">${editBtn}</div>` : ''}
         </div>
     `;
     }).join('');
@@ -2466,10 +2485,14 @@ function renderMyClassParentsList() {
         return;
     }
 
+    const canEditClass = currentRole === 'teacher' && getTeacherHomeroomClasses().length > 0;
     list.innerHTML = filtered.map(p => {
         const student = scopedStudents.find(s => String(s.id) === String(p.student_id));
         const studentText = student
             ? ` • Ученик: ${escapeHtml(`${student.last_name || ''} ${student.first_name || ''}`.trim())}`
+            : '';
+        const editBtn = canEditClass
+            ? `<button type="button" class="back-btn" onclick="event.stopPropagation(); startEditParent('${escapeHtml(String(p.id))}', true)" title="Редактировать">✏️</button>`
             : '';
         return `
         <div class="contact-item clickable-card" onclick="openMyClassStudentFromParent('${escapeHtml(String(p.student_id || ''))}')">
@@ -2478,6 +2501,7 @@ function renderMyClassParentsList() {
                 <h4>${escapeHtml(`${p.last_name || ''} ${p.first_name || ''}`.trim())}</h4>
                 <p>${p.class_name ? 'Класс: ' + escapeHtml(p.class_name) : ''}${p.phone ? ' • ' + escapeHtml(p.phone) : ''}${studentText}</p>
             </div>
+            ${editBtn ? `<div class="staff-card-actions">${editBtn}</div>` : ''}
         </div>
     `;
     }).join('');
