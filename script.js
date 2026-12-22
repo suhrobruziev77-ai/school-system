@@ -1697,7 +1697,7 @@ async function getFreeVacanciesForWorkload(excludeUserId = null) {
         const baseHours = Number(v.hours) > 0 ? Number(v.hours) : 1;
 
         classes.forEach(cls => {
-            const stream = normalizeStreamCode(v.stream) || getClassStreamByName(cls);
+            const stream = resolveSubjectStream(subs[0], v.stream) || getClassStreamByName(cls);
             const groupsCount = cls ? getClassGroupCountByName(cls) : 1;
 
             subs.forEach(subj => {
@@ -1781,12 +1781,30 @@ function renderWorkloadPickerList() {
         return;
     }
 
+    function resolveSubjectStream(subjectName, fallbackStream = '') {
+    const q = String(subjectName || '').trim().toLowerCase();
+    const matched = (schoolSubjects || []).find(s =>
+        String(s?.name_ru || '').trim().toLowerCase() === q ||
+        String(s?.name_tj || '').trim().toLowerCase() === q
+    );
+    if (matched) {
+        const explicit = normalizeStreamCode(matched.stream);
+        if (explicit) return explicit;
+        const hasRu = Boolean(String(matched.name_ru || '').trim());
+        const hasTj = Boolean(String(matched.name_tj || '').trim());
+        if (hasRu && hasTj) return 'mixed';
+        if (hasRu) return 'ru';
+        if (hasTj) return 'tj';
+    }
+    return normalizeStreamCode(fallbackStream);
+}
+
     const streamLabels = { ru: 'RU поток', tj: 'TJ поток', mixed: 'Смешанный' };
     listEl.innerHTML = filtered.map((v, idx) => {
         const subj = v.subject || v.title || 'Предмет';
         const hrs = Number(v.hours) > 0 ? Number(v.hours) : 1;
         const clsText = v.class_name ? `Класс: ${v.class_name}` : 'Класс: не указан';
-        const resolvedStream = getClassStreamByName(v.class_name) || normalizeStreamCode(v.stream);
+        const resolvedStream = resolveSubjectStream(subj, v.stream) || getClassStreamByName(v.class_name);
         const streamText = streamLabels[resolvedStream] ? ` • ${streamLabels[resolvedStream]}` : '';
         const groupsText = v.groups_count > 1 ? ` • групп: ${v.groups_count}` : '';
         return `
@@ -3309,12 +3327,16 @@ function computeComputedVacanciesFromPlan() {
 
             const covered = lookupKeys.some(k => (assignedHoursBySubject[k] || 0) >= plannedHours);
             if (!covered) {
+                const subjStream = normalizeStreamCode(subj?.stream)
+                    || (subj?.name_ru && subj?.name_tj ? 'mixed' : (subj?.name_ru ? 'ru' : (subj?.name_tj ? 'tj' : '')))
+                    || normalizeStreamCode(cls?.stream);
                 result.push({
                     id: `auto-${classId}-${subjId}`,
                     source: 'computed',
                     title: `Вакансия: ${subjLabel}`,
                     subjects: [subjLabel],
                     classes: [classLabel],
+                    stream: subjStream,
                     hours: plannedHours,
                     status: 'open'
                 });
