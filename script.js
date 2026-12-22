@@ -1513,6 +1513,42 @@ function handleEditStaffPositionChange() {
     }
 }
 
+let selectedWorkloadVacancies = [];
+
+function renderSelectedWorkloadVacancies() {
+    const rowsEl = document.getElementById('workload-rows');
+    const totalEl = document.getElementById('workload-total-hours');
+    if (!rowsEl) return;
+
+    if (!selectedWorkloadVacancies.length) {
+        rowsEl.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:8px;">Выберите вакансию из списка «Доступные вакансии»</p>';
+        if (totalEl) totalEl.value = '';
+        return;
+    }
+
+    rowsEl.innerHTML = selectedWorkloadVacancies.map((v, idx) => {
+        const hrs = Number(v.hours || 0);
+        const clsText = Array.isArray(v.classes) && v.classes.length ? ` • ${v.classes.join(', ')}` : '';
+        return `
+            <div class="contact-item" style="margin-bottom:8px;">
+                <div class="contact-info">
+                    <h4>${escapeHtml(v.subject || v.title || 'Предмет')}</h4>
+                    <p>${hrs} ч/нед${escapeHtml(clsText)}</p>
+                </div>
+                <button type="button" class="delete-btn" style="position:static;" onclick="removeSelectedWorkloadVacancy(${idx})">✕</button>
+            </div>
+        `;
+    }).join('');
+
+    const sum = selectedWorkloadVacancies.reduce((acc, v) => acc + (Number(v.hours) || 0), 0);
+    if (totalEl && sum > 0) totalEl.value = sum;
+}
+
+function removeSelectedWorkloadVacancy(idx) {
+    selectedWorkloadVacancies.splice(idx, 1);
+    renderSelectedWorkloadVacancies();
+}
+
 function openWorkloadModal(target = 'create') {
     workloadModalTarget = target === 'edit' ? 'edit' : 'create';
     window.editingWorkloadUserId = workloadModalTarget === 'edit'
@@ -1526,19 +1562,19 @@ function openWorkloadModal(target = 'create') {
     }
 
     const source = workloadModalTarget === 'edit' ? editingWorkload : pendingWorkload;
-    const rowsEl = document.getElementById('workload-rows');
     const totalEl = document.getElementById('workload-total-hours');
     const homeroomEl = document.getElementById('homeroom-rows');
 
-    if (rowsEl) {
-        const items = Array.isArray(source.items) && source.items.length ? source.items : [{ subject: '', hours: '' }];
-        rowsEl.innerHTML = items.map(item => `
-            <div class="workload-row">
-                <input type="text" class="wl-subject" placeholder="Предмет (например: Математика)" value="${escapeHtml(item.subject || '')}">
-                <input type="number" class="wl-hours" min="0" max="60" step="0.5" placeholder="Часы" value="${item.hours ?? ''}" oninput="recalcWorkloadTotal()">
-            </div>
-        `).join('');
-    }
+    selectedWorkloadVacancies = Array.isArray(source.items)
+        ? source.items.map(item => ({
+            title: item.title || item.subject || 'Вакансия',
+            subject: item.subject || item.title || '',
+            hours: Number(item.hours || 0),
+            classes: Array.isArray(item.classes) ? item.classes : []
+        }))
+        : [];
+
+    renderSelectedWorkloadVacancies();
     if (totalEl) totalEl.value = source.totalHours || '';
 
     if (homeroomEl) {
@@ -1669,28 +1705,23 @@ function applyVacancyToWorkloadModal(idx) {
     const v = (window._workloadPickerVacanciesCache || [])[idx];
     if (!v) return;
 
-    const rowsEl = document.getElementById('workload-rows');
-    const subj = (v.subjects && v.subjects[0]) || v.title || '';
-    const hrs = Number(v.hours) > 0 ? Number(v.hours) : '';
+    const subj = (v.subjects && v.subjects[0]) || v.title || 'Предмет';
+    const hrs = Number(v.hours) > 0 ? Number(v.hours) : 0;
+    const classes = Array.isArray(v.classes) ? v.classes : [];
 
-    if (rowsEl) {
-        const firstRow = rowsEl.querySelector('.workload-row');
-        const firstSubj = firstRow?.querySelector('.wl-subject');
-        const firstHrs = firstRow?.querySelector('.wl-hours');
-        if (firstSubj && !firstSubj.value.trim()) {
-            firstSubj.value = subj;
-            if (firstHrs && hrs !== '') firstHrs.value = hrs;
-        } else {
-            const row = document.createElement('div');
-            row.className = 'workload-row';
-            row.innerHTML = `
-                <input type="text" class="wl-subject" placeholder="Предмет (например: Физика)" value="${escapeHtml(subj)}">
-                <input type="number" class="wl-hours" min="0" max="60" step="0.5" placeholder="Часы" value="${hrs}" oninput="recalcWorkloadTotal()">
-            `;
-            rowsEl.appendChild(row);
-        }
-        recalcWorkloadTotal();
+    const exists = selectedWorkloadVacancies.some(
+        item => String(item.subject || '').trim().toLowerCase() === String(subj).trim().toLowerCase()
+    );
+    if (!exists) {
+        selectedWorkloadVacancies.push({
+            title: v.title || subj,
+            subject: subj,
+            hours: hrs,
+            classes
+        });
     }
+
+    renderSelectedWorkloadVacancies();
     closeWorkloadPickerModal();
 }
 
@@ -1789,10 +1820,10 @@ function recalcWorkloadTotal() {
 }
 
 function applyWorkloadModal() {
-    const rows = Array.from(document.querySelectorAll('#workload-rows .workload-row'));
-    const items = rows.map(row => ({
-        subject: row.querySelector('.wl-subject')?.value.trim() || '',
-        hours: parseFloat(row.querySelector('.wl-hours')?.value || '0') || 0
+    const items = selectedWorkloadVacancies.map(v => ({
+        subject: String(v.subject || v.title || '').trim(),
+        hours: Number(v.hours || 0) || 0,
+        classes: Array.isArray(v.classes) ? v.classes : []
     })).filter(item => item.subject || item.hours > 0);
 
     const sumFromRows = items.reduce((acc, item) => acc + item.hours, 0);
@@ -3583,6 +3614,7 @@ window.addHomeroomRow = addHomeroomRow;
 window.removeHomeroomRow = removeHomeroomRow;
 window.recalcWorkloadTotal = recalcWorkloadTotal;
 window.applyWorkloadModal = applyWorkloadModal;
+window.removeSelectedWorkloadVacancy = removeSelectedWorkloadVacancy;
 window.closeWorkloadPickerModal = closeWorkloadPickerModal;
 window.openWorkloadVacanciesPicker = openWorkloadVacanciesPicker;
 window.applyVacancyToWorkloadModal = applyVacancyToWorkloadModal;
