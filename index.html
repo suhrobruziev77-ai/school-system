@@ -731,6 +731,19 @@
             });
         }
     </script>
+<div id="vacancies-modal" class="modal hidden" aria-hidden="true" onclick="if (event.target === this) closeVacanciesModal()">
+    <div class="modal-card">
+        <h3>Доступные вакансии</h3>
+        <p style="font-size:0.85rem;color:#64748B;margin-bottom:12px;">
+            Учитываются предметы, классы и часы из базы.
+        </p>
+        <div id="vacancies-modal-list" class="contacts-list" style="max-height:55vh;overflow-y:auto;"></div>
+        <div class="modal-actions" style="margin-top:14px;">
+            <button type="button" class="cancel-btn" onclick="closeVacanciesModal()">Закрыть</button>
+        </div>
+    </div>
+</div>
+
 <div id="confirm-delete-modal" class="modal-backdrop hidden" aria-hidden="true">
         <div class="modal-card">
             <h3>Подтверждение удаления</h3>

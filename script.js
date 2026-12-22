@@ -2878,18 +2878,8 @@ function openVacanciesTab(tab) {
     });
 
     if (tab === 'vacancies') {
-        titleEl.textContent = 'Ваканты';
-        const vacantProfiles = vacanciesProfilesCache.filter(isProfileVacant);
-        bodyEl.innerHTML = vacantProfiles.length
-            ? vacantProfiles.map(p => `
-                <div class="contact-item">
-                    <div class="contact-info">
-                        <h4>${escapeHtml(`${p.last_name || ''} ${p.first_name || ''}`.trim() || 'Вакантная позиция')}</h4>
-                        <p>${escapeHtml(normalizePositionRu(p.position, p.role))}</p>
-                    </div>
-                </div>
-            `).join('')
-            : '<p style="text-align:center;color:#7F8C8D;padding:12px;">Вакансий нет</p>';
+        openVacanciesModal();
+        return;
     } else if (tab === 'subjects') {
         titleEl.textContent = 'Предметы';
         const subjects = new Set();
@@ -2937,8 +2927,123 @@ function openVacanciesTab(tab) {
     panel.classList.remove('hidden');
 }
 
+function normalizeVacancyRecord(row, source = 'vacancies') {
+    const subjectsArr = Array.isArray(row?.subjects)
+        ? row.subjects
+        : Array.isArray(row?.workload_items)
+            ? row.workload_items.map(i => (typeof i === 'string' ? i : i?.subject)).filter(Boolean)
+            : row?.subject
+                ? [row.subject]
+                : [];
+
+    const classesArr = Array.isArray(row?.classes)
+        ? row.classes
+        : Array.isArray(row?.homeroom_classes)
+            ? row.homeroom_classes
+            : row?.class_name
+                ? [row.class_name]
+                : [];
+
+    const hoursVal = Number(row?.hours ?? row?.teaching_hours ?? 0) || 0;
+    const title = String(
+        row?.title ||
+        row?.position ||
+        `${row?.last_name || ''} ${row?.first_name || ''}`.trim() ||
+        'Вакансия'
+    ).trim();
+
+    return {
+        id: row?.id ?? `${source}-${Math.random().toString(36).slice(2, 8)}`,
+        title,
+        subjects: subjectsArr,
+        classes: classesArr,
+        hours: hoursVal,
+        status: row?.status || (source === 'profiles' ? 'open' : 'open')
+    };
+}
+
+async function loadVacanciesFromDb() {
+    try {
+        const { data, error } = await supabaseClient
+            .from('vacancies')
+            .select('*');
+
+        if (!error && Array.isArray(data)) {
+            const openRows = data.filter(r => {
+                if (r?.is_open === false) return false;
+                const st = String(r?.status || 'open').toLowerCase();
+                return !['closed', 'filled', 'archived'].includes(st);
+            });
+            if (openRows.length > 0) {
+                return openRows.map(r => normalizeVacancyRecord(r, 'vacancies'));
+            }
+        }
+    } catch (e) {
+        // Таблицы vacancies может ещё не быть — используем fallback на profiles
+    }
+
+    return (vacanciesProfilesCache || [])
+        .filter(isProfileVacant)
+        .map(p => normalizeVacancyRecord(p, 'profiles'));
+}
+
+function renderVacanciesModalList(items) {
+    const listEl = document.getElementById('vacancies-modal-list');
+    if (!listEl) return;
+
+    if (!Array.isArray(items) || items.length === 0) {
+        listEl.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:14px;">Доступных вакансий пока нет</p>';
+        return;
+    }
+
+    listEl.innerHTML = items.map(v => {
+        const subjText = v.subjects.length ? `Предметы: ${v.subjects.join(', ')}` : 'Предметы: не указаны';
+        const clsText = v.classes.length ? `Классы: ${v.classes.join(', ')}` : 'Классы: не указаны';
+        const hrsText = v.hours > 0 ? `${v.hours} ч/нед` : 'Часы: не указаны';
+        return `
+            <div class="contact-item">
+                <div class="contact-info">
+                    <h4>${escapeHtml(v.title)}</h4>
+                    <p>${escapeHtml(hrsText)}</p>
+                    <p>${escapeHtml(subjText)}</p>
+                    <p>${escapeHtml(clsText)}</p>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+async function openVacanciesModal() {
+    if (!canViewVacanciesWorkload()) return;
+    const modal = document.getElementById('vacancies-modal');
+    const listEl = document.getElementById('vacancies-modal-list');
+    if (!modal) return;
+
+    if (listEl) {
+        listEl.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:14px;">Загрузка вакансий...</p>';
+    }
+    modal.classList.remove('hidden');
+    modal.setAttribute('aria-hidden', 'false');
+
+    const vacancies = await loadVacanciesFromDb();
+    renderVacanciesModalList(vacancies);
+}
+
+function closeVacanciesModal() {
+    const modal = document.getElementById('vacancies-modal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.setAttribute('aria-hidden', 'true');
+}
+
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeVacanciesModal();
+});
+
 window.loadAndRenderVacancies = loadAndRenderVacancies;
 window.openVacanciesTab = openVacanciesTab;
+window.openVacanciesModal = openVacanciesModal;
+window.closeVacanciesModal = closeVacanciesModal;
 window.handleNewStaffPositionChange = handleNewStaffPositionChange;
 window.handleEditStaffPositionChange = handleEditStaffPositionChange;
 window.openWorkloadModal = openWorkloadModal;
