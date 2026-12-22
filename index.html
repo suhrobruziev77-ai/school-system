@@ -731,6 +731,69 @@
             });
         }
     </script>
+<div id="subjects-modal" class="modal hidden" aria-hidden="true" onclick="if (event.target === this) closeWorkloadEditorModal('subjects')">
+    <div class="modal-card" style="max-width:440px;">
+        <h3>Предметы (RU / TJ)</h3>
+        <div class="add-form" style="margin-top:0;padding:12px;margin-bottom:12px;">
+            <input type="hidden" id="edit-subject-id">
+            <input type="text" id="subject-name-ru" placeholder="Название на русском (например: Алгебра)">
+            <input type="text" id="subject-name-tj" placeholder="Ном бо тоҷикӣ (масалан: Алгебра)">
+            <div class="form-actions">
+                <button type="button" class="cancel-btn" onclick="resetSubjectForm()">Очистить</button>
+                <button type="button" class="save-btn" onclick="saveSubjectItem()">Сохранить предмет</button>
+            </div>
+        </div>
+        <div id="subjects-modal-list" class="contacts-list" style="max-height:42vh;overflow-y:auto;"></div>
+        <div class="modal-actions" style="margin-top:14px;">
+            <button type="button" class="cancel-btn" onclick="closeWorkloadEditorModal('subjects')">Закрыть</button>
+        </div>
+    </div>
+</div>
+
+<div id="classes-modal" class="modal hidden" aria-hidden="true" onclick="if (event.target === this) closeWorkloadEditorModal('classes')">
+    <div class="modal-card" style="max-width:440px;">
+        <h3>Классы и группы</h3>
+        <div class="add-form" style="margin-top:0;padding:12px;margin-bottom:12px;">
+            <input type="hidden" id="edit-class-id">
+            <input type="text" id="class-name-input" placeholder="Класс (например: 7А или 7Б)">
+            <select id="class-stream-select" class="select-input">
+                <option value="ru">Русский поток</option>
+                <option value="tj">Таджикский поток</option>
+                <option value="mixed">Смешанный / билингвальный</option>
+            </select>
+            <input type="text" id="class-groups-input" placeholder="Группы через запятую (например: 1 подгруппа, 2 подгруппа)">
+            <div class="form-actions">
+                <button type="button" class="cancel-btn" onclick="resetClassForm()">Очистить</button>
+                <button type="button" class="save-btn" onclick="saveClassItem()">Сохранить класс</button>
+            </div>
+        </div>
+        <div id="classes-modal-list" class="contacts-list" style="max-height:40vh;overflow-y:auto;"></div>
+        <div class="modal-actions" style="margin-top:14px;">
+            <button type="button" class="cancel-btn" onclick="closeWorkloadEditorModal('classes')">Закрыть</button>
+        </div>
+    </div>
+</div>
+
+<div id="hours-modal" class="modal hidden" aria-hidden="true" onclick="if (event.target === this) closeWorkloadEditorModal('hours')">
+    <div class="modal-card" style="max-width:460px;">
+        <h3>Часы по классам и предметам</h3>
+        <div class="add-form" style="margin-top:0;padding:12px;margin-bottom:12px;">
+            <label for="hours-class-select" style="display:block;font-size:0.85rem;color:#64748B;margin-bottom:6px;">Выберите класс</label>
+            <select id="hours-class-select" class="select-input" onchange="renderHoursForSelectedClass()"></select>
+
+            <div class="workload-row" style="grid-template-columns:1fr 110px auto;margin-bottom:10px;">
+                <select id="hours-subject-select" class="select-input" style="margin-bottom:0;"></select>
+                <input type="number" id="hours-value-input" min="0" max="40" step="0.5" placeholder="Часы/нед" style="margin-bottom:0;">
+                <button type="button" class="save-btn" onclick="upsertClassSubjectHours()">ОК</button>
+            </div>
+        </div>
+        <div id="hours-modal-list" class="contacts-list" style="max-height:42vh;overflow-y:auto;"></div>
+        <div class="modal-actions" style="margin-top:14px;">
+            <button type="button" class="cancel-btn" onclick="closeWorkloadEditorModal('hours')">Закрыть</button>
+        </div>
+    </div>
+</div>
+
 <div id="vacancies-modal" class="modal hidden" aria-hidden="true" onclick="if (event.target === this) closeVacanciesModal()">
     <div class="modal-card">
         <h3>Доступные вакансии</h3>

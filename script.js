@@ -169,11 +169,14 @@ let newsList = [];
 let parentsList = [];
 let studentsList = [];
 let homeworkList = [];
+let schoolSubjects = [];
+let schoolClasses = [];
+let classSubjectHours = {}; // { [classId]: { [subjectId]: hours } }
 
 function getAllowedKeysForRole(role) {
-    if (role === 'director') return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'parents', 'students', 'homework'];
-    if (role === 'deputy') return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'parents', 'students', 'homework'];
-    if (role === 'teacher') return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'parents', 'students', 'homework'];
+    if (role === 'director') return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'parents', 'students', 'homework', 'subjects', 'classes', 'class_hours'];
+    if (role === 'deputy') return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'parents', 'students', 'homework', 'subjects', 'classes', 'class_hours'];
+    if (role === 'teacher') return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'parents', 'students', 'homework', 'subjects', 'classes', 'class_hours'];
     return ['notes', 'tasks', 'contacts', 'schedule', 'news', 'homework'];
 }
 
@@ -198,6 +201,13 @@ if (allowed.includes('notes')) notes = Array.isArray(serverPayload.notes) ? serv
     if (allowed.includes('parents')) parentsList = Array.isArray(serverPayload.parents) ? serverPayload.parents : [];
     if (allowed.includes('students')) studentsList = Array.isArray(serverPayload.students) ? serverPayload.students : [];
     if (allowed.includes('homework')) homeworkList = Array.isArray(serverPayload.homework) ? serverPayload.homework : [];
+    if (allowed.includes('subjects')) schoolSubjects = Array.isArray(serverPayload.subjects) ? serverPayload.subjects : [];
+    if (allowed.includes('classes')) schoolClasses = Array.isArray(serverPayload.classes) ? serverPayload.classes : [];
+    if (allowed.includes('class_hours')) {
+        classSubjectHours = (serverPayload.class_hours && typeof serverPayload.class_hours === 'object')
+            ? serverPayload.class_hours
+            : {};
+    }
     renderNotes();
     renderTasks();
     renderContacts();
@@ -270,7 +280,10 @@ async function saveAppState() {
             news: newsList,
             parents: parentsList,
             students: studentsList,
-            homework: homeworkList
+            homework: homeworkList,
+            subjects: schoolSubjects,
+            classes: schoolClasses,
+            class_hours: classSubjectHours
         };
 
         const { error } = await supabaseClient
@@ -2880,52 +2893,19 @@ function openVacanciesTab(tab) {
     if (tab === 'vacancies') {
         openVacanciesModal();
         return;
-    } else if (tab === 'subjects') {
-        titleEl.textContent = 'Предметы';
-        const subjects = new Set();
-        vacanciesProfilesCache.forEach(p => {
-            if (Array.isArray(p.workload_items)) {
-                p.workload_items.forEach(i => {
-                    const s = String(i?.subject || '').trim();
-                    if (s) subjects.add(s);
-                });
-            }
-        });
-        bodyEl.innerHTML = subjects.size
-            ? Array.from(subjects).map(s => `
-                <div class="contact-item"><div class="contact-info"><h4>${escapeHtml(s)}</h4></div></div>
-            `).join('')
-            : '<p style="text-align:center;color:#7F8C8D;padding:12px;">Предметы не указаны</p>';
-    } else if (tab === 'classes') {
-        titleEl.textContent = 'Классы';
-        const classes = new Set();
-        vacanciesProfilesCache.forEach(p => {
-            if (Array.isArray(p.homeroom_classes)) {
-                p.homeroom_classes.forEach(c => {
-                    const cls = String(c || '').trim();
-                    if (cls) classes.add(cls);
-                });
-            }
-        });
-        bodyEl.innerHTML = classes.size
-            ? Array.from(classes).map(cls => `
-                <div class="contact-item"><div class="contact-info"><h4>${escapeHtml(cls)}</h4></div></div>
-            `).join('')
-            : '<p style="text-align:center;color:#7F8C8D;padding:12px;">Классы не закреплены</p>';
-    } else {
-        titleEl.textContent = 'Часы';
-        const totalHours = vacanciesProfilesCache.reduce((sum, p) => sum + (Number(p.teaching_hours) || 0), 0);
-        bodyEl.innerHTML = `
-            <div class="contact-item">
-                <div class="contact-info">
-                    <h4>Всего часов в неделю: ${totalHours}</h4>
-                </div>
-            </div>
-        `;
     }
-
-    panel.classList.remove('hidden');
-}
+    if (tab === 'subjects') {
+        openSubjectsModal();
+        return;
+    }
+    if (tab === 'classes') {
+        openClassesModal();
+        return;
+    }
+    if (tab === 'hours') {
+        openHoursModal();
+        return;
+    }
 
 function normalizeVacancyRecord(row, source = 'vacancies') {
     const subjectsArr = Array.isArray(row?.subjects)
@@ -3036,10 +3016,328 @@ function closeVacanciesModal() {
     modal.setAttribute('aria-hidden', 'true');
 }
 
+function formatSubjectLabel(subj) {
+    const ru = String(subj?.name_ru || '').trim();
+    const tj = String(subj?.name_tj || '').trim();
+    if (ru && tj && ru.toLowerCase() !== tj.toLowerCase()) return `${ru} / ${tj}`;
+    return ru || tj || 'Предмет';
+}
+
+function closeWorkloadEditorModal(kind) {
+    const map = {
+        subjects: 'subjects-modal',
+        classes: 'classes-modal',
+        hours: 'hours-modal'
+    };
+    const modal = document.getElementById(map[kind]);
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.setAttribute('aria-hidden', 'true');
+}
+
+function resetSubjectForm() {
+    document.getElementById('edit-subject-id').value = '';
+    document.getElementById('subject-name-ru').value = '';
+    document.getElementById('subject-name-tj').value = '';
+}
+
+function openSubjectsModal() {
+    if (!canViewVacanciesWorkload()) return;
+    resetSubjectForm();
+    renderSubjectsModalList();
+    const modal = document.getElementById('subjects-modal');
+    modal?.classList.remove('hidden');
+    modal?.setAttribute('aria-hidden', 'false');
+}
+
+function startEditSubject(id) {
+    const item = (schoolSubjects || []).find(s => String(s.id) === String(id));
+    if (!item) return;
+    document.getElementById('edit-subject-id').value = item.id;
+    document.getElementById('subject-name-ru').value = item.name_ru || '';
+    document.getElementById('subject-name-tj').value = item.name_tj || '';
+}
+
+async function saveSubjectItem() {
+    if (!canViewVacanciesWorkload()) return;
+    const id = document.getElementById('edit-subject-id').value.trim();
+    const nameRu = document.getElementById('subject-name-ru').value.trim();
+    const nameTj = document.getElementById('subject-name-tj').value.trim();
+
+    if (!nameRu && !nameTj) {
+        showToast('Введите название на русском или таджикском', 'error');
+        return;
+    }
+
+    if (id) {
+        schoolSubjects = schoolSubjects.map(s => String(s.id) === id
+            ? { ...s, name_ru: nameRu || nameTj, name_tj: nameTj || nameRu }
+            : s
+        );
+    } else {
+        schoolSubjects.unshift({
+            id: 'subj-' + Date.now(),
+            name_ru: nameRu || nameTj,
+            name_tj: nameTj || nameRu
+        });
+    }
+
+    await saveAppState();
+    resetSubjectForm();
+    renderSubjectsModalList();
+    showToast('Предмет сохранён', 'success');
+}
+
+async function deleteSubjectItem(id) {
+    if (!canViewVacanciesWorkload()) return;
+    schoolSubjects = schoolSubjects.filter(s => String(s.id) !== String(id));
+    Object.keys(classSubjectHours || {}).forEach(clsId => {
+        if (classSubjectHours[clsId] && classSubjectHours[clsId][id] !== undefined) {
+            delete classSubjectHours[clsId][id];
+        }
+    });
+    await saveAppState();
+    renderSubjectsModalList();
+    showToast('Предмет удалён', 'success');
+}
+
+function renderSubjectsModalList() {
+    const listEl = document.getElementById('subjects-modal-list');
+    if (!listEl) return;
+    if (!schoolSubjects.length) {
+        listEl.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:12px;">Предметов пока нет</p>';
+        return;
+    }
+    listEl.innerHTML = schoolSubjects.map(s => `
+        <div class="contact-item">
+            <div class="contact-info">
+                <h4>${escapeHtml(s.name_ru || '—')}</h4>
+                <p>TJ: ${escapeHtml(s.name_tj || '—')}</p>
+            </div>
+            <div class="staff-card-actions">
+                <button type="button" class="back-btn" onclick="startEditSubject('${escapeHtml(String(s.id))}')">✏️</button>
+                <button type="button" class="delete-btn" style="position:static;" onclick="deleteSubjectItem('${escapeHtml(String(s.id))}')">✕</button>
+            </div>
+        </div>
+    `).join('');
+}
+
+function resetClassForm() {
+    document.getElementById('edit-class-id').value = '';
+    document.getElementById('class-name-input').value = '';
+    document.getElementById('class-stream-select').value = 'ru';
+    document.getElementById('class-groups-input').value = '';
+}
+
+function openClassesModal() {
+    if (!canViewVacanciesWorkload()) return;
+    resetClassForm();
+    renderClassesModalList();
+    const modal = document.getElementById('classes-modal');
+    modal?.classList.remove('hidden');
+    modal?.setAttribute('aria-hidden', 'false');
+}
+
+function startEditClass(id) {
+    const item = (schoolClasses || []).find(c => String(c.id) === String(id));
+    if (!item) return;
+    document.getElementById('edit-class-id').value = item.id;
+    document.getElementById('class-name-input').value = item.name || '';
+    document.getElementById('class-stream-select').value = item.stream || 'ru';
+    document.getElementById('class-groups-input').value = Array.isArray(item.groups) ? item.groups.join(', ') : '';
+}
+
+async function saveClassItem() {
+    if (!canViewVacanciesWorkload()) return;
+    const id = document.getElementById('edit-class-id').value.trim();
+    const name = document.getElementById('class-name-input').value.trim();
+    const stream = document.getElementById('class-stream-select').value || 'ru';
+    const groups = String(document.getElementById('class-groups-input').value || '')
+        .split(',')
+        .map(g => g.trim())
+        .filter(Boolean);
+
+    if (!name) {
+        showToast('Введите название класса', 'error');
+        return;
+    }
+
+    if (id) {
+        schoolClasses = schoolClasses.map(c => String(c.id) === id
+            ? { ...c, name, stream, groups }
+            : c
+        );
+    } else {
+        schoolClasses.unshift({
+            id: 'cls-' + Date.now(),
+            name,
+            stream,
+            groups
+        });
+    }
+
+    await saveAppState();
+    resetClassForm();
+    renderClassesModalList();
+    showToast('Класс сохранён', 'success');
+}
+
+async function deleteClassItem(id) {
+    if (!canViewVacanciesWorkload()) return;
+    schoolClasses = schoolClasses.filter(c => String(c.id) !== String(id));
+    if (classSubjectHours && classSubjectHours[id]) {
+        delete classSubjectHours[id];
+    }
+    await saveAppState();
+    renderClassesModalList();
+    showToast('Класс удалён', 'success');
+}
+
+function renderClassesModalList() {
+    const listEl = document.getElementById('classes-modal-list');
+    if (!listEl) return;
+    if (!schoolClasses.length) {
+        listEl.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:12px;">Классов пока нет</p>';
+        return;
+    }
+    const streamLabels = { ru: 'Русский поток', tj: 'Таджикский поток', mixed: 'Смешанный' };
+    listEl.innerHTML = schoolClasses.map(c => {
+        const groupsText = Array.isArray(c.groups) && c.groups.length
+            ? `Группы: ${c.groups.join(', ')}`
+            : 'Группы не указаны';
+        return `
+            <div class="contact-item">
+                <div class="contact-info">
+                    <h4>${escapeHtml(c.name)} • ${escapeHtml(streamLabels[c.stream] || c.stream)}</h4>
+                    <p>${escapeHtml(groupsText)}</p>
+                </div>
+                <div class="staff-card-actions">
+                    <button type="button" class="back-btn" onclick="startEditClass('${escapeHtml(String(c.id))}')">✏️</button>
+                    <button type="button" class="delete-btn" style="position:static;" onclick="deleteClassItem('${escapeHtml(String(c.id))}')">✕</button>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function openHoursModal() {
+    if (!canViewVacanciesWorkload()) return;
+    const classSel = document.getElementById('hours-class-select');
+    const subjSel = document.getElementById('hours-subject-select');
+    if (!classSel || !subjSel) return;
+
+    if (!schoolClasses.length) {
+        classSel.innerHTML = '<option value="">Сначала добавьте класс</option>';
+    } else {
+        const streamLabels = { ru: 'RU', tj: 'TJ', mixed: 'RU/TJ' };
+        classSel.innerHTML = schoolClasses.map(c =>
+            `<option value="${escapeHtml(String(c.id))}">${escapeHtml(`${c.name} (${streamLabels[c.stream] || c.stream})`)}</option>`
+        ).join('');
+    }
+
+    if (!schoolSubjects.length) {
+        subjSel.innerHTML = '<option value="">Сначала добавьте предмет</option>';
+    } else {
+        subjSel.innerHTML = schoolSubjects.map(s =>
+            `<option value="${escapeHtml(String(s.id))}">${escapeHtml(formatSubjectLabel(s))}</option>`
+        ).join('');
+    }
+
+    document.getElementById('hours-value-input').value = '';
+    renderHoursForSelectedClass();
+
+    const modal = document.getElementById('hours-modal');
+    modal?.classList.remove('hidden');
+    modal?.setAttribute('aria-hidden', 'false');
+}
+
+async function upsertClassSubjectHours() {
+    if (!canViewVacanciesWorkload()) return;
+    const classId = document.getElementById('hours-class-select')?.value || '';
+    const subjectId = document.getElementById('hours-subject-select')?.value || '';
+    const hours = parseFloat(document.getElementById('hours-value-input')?.value || '');
+
+    if (!classId || !subjectId) {
+        showToast('Выберите класс и предмет', 'error');
+        return;
+    }
+    if (Number.isNaN(hours) || hours < 0) {
+        showToast('Укажите корректное количество часов', 'error');
+        return;
+    }
+
+    if (!classSubjectHours[classId]) classSubjectHours[classId] = {};
+    classSubjectHours[classId][subjectId] = hours;
+
+    await saveAppState();
+    document.getElementById('hours-value-input').value = '';
+    renderHoursForSelectedClass();
+    showToast('Часы для класса обновлены', 'success');
+}
+
+function renderHoursForSelectedClass() {
+    const classId = document.getElementById('hours-class-select')?.value || '';
+    const listEl = document.getElementById('hours-modal-list');
+    if (!listEl) return;
+
+    if (!classId) {
+        listEl.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:12px;">Добавьте класс в разделе «Классы»</p>';
+        return;
+    }
+
+    const mapForClass = classSubjectHours[classId] || {};
+    const entries = Object.entries(mapForClass);
+    if (!entries.length) {
+        listEl.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:12px;">Для этого класса часы ещё не заданы</p>';
+        return;
+    }
+
+    listEl.innerHTML = entries.map(([subjId, hrs]) => {
+        const subj = schoolSubjects.find(s => String(s.id) === String(subjId));
+        const label = subj ? formatSubjectLabel(subj) : subjId;
+        return `
+            <div class="contact-item">
+                <div class="contact-info">
+                    <h4>${escapeHtml(label)}</h4>
+                    <p>${escapeHtml(String(hrs))} ч/нед</p>
+                </div>
+                <button type="button" class="back-btn" onclick="prefillHoursEditor('${escapeHtml(String(subjId))}', ${Number(hrs)})">✏️</button>
+            </div>
+        `;
+    }).join('');
+}
+
+function prefillHoursEditor(subjectId, hours) {
+    const subjSel = document.getElementById('hours-subject-select');
+    const hrsInput = document.getElementById('hours-value-input');
+    if (subjSel) subjSel.value = subjectId;
+    if (hrsInput) hrsInput.value = hours;
+}
+
 document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeVacanciesModal();
+    if (e.key === 'Escape') {
+        closeVacanciesModal();
+        closeWorkloadEditorModal('subjects');
+        closeWorkloadEditorModal('classes');
+        closeWorkloadEditorModal('hours');
+    }
 });
 
+window.closeWorkloadEditorModal = closeWorkloadEditorModal;
+window.openSubjectsModal = openSubjectsModal;
+window.resetSubjectForm = resetSubjectForm;
+window.startEditSubject = startEditSubject;
+window.saveSubjectItem = saveSubjectItem;
+window.deleteSubjectItem = deleteSubjectItem;
+window.openClassesModal = openClassesModal;
+window.resetClassForm = resetClassForm;
+window.startEditClass = startEditClass;
+window.saveClassItem = saveClassItem;
+window.deleteClassItem = deleteClassItem;
+window.openHoursModal = openHoursModal;
+window.upsertClassSubjectHours = upsertClassSubjectHours;
+window.renderHoursForSelectedClass = renderHoursForSelectedClass;
+window.prefillHoursEditor = prefillHoursEditor;
 window.loadAndRenderVacancies = loadAndRenderVacancies;
 window.openVacanciesTab = openVacanciesTab;
 window.openVacanciesModal = openVacanciesModal;
