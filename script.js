@@ -2797,19 +2797,11 @@ window.addMyClassStudentItem = addMyClassStudentItem;
 window.addMyClassParentItem = addMyClassParentItem;
 
 // ============ ВАКАНТ, ПРЕДМЕТЫ, КЛАССЫ И ЧАСЫ (ДИРЕКТОР / ЗАВУЧ) ============
-let vacanciesFilter = 'all';
 let vacanciesProfilesCache = [];
+let activeVacanciesTab = null;
 
 function canViewVacanciesWorkload() {
     return currentRole === 'director' || currentRole === 'deputy';
-}
-
-function setVacanciesFilter(filter) {
-    vacanciesFilter = filter === 'vacant' ? 'vacant' : 'all';
-    document.querySelectorAll('#vacancies-filter-bar .day-tab').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.vacFilter === vacanciesFilter);
-    });
-    renderVacanciesWorkload();
 }
 
 function isProfileVacant(profile) {
@@ -2823,102 +2815,106 @@ function isProfileVacant(profile) {
 
 async function loadAndRenderVacancies() {
     if (!canViewVacanciesWorkload()) return;
+    activeVacanciesTab = null;
+    document.getElementById('vacancies-detail-panel')?.classList.add('hidden');
+    document.querySelectorAll('#vacancies-menu .menu-item').forEach(btn => btn.classList.remove('active'));
     try {
         const { data, error } = await supabaseClient
             .from('profiles')
             .select('*');
         if (error) {
             console.error('loadAndRenderVacancies:', error);
-            showToast('Не удалось загрузить данные по нагрузке', 'error');
+            showToast('Не удалось загрузить данные', 'error');
             return;
         }
-        vacanciesProfilesCache = Array.isArray(data) ? data : [];
-        renderVacanciesWorkload();
+        vacanciesProfilesCache = Array.isArray(data) ? data.filter(p => p.role !== 'director') : [];
     } catch (e) {
         console.error('loadAndRenderVacancies:', e);
-        showToast('Ошибка загрузки раздела нагрузки', 'error');
+        showToast('Ошибка загрузки раздела', 'error');
     }
 }
 
-function renderVacanciesWorkload() {
-    const summaryEl = document.getElementById('vacancies-summary');
-    const listEl = document.getElementById('vacancies-list');
-    if (!listEl) return;
+function openVacanciesTab(tab) {
+    if (!canViewVacanciesWorkload()) return;
+    const panel = document.getElementById('vacancies-detail-panel');
+    const titleEl = document.getElementById('vacancies-detail-title');
+    const bodyEl = document.getElementById('vacancies-detail-body');
+    if (!panel || !titleEl || !bodyEl) return;
 
-    const q = (document.getElementById('vacancies-search')?.value || '').trim().toLowerCase();
-    const profiles = (vacanciesProfilesCache || []).filter(p => p.role !== 'director');
-
-    const totalHours = profiles.reduce((sum, p) => sum + (Number(p.teaching_hours) || 0), 0);
-    const vacantCount = profiles.filter(isProfileVacant).length;
-    const homeroomCount = profiles.reduce((sum, p) => {
-        const cls = Array.isArray(p.homeroom_classes) ? p.homeroom_classes : [];
-        return sum + cls.filter(Boolean).length;
-    }, 0);
-
-    if (summaryEl) {
-        summaryEl.innerHTML = `
-            <div class="stat-card">
-                <div class="stat-number">${vacantCount}</div>
-                <div class="stat-label">Вакант / без часов</div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-number">${totalHours}</div>
-                <div class="stat-label">Всего часов / нед</div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-number">${homeroomCount}</div>
-                <div class="stat-label">Классов рук.</div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-number">${profiles.length}</div>
-                <div class="stat-label">Сотрудников</div>
-            </div>
-        `;
-    }
-
-    const filtered = profiles.filter(p => {
-        if (vacanciesFilter === 'vacant' && !isProfileVacant(p)) return false;
-        const subjects = Array.isArray(p.workload_items)
-            ? p.workload_items.map(i => `${i.subject || ''} ${i.hours || ''}`).join(' ')
-            : '';
-        const classes = Array.isArray(p.homeroom_classes) ? p.homeroom_classes.join(' ') : '';
-        const hay = `${p.last_name || ''} ${p.first_name || ''} ${p.position || ''} ${p.role || ''} ${subjects} ${classes}`.toLowerCase();
-        return !q || hay.includes(q);
-    });
-
-    if (filtered.length === 0) {
-        listEl.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:16px;">Записей по фильтру не найдено</p>';
+    if (activeVacanciesTab === tab && !panel.classList.contains('hidden')) {
+        activeVacanciesTab = null;
+        panel.classList.add('hidden');
+        document.querySelectorAll('#vacancies-menu .menu-item').forEach(btn => btn.classList.remove('active'));
         return;
     }
 
-    listEl.innerHTML = filtered.map(p => {
-        const vacant = isProfileVacant(p);
-        const posLabel = vacant ? 'Вакант' : normalizePositionRu(p.position, p.role);
-        const hours = Number(p.teaching_hours || 0);
-        const items = Array.isArray(p.workload_items) ? p.workload_items : [];
-        const subjectsText = items.length
-            ? items.map(i => `${i.subject || 'Предмет'}${i.hours ? ` (${i.hours} ч)` : ''}`).join(', ')
-            : 'Предметы не указаны';
-        const classes = Array.isArray(p.homeroom_classes) ? p.homeroom_classes.filter(Boolean) : [];
-        const classesText = classes.length ? `Классы: ${classes.join(', ')}` : 'Классное руководство: нет';
+    activeVacanciesTab = tab;
+    document.querySelectorAll('#vacancies-menu .menu-item').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.vacTab === tab);
+    });
 
-        return `
+    if (tab === 'vacancies') {
+        titleEl.textContent = 'Ваканты';
+        const vacantProfiles = vacanciesProfilesCache.filter(isProfileVacant);
+        bodyEl.innerHTML = vacantProfiles.length
+            ? vacantProfiles.map(p => `
+                <div class="contact-item">
+                    <div class="contact-info">
+                        <h4>${escapeHtml(`${p.last_name || ''} ${p.first_name || ''}`.trim() || 'Вакантная позиция')}</h4>
+                        <p>${escapeHtml(normalizePositionRu(p.position, p.role))}</p>
+                    </div>
+                </div>
+            `).join('')
+            : '<p style="text-align:center;color:#7F8C8D;padding:12px;">Вакансий нет</p>';
+    } else if (tab === 'subjects') {
+        titleEl.textContent = 'Предметы';
+        const subjects = new Set();
+        vacanciesProfilesCache.forEach(p => {
+            if (Array.isArray(p.workload_items)) {
+                p.workload_items.forEach(i => {
+                    const s = String(i?.subject || '').trim();
+                    if (s) subjects.add(s);
+                });
+            }
+        });
+        bodyEl.innerHTML = subjects.size
+            ? Array.from(subjects).map(s => `
+                <div class="contact-item"><div class="contact-info"><h4>${escapeHtml(s)}</h4></div></div>
+            `).join('')
+            : '<p style="text-align:center;color:#7F8C8D;padding:12px;">Предметы не указаны</p>';
+    } else if (tab === 'classes') {
+        titleEl.textContent = 'Классы';
+        const classes = new Set();
+        vacanciesProfilesCache.forEach(p => {
+            if (Array.isArray(p.homeroom_classes)) {
+                p.homeroom_classes.forEach(c => {
+                    const cls = String(c || '').trim();
+                    if (cls) classes.add(cls);
+                });
+            }
+        });
+        bodyEl.innerHTML = classes.size
+            ? Array.from(classes).map(cls => `
+                <div class="contact-item"><div class="contact-info"><h4>${escapeHtml(cls)}</h4></div></div>
+            `).join('')
+            : '<p style="text-align:center;color:#7F8C8D;padding:12px;">Классы не закреплены</p>';
+    } else {
+        titleEl.textContent = 'Часы';
+        const totalHours = vacanciesProfilesCache.reduce((sum, p) => sum + (Number(p.teaching_hours) || 0), 0);
+        bodyEl.innerHTML = `
             <div class="contact-item">
-                <div class="contact-avatar">${escapeHtml((p.last_name || p.first_name || 'В').charAt(0).toUpperCase())}</div>
                 <div class="contact-info">
-                    <h4>${escapeHtml(`${p.last_name || ''} ${p.first_name || ''}`.trim() || 'Вакантная позиция')}</h4>
-                    <p>${escapeHtml(posLabel)} • ${hours} ч/нед</p>
-                    <p>${escapeHtml(subjectsText)}</p>
-                    <p>${escapeHtml(classesText)}</p>
+                    <h4>Всего часов в неделю: ${totalHours}</h4>
                 </div>
             </div>
         `;
-    }).join('');
+    }
+
+    panel.classList.remove('hidden');
 }
 
-window.setVacanciesFilter = setVacanciesFilter;
 window.loadAndRenderVacancies = loadAndRenderVacancies;
-window.renderVacanciesWorkload = renderVacanciesWorkload;
+window.openVacanciesTab = openVacanciesTab;
 window.handleNewStaffPositionChange = handleNewStaffPositionChange;
 window.handleEditStaffPositionChange = handleEditStaffPositionChange;
 window.openWorkloadModal = openWorkloadModal;

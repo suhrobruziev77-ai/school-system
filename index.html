@@ -288,17 +288,29 @@
                     <h2>📌 Вакант, предметы, классы и часы</h2>
                 </div>
 
-                <div class="sp-tabs" id="vacancies-filter-bar">
-                    <button type="button" class="day-tab active" data-vac-filter="all" onclick="setVacanciesFilter('all')">Все</button>
-                    <button type="button" class="day-tab" data-vac-filter="vacant" onclick="setVacanciesFilter('vacant')">Вакант</button>
+                <div class="director-menu" id="vacancies-menu">
+                    <button type="button" class="menu-item" data-vac-tab="vacancies" onclick="openVacanciesTab('vacancies')">
+                        <span>💼</span>
+                        <span>Ваканты</span>
+                    </button>
+                    <button type="button" class="menu-item" data-vac-tab="subjects" onclick="openVacanciesTab('subjects')">
+                        <span>📚</span>
+                        <span>Предметы</span>
+                    </button>
+                    <button type="button" class="menu-item" data-vac-tab="classes" onclick="openVacanciesTab('classes')">
+                        <span>🏫</span>
+                        <span>Классы</span>
+                    </button>
+                    <button type="button" class="menu-item" data-vac-tab="hours" onclick="openVacanciesTab('hours')">
+                        <span>⏱️</span>
+                        <span>Часы</span>
+                    </button>
                 </div>
 
-                <div class="staff-toolbar">
-                    <input type="text" id="vacancies-search" class="search-input" placeholder="Поиск по ФИО, предмету, классу или статусу..." oninput="renderVacanciesWorkload()">
+                <div id="vacancies-detail-panel" class="add-form hidden" style="margin-top:16px;">
+                    <h3 id="vacancies-detail-title" style="margin-bottom:10px;"></h3>
+                    <div id="vacancies-detail-body" class="contacts-list"></div>
                 </div>
-
-                <div id="vacancies-summary" class="stats-grid"></div>
-                <div id="vacancies-list" class="contacts-list"></div>
             </div>
 
             <!-- Экран: Мои данные -->
