@@ -84,6 +84,7 @@ let realtimeChannel = null;
 let syncPollTimer = null;
 let lastStateSignature = '';
 let activeSection = 'login';
+let navigationHistory = [];
 
 function saveSessionToDevice(profile) {
     const sessionData = {
@@ -335,13 +336,71 @@ let notes = [];
 let tasks = [];
 let contacts = [];
 // ============ НАВИГАЦИЯ ============
-function showSection(section) {
+function ensureBackButton(screen, section) {
+    if (!screen || section === 'login' || section === 'home') return;
+
+    const header = screen.querySelector('.screen-header');
+    if (header) {
+        let backBtn = header.querySelector('.back-btn');
+        if (!backBtn) {
+            backBtn = document.createElement('button');
+            backBtn.type = 'button';
+            backBtn.className = 'back-btn';
+            backBtn.textContent = '← Назад';
+            header.prepend(backBtn);
+        }
+        backBtn.onclick = goBackFromSection;
+        return;
+    }
+
+    let fallbackBar = screen.querySelector('.auto-back-bar');
+    if (!fallbackBar) {
+        fallbackBar = document.createElement('div');
+        fallbackBar.className = 'screen-header auto-back-bar';
+        const backBtn = document.createElement('button');
+        backBtn.type = 'button';
+        backBtn.className = 'back-btn';
+        backBtn.textContent = '← Назад';
+        backBtn.onclick = goBackFromSection;
+        fallbackBar.appendChild(backBtn);
+        screen.prepend(fallbackBar);
+    }
+}
+
+function goBackFromSection() {
+    while (navigationHistory.length > 0) {
+        const prev = navigationHistory.pop();
+        if (prev && prev !== activeSection && prev !== 'login') {
+            if (prev === 'home') {
+                showHome({ pushHistory: false });
+            } else {
+                showSection(prev, { pushHistory: false });
+            }
+            return;
+        }
+    }
+    showHome({ pushHistory: false });
+}
+
+function showSection(section, options = {}) {
+    const { pushHistory = true } = options;
+
+    if (
+        pushHistory &&
+        activeSection &&
+        activeSection !== 'login' &&
+        activeSection !== section
+    ) {
+        navigationHistory.push(activeSection);
+    }
+
     // Скрываем все экраны
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
     
     // Показываем нужный
     const screen = document.getElementById(`${section}-screen`);
     if (screen) {
+        ensureBackButton(screen, section);
         screen.classList.add('active');
     }
     
@@ -349,7 +408,7 @@ function showSection(section) {
     document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.remove('active'));
     const navBtns = document.querySelectorAll('.nav-btn');
     const sectionMap = { 'schedule': 1, 'notes': 2, 'tasks': 3 };
-    if (sectionMap[section] !== undefined) {
+    if (sectionMap[section] !== undefined && navBtns[sectionMap[section]]) {
         navBtns[sectionMap[section]].classList.add('active');
     }
     
@@ -416,7 +475,12 @@ function openRoleSection(section) {
     showSection(section);
 }
 
-function showHome() {
+function showHome(options = {}) {
+    const { pushHistory = true } = options;
+    if (pushHistory && activeSection && activeSection !== 'login' && activeSection !== 'home') {
+        navigationHistory.push(activeSection);
+    }
+    navigationHistory = [];
     activeSection = 'home';
     saveActiveSection('home');
     renderHomeRoleActions(currentRole);
@@ -546,6 +610,7 @@ function logout() {
     currentRole = null;
     pendingProfileToSave = null;
     lastStateSignature = '';
+    navigationHistory = [];
     clearSavedActiveSection();
 
     // Скрываем шапку и нижнюю навигацию
@@ -1081,6 +1146,7 @@ window.handleLogin = handleLogin;
 window.logout = logout;
 window.showSection = showSection;
 window.showHome = showHome;
+window.goBackFromSection = goBackFromSection;
 window.togglePasswordVisibility = window.togglePasswordVisibility || togglePasswordVisibility;
 
 // ============ ПАНЕЛЬ ПРОФИЛЯ И МЕНЮ ОБРАЩЕНИЙ ============
