@@ -1307,13 +1307,23 @@ body.restoring-session #login-screen {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 28px;
+    flex-wrap: wrap;
+    gap: 8px;
 }
 
 .form-actions-right {
     display: flex;
     align-items: center;
     gap: 8px;
+    flex-wrap: wrap;
+}
+
+.edit-actions-spread .danger-btn,
+.edit-actions-spread .cancel-btn,
+.edit-actions-spread .save-btn {
+    padding: 10px 12px;
+    font-size: 0.85rem;
+    white-space: nowrap;
 }
 
 .danger-btn {
