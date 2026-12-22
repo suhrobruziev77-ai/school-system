@@ -370,7 +370,7 @@ function renderHomeRoleActions(role = currentRole) {
     const roleMenus = {
         director: [
             { icon: '📊', label: 'Отчеты', section: 'reports' },
-            { icon: '📄', label: 'Документы', section: 'documents' },
+            { icon: '👨‍👩‍👧‍👦', label: 'Учащиеся и их родители', section: 'students_parents' },
             { icon: '👥', label: 'Персонал', section: 'staff' }
         ],
         deputy: [
@@ -1274,9 +1274,10 @@ function renderStaffList() {
     }).join('');
 }
 
+const MAX_HOMEROOM_CLASSES = 2;
 let workloadModalTarget = 'create';
-let pendingWorkload = { totalHours: 0, items: [] };
-let editingWorkload = { totalHours: 0, items: [] };
+let pendingWorkload = { totalHours: 0, items: [], homeroomClasses: [] };
+let editingWorkload = { totalHours: 0, items: [], homeroomClasses: [] };
 
 function normalizePositionRu(position, role) {
     const mapByRole = {
@@ -1356,6 +1357,8 @@ function openWorkloadModal(target = 'create') {
     const source = workloadModalTarget === 'edit' ? editingWorkload : pendingWorkload;
     const rowsEl = document.getElementById('workload-rows');
     const totalEl = document.getElementById('workload-total-hours');
+    const homeroomEl = document.getElementById('homeroom-rows');
+
     if (rowsEl) {
         const items = Array.isArray(source.items) && source.items.length ? source.items : [{ subject: '', hours: '' }];
         rowsEl.innerHTML = items.map(item => `
@@ -1366,7 +1369,55 @@ function openWorkloadModal(target = 'create') {
         `).join('');
     }
     if (totalEl) totalEl.value = source.totalHours || '';
+
+    if (homeroomEl) {
+        const classes = Array.isArray(source.homeroomClasses) ? source.homeroomClasses.slice(0, MAX_HOMEROOM_CLASSES) : [];
+        homeroomEl.innerHTML = classes.map(cls => createHomeroomRowHtml(cls)).join('');
+    }
+    updateHomeroomLimitUI();
     document.getElementById('workload-modal')?.classList.remove('hidden');
+}
+
+function createHomeroomRowHtml(value = '') {
+    return `
+        <div class="homeroom-row">
+            <input type="text" class="hr-class" maxlength="10" placeholder="Класс (например: 7А)" value="${escapeHtml(value || '')}">
+            <button type="button" class="remove-row-btn" onclick="removeHomeroomRow(this)" aria-label="Удалить класс">✕</button>
+        </div>
+    `;
+}
+
+function updateHomeroomLimitUI() {
+    const homeroomEl = document.getElementById('homeroom-rows');
+    const counterEl = document.getElementById('homeroom-counter');
+    const btnEl = document.getElementById('add-homeroom-btn');
+    const count = homeroomEl ? homeroomEl.querySelectorAll('.homeroom-row').length : 0;
+
+    if (counterEl) {
+        counterEl.textContent = `${count} / ${MAX_HOMEROOM_CLASSES}`;
+        counterEl.classList.toggle('limit-reached', count >= MAX_HOMEROOM_CLASSES);
+    }
+    if (btnEl) {
+        btnEl.disabled = count >= MAX_HOMEROOM_CLASSES;
+    }
+}
+
+function addHomeroomRow() {
+    const homeroomEl = document.getElementById('homeroom-rows');
+    if (!homeroomEl) return;
+    const count = homeroomEl.querySelectorAll('.homeroom-row').length;
+    if (count >= MAX_HOMEROOM_CLASSES) {
+        showToast('Максимум 2 класса для классного руководства', 'error');
+        updateHomeroomLimitUI();
+        return;
+    }
+    homeroomEl.insertAdjacentHTML('beforeend', createHomeroomRowHtml(''));
+    updateHomeroomLimitUI();
+}
+
+function removeHomeroomRow(btn) {
+    btn?.closest('.homeroom-row')?.remove();
+    updateHomeroomLimitUI();
 }
 
 function closeWorkloadModal() {
@@ -1407,14 +1458,24 @@ function applyWorkloadModal() {
     const manualTotal = parseFloat(document.getElementById('workload-total-hours')?.value || '0') || 0;
     const totalHours = manualTotal > 0 ? manualTotal : sumFromRows;
 
+    const homeroomClasses = Array.from(document.querySelectorAll('#homeroom-rows .hr-class'))
+        .map(el => el.value.trim())
+        .filter(Boolean)
+        .slice(0, MAX_HOMEROOM_CLASSES);
+
+    const summaryParts = [];
+    if (totalHours > 0) summaryParts.push(`${totalHours} ч/нед`);
+    if (homeroomClasses.length > 0) summaryParts.push(`кл. рук.: ${homeroomClasses.join(', ')}`);
+    const labelText = summaryParts.length ? summaryParts.join(' • ') : 'Нагрузка: 0 ч';
+
     if (workloadModalTarget === 'edit') {
-        editingWorkload = { totalHours, items };
+        editingWorkload = { totalHours, items, homeroomClasses };
         const input = document.getElementById('edit-staff-workload');
-        if (input) input.value = totalHours > 0 ? `${totalHours} ч/нед` : 'Нагрузка: 0 ч';
+        if (input) input.value = labelText;
     } else {
-        pendingWorkload = { totalHours, items };
+        pendingWorkload = { totalHours, items, homeroomClasses };
         const input = document.getElementById('new-teacher-workload');
-        if (input) input.value = totalHours > 0 ? `${totalHours} ч/нед` : 'Нагрузка: 0 ч';
+        if (input) input.value = labelText;
     }
     closeWorkloadModal();
 }
@@ -1451,6 +1512,7 @@ async function createTeacherProfile() {
     const role = roleByPosition[position] || 'teacher';
     const teachingHours = canAssignWorkload(position) ? pendingWorkload.totalHours : 0;
     const workloadDetails = canAssignWorkload(position) ? pendingWorkload.items : [];
+    const homeroomClasses = canAssignWorkload(position) ? (pendingWorkload.homeroomClasses || []).slice(0, MAX_HOMEROOM_CLASSES) : [];
 
     const payload = {
         id: (crypto && crypto.randomUUID) ? crypto.randomUUID() : ('prof-' + Date.now()),
@@ -1461,7 +1523,8 @@ async function createTeacherProfile() {
         role,
         password,
         teaching_hours: teachingHours,
-        workload_items: workloadDetails
+        workload_items: workloadDetails,
+        homeroom_classes: homeroomClasses
     };
 
     let { error } = await supabaseClient.from('profiles').insert(payload);
@@ -1497,9 +1560,11 @@ function startEditStaff(id) {
 
     const positionRu = normalizePositionRu(p.position, p.role);
     const parsedItems = Array.isArray(p.workload_items) ? p.workload_items : [];
+    const parsedHomeroom = Array.isArray(p.homeroom_classes) ? p.homeroom_classes.slice(0, MAX_HOMEROOM_CLASSES) : [];
     editingWorkload = {
         totalHours: Number(p.teaching_hours || 0),
-        items: parsedItems
+        items: parsedItems,
+        homeroomClasses: parsedHomeroom
     };
 
     document.getElementById('edit-staff-id').value = p.id;
@@ -1530,6 +1595,7 @@ async function saveStaffEdit() {
 
     const teaching_hours = canAssignWorkload(position) ? Number(editingWorkload.totalHours || 0) : 0;
     const workload_items = canAssignWorkload(position) ? (editingWorkload.items || []) : [];
+    const homeroom_classes = canAssignWorkload(position) ? (editingWorkload.homeroomClasses || []).slice(0, MAX_HOMEROOM_CLASSES) : [];
 
     const updatePayload = {
         last_name,
@@ -1538,7 +1604,8 @@ async function saveStaffEdit() {
         role,
         position,
         teaching_hours,
-        workload_items
+        workload_items,
+        homeroom_classes
     };
 
     let { error } = await supabaseClient
@@ -1594,5 +1661,7 @@ window.handleEditStaffPositionChange = handleEditStaffPositionChange;
 window.openWorkloadModal = openWorkloadModal;
 window.closeWorkloadModal = closeWorkloadModal;
 window.addWorkloadRow = addWorkloadRow;
+window.addHomeroomRow = addHomeroomRow;
+window.removeHomeroomRow = removeHomeroomRow;
 window.recalcWorkloadTotal = recalcWorkloadTotal;
 window.applyWorkloadModal = applyWorkloadModal;

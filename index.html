@@ -42,13 +42,9 @@
             </div>
             <div id="drawer-user-summary" class="drawer-user-summary">Гость</div>
             <div class="drawer-actions">
-                <button type="button" class="drawer-btn" onclick="openMyProfileSection()">
+               <button type="button" class="drawer-btn" onclick="openMyProfileSection()">
                     <span>🪪</span>
                     <span>Мои данные</span>
-                </button>
-                <button type="button" class="drawer-btn" onclick="forceSyncNow()">
-                    <span>🔄</span>
-                    <span>Синхронизировать сейчас</span>
                 </button>
                 <button type="button" class="drawer-btn" onclick="showToast('Сессия управляется при входе', 'success')">
                     <span>🔐</span>
@@ -428,6 +424,18 @@
                     + Добавить предмет
                 </button>
                 <input type="number" id="workload-total-hours" min="0" max="60" step="0.5" placeholder="Итого часов в неделю">
+
+                <div class="homeroom-section">
+                    <div class="homeroom-header">
+                        <span>Классное руководство</span>
+                        <span id="homeroom-counter" class="homeroom-counter">0 / 2</span>
+                    </div>
+                    <div id="homeroom-rows" class="workload-rows"></div>
+                    <button type="button" id="add-homeroom-btn" class="cancel-btn" style="width:100%;margin-bottom:12px;" onclick="addHomeroomRow()">
+                        + Добавить классное руководство
+                    </button>
+                </div>
+
                 <div class="modal-actions">
                     <button type="button" class="cancel-btn" onclick="closeWorkloadModal()">Отмена</button>
                     <button type="button" class="save-btn" onclick="applyWorkloadModal()">Применить</button>
