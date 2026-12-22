@@ -154,13 +154,10 @@
                     </div>
                     <div id="add-note-form" class="add-form hidden">
                         <textarea id="note-text" placeholder="Введите текст заметки..."></textarea>
-                        <div class="form-actions edit-actions-spread">
-    <button type="button" class="danger-btn" onclick="confirmDeleteStaff(document.getElementById('edit-staff-id').value)">Удалить</button>
-    <div class="form-actions-right">
-        <button type="button" class="cancel-btn" onclick="cancelStaffEdit()">Отмена</button>
-        <button type="button" class="save-btn" onclick="saveStaffEdit()">Сохранить</button>
-    </div>
-</div>
+                        <div class="form-actions">
+                            <button type="button" class="cancel-btn" onclick="cancelAddNote()">Отмена</button>
+                            <button type="button" class="save-btn" onclick="saveNote()">Сохранить</button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -179,12 +176,9 @@
                     <div id="add-task-form" class="add-form hidden">
                         <input type="text" id="task-title" placeholder="Название задачи">
                         <input type="date" id="task-date">
-                        <div class="form-actions edit-actions-spread">
-                            <button type="button" class="danger-btn" onclick="confirmDeleteStaff(document.getElementById('edit-staff-id').value)">Удалить</button>
-                            <div class="form-actions-right">
-                                <button type="button" class="cancel-btn" onclick="cancelStaffEdit()">Отмена</button>
-                                <button type="button" class="save-btn" onclick="saveStaffEdit()">Сохранить</button>
-                            </div>
+                        <div class="form-actions">
+                            <button type="button" class="cancel-btn" onclick="cancelAddTask()">Отмена</button>
+                            <button type="button" class="save-btn" onclick="saveTask()">Сохранить</button>
                         </div>
                     </div>
                 </div>
@@ -205,12 +199,9 @@
                         <input type="text" id="contact-name" placeholder="Имя">
                         <input type="tel" id="contact-phone" placeholder="Телефон">
                         <input type="text" id="contact-role" placeholder="Должность/класс">
-                        <div class="form-actions edit-actions-spread">
-                            <button type="button" class="danger-btn" onclick="confirmDeleteStaff(document.getElementById('edit-staff-id').value)">Удалить</button>
-                            <div class="form-actions-right">
-                                <button type="button" class="cancel-btn" onclick="cancelStaffEdit()">Отмена</button>
-                                <button type="button" class="save-btn" onclick="saveStaffEdit()">Обновить</button>
-                            </div>
+                        <div class="form-actions">
+                            <button type="button" class="cancel-btn" onclick="cancelAddContact()">Отмена</button>
+                            <button type="button" class="save-btn" onclick="saveContact()">Сохранить</button>
                         </div>
                     </div>
                 </div>
@@ -589,9 +580,12 @@
                     <div id="edit-staff-workload-wrap" class="hidden">
                         <input type="text" id="edit-staff-workload" class="workload-trigger" readonly placeholder="Нагрузка: не задана (нажмите для выбора)" onclick="openWorkloadModal('edit')">
                     </div>
-                    <div class="form-actions">
-                        <button type="button" class="cancel-btn" onclick="cancelStaffEdit()">Отмена</button>
-                        <button type="button" class="save-btn" onclick="saveStaffEdit()">Обновить</button>
+                    <div class="form-actions edit-actions-spread">
+                        <button type="button" class="danger-btn" onclick="confirmDeleteStaff(document.getElementById('edit-staff-id').value)">Удалить</button>
+                        <div class="form-actions-right">
+                            <button type="button" class="cancel-btn" onclick="cancelStaffEdit()">Отмена</button>
+                            <button type="button" class="save-btn" onclick="saveStaffEdit()">Обновить</button>
+                        </div>
                     </div>
                 </div>
                 <div id="staff-list" class="contacts-list"></div>
