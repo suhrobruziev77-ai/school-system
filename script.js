@@ -3519,7 +3519,7 @@ function renderSubjectsModalList() {
             streamLine = '<p>RU: русский поток • TJ: таджикский поток</p>';
         }
 
-        return `
+       return `
         <div class="contact-item">
             <div class="contact-info">
                 <h4>${escapeHtml(title)}</h4>
@@ -3532,6 +3532,7 @@ function renderSubjectsModalList() {
         </div>
         `;
     }).join('');
+}
 
 function resetClassForm() {
     document.getElementById('edit-class-id').value = '';
