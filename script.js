@@ -1008,12 +1008,22 @@ async function restoreSessionOnLoad() {
 
         const ln = String(savedSession.last_name).trim().toLowerCase();
         const fn = String(savedSession.first_name).trim().toLowerCase();
-        const profile = data.find(p =>
+        let profile = data.find(p =>
             String(p.last_name || '').trim().toLowerCase() === ln &&
             String(p.first_name || '').trim().toLowerCase() === fn
         );
 
         if (!profile) return;
+
+        // Подтягиваем актуальную запись профиля напрямую по id/ключу, чтобы видеть изменения нагрузки сразу после F5
+        if (profile.id) {
+            const { data: freshProfile } = await supabaseClient
+                .from('profiles')
+                .select('*')
+                .eq('id', profile.id)
+                .maybeSingle();
+            if (freshProfile) profile = freshProfile;
+        }
 
         currentProfile = profile;
         currentRole = profile.role;
@@ -1105,11 +1115,17 @@ function renderMyProfile() {
     const el = document.getElementById('my-profile-card');
     if (!el || !currentProfile) return;
     const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель', staff: 'Техперсонал' };
+   const hours = Number(currentProfile.teaching_hours || 0);
+    const workloadRow = (currentProfile.role === 'teacher' || currentProfile.role === 'deputy')
+        ? `<p><strong>Нагрузка:</strong> ${hours > 0 ? `\${hours} ч/нед` : 'Не задана'}</p>`
+        : '';
+
     el.innerHTML = `
         <p><strong>Фамилия:</strong> ${escapeHtml(currentProfile.last_name || '')}</p>
         <p><strong>Имя:</strong> ${escapeHtml(currentProfile.first_name || '')}</p>
-        <p><strong>Должность:</strong> ${escapeHtml(currentProfile.position || roleNames[currentProfile.role] || currentProfile.role)}</p>
+        <p><strong>Должность:</strong> ${escapeHtml(normalizePositionRu(currentProfile.position, currentProfile.role))}</p>
         <p><strong>Телефон:</strong> ${escapeHtml(currentProfile.phone || 'Не указан')}</p>
+        ${workloadRow}
     `;
 }
 
@@ -1239,24 +1255,62 @@ function renderStaffList() {
         return;
     }
 
-    list.innerHTML = filtered.map(p => `
+    list.innerHTML = filtered.map(p => {
+        const posLabel = normalizePositionRu(p.position, p.role);
+        const showHours = (p.role === 'teacher' || p.role === 'deputy') && Number(p.teaching_hours || 0) > 0;
+        const hoursText = showHours ? ` • ${Number(p.teaching_hours)} ч/нед` : '';
+        return `
         <div class="contact-item">
             <div class="contact-avatar">${escapeHtml((p.last_name || p.first_name || '?').charAt(0).toUpperCase())}</div>
             <div class="contact-info">
                 <h4>${escapeHtml(`${p.last_name || ''} ${p.first_name || ''}`.trim())}</h4>
-                <p>${escapeHtml(p.position || p.role || '')} ${p.phone ? '• ' + escapeHtml(p.phone) : ''}</p>
+                <p>${escapeHtml(posLabel)}${escapeHtml(hoursText)} ${p.phone ? '• ' + escapeHtml(p.phone) : ''}</p>
             </div>
             <div class="staff-card-actions">
                 <button type="button" class="back-btn" onclick="startEditStaff('${escapeHtml(String(p.id))}')">✏️</button>
             </div>
         </div>
-    `).join('');
+    `;
+    }).join('');
 }
 
+let workloadModalTarget = 'create';
 let pendingWorkload = { totalHours: 0, items: [] };
+let editingWorkload = { totalHours: 0, items: [] };
+
+function normalizePositionRu(position, role) {
+    const mapByRole = {
+        director: 'Директор',
+        deputy: 'Завуч',
+        teacher: 'Учитель',
+        staff: 'Техперсонал'
+    };
+    const raw = String(position || '').trim();
+    if (['Завуч', 'Учитель', 'Техперсонал', 'Директор'].includes(raw)) return raw;
+    if (raw.toLowerCase() === 'deputy') return 'Завуч';
+    if (raw.toLowerCase() === 'teacher') return 'Учитель';
+    if (raw.toLowerCase() === 'staff') return 'Техперсонал';
+    if (raw.toLowerCase() === 'director') return 'Директор';
+    return mapByRole[role] || raw || 'Учитель';
+}
+
+function roleFromPositionRu(position) {
+    const map = {
+        'Завуч': 'deputy',
+        'Учитель': 'teacher',
+        'Техперсонал': 'staff',
+        'Директор': 'director'
+    };
+    return map[position] || 'teacher';
+}
 
 function canAssignWorkload(position) {
     return position === 'Завуч' || position === 'Учитель';
+}
+
+function formatWorkloadLabel(totalHours) {
+    const h = Number(totalHours || 0);
+    return h > 0 ? `${h} ч/нед` : 'Нагрузка: не задана (нажмите для выбора)';
 }
 
 function handleNewStaffPositionChange() {
@@ -1274,17 +1328,36 @@ function handleNewStaffPositionChange() {
     }
 }
 
-function openWorkloadModal() {
-    const position = document.getElementById('new-teacher-position')?.value || '';
+function handleEditStaffPositionChange() {
+    const position = document.getElementById('edit-staff-position')?.value || '';
+    const wrap = document.getElementById('edit-staff-workload-wrap');
+    const input = document.getElementById('edit-staff-workload');
+    if (!wrap || !input) return;
+
+    if (canAssignWorkload(position)) {
+        wrap.classList.remove('hidden');
+        input.value = formatWorkloadLabel(editingWorkload.totalHours);
+    } else {
+        wrap.classList.add('hidden');
+        editingWorkload = { totalHours: 0, items: [] };
+        input.value = '';
+    }
+}
+
+function openWorkloadModal(target = 'create') {
+    workloadModalTarget = target === 'edit' ? 'edit' : 'create';
+    const positionSelectId = workloadModalTarget === 'edit' ? 'edit-staff-position' : 'new-teacher-position';
+    const position = document.getElementById(positionSelectId)?.value || '';
     if (!canAssignWorkload(position)) {
         showToast('Нагрузка доступна только для завуча и учителя', 'error');
         return;
     }
 
+    const source = workloadModalTarget === 'edit' ? editingWorkload : pendingWorkload;
     const rowsEl = document.getElementById('workload-rows');
     const totalEl = document.getElementById('workload-total-hours');
     if (rowsEl) {
-        const items = pendingWorkload.items.length ? pendingWorkload.items : [{ subject: '', hours: '' }];
+        const items = Array.isArray(source.items) && source.items.length ? source.items : [{ subject: '', hours: '' }];
         rowsEl.innerHTML = items.map(item => `
             <div class="workload-row">
                 <input type="text" class="wl-subject" placeholder="Предмет (например: Математика)" value="${escapeHtml(item.subject || '')}">
@@ -1292,7 +1365,7 @@ function openWorkloadModal() {
             </div>
         `).join('');
     }
-    if (totalEl) totalEl.value = pendingWorkload.totalHours || '';
+    if (totalEl) totalEl.value = source.totalHours || '';
     document.getElementById('workload-modal')?.classList.remove('hidden');
 }
 
@@ -1334,11 +1407,14 @@ function applyWorkloadModal() {
     const manualTotal = parseFloat(document.getElementById('workload-total-hours')?.value || '0') || 0;
     const totalHours = manualTotal > 0 ? manualTotal : sumFromRows;
 
-    pendingWorkload = { totalHours, items };
-
-    const input = document.getElementById('new-teacher-workload');
-    if (input) {
-        input.value = totalHours > 0 ? `${totalHours} ч/нед` : 'Нагрузка: 0 ч';
+    if (workloadModalTarget === 'edit') {
+        editingWorkload = { totalHours, items };
+        const input = document.getElementById('edit-staff-workload');
+        if (input) input.value = totalHours > 0 ? `${totalHours} ч/нед` : 'Нагрузка: 0 ч';
+    } else {
+        pendingWorkload = { totalHours, items };
+        const input = document.getElementById('new-teacher-workload');
+        if (input) input.value = totalHours > 0 ? `${totalHours} ч/нед` : 'Нагрузка: 0 ч';
     }
     closeWorkloadModal();
 }
@@ -1419,15 +1495,23 @@ function startEditStaff(id) {
     const form = document.getElementById('staff-edit-form');
     form.classList.remove('hidden');
 
+    const positionRu = normalizePositionRu(p.position, p.role);
+    const parsedItems = Array.isArray(p.workload_items) ? p.workload_items : [];
+    editingWorkload = {
+        totalHours: Number(p.teaching_hours || 0),
+        items: parsedItems
+    };
+
     document.getElementById('edit-staff-id').value = p.id;
     document.getElementById('edit-staff-lastname').value = p.last_name || '';
     document.getElementById('edit-staff-firstname').value = p.first_name || '';
     document.getElementById('edit-staff-phone').value = p.phone || '';
-    document.getElementById('edit-staff-role').value = p.role || 'teacher';
-    document.getElementById('edit-staff-position').value = p.position || '';
+    document.getElementById('edit-staff-position').value = positionRu;
+    handleEditStaffPositionChange();
 }
 
 function cancelStaffEdit() {
+    editingWorkload = { totalHours: 0, items: [] };
     document.getElementById('staff-edit-form')?.classList.add('hidden');
 }
 
@@ -1436,23 +1520,55 @@ async function saveStaffEdit() {
     const last_name = document.getElementById('edit-staff-lastname').value.trim();
     const first_name = document.getElementById('edit-staff-firstname').value.trim();
     const phone = document.getElementById('edit-staff-phone').value.trim();
-    const role = document.getElementById('edit-staff-role').value.trim() || 'teacher';
-    const position = document.getElementById('edit-staff-position').value.trim();
+    const position = document.getElementById('edit-staff-position').value.trim() || 'Учитель';
+    const role = roleFromPositionRu(position);
 
     if (!last_name || !first_name) {
         showToast('Фамилия и имя обязательны', 'error');
         return;
     }
 
-    const { error } = await supabaseClient
+    const teaching_hours = canAssignWorkload(position) ? Number(editingWorkload.totalHours || 0) : 0;
+    const workload_items = canAssignWorkload(position) ? (editingWorkload.items || []) : [];
+
+    const updatePayload = {
+        last_name,
+        first_name,
+        phone,
+        role,
+        position,
+        teaching_hours,
+        workload_items
+    };
+
+    let { error } = await supabaseClient
         .from('profiles')
-        .update({ last_name, first_name, phone, role, position })
+        .update(updatePayload)
         .eq('id', id);
+
+    // Запасной вариант, если в старой схеме ещё нет колонок нагрузки
+    if (error && /column|schema cache/i.test(error.message || '')) {
+        const retry = await supabaseClient
+            .from('profiles')
+            .update({ last_name, first_name, phone, role, position })
+            .eq('id', id);
+        error = retry.error;
+    }
 
     if (error) {
         console.error('saveStaffEdit:', error);
         showToast('Ошибка обновления профиля', 'error');
         return;
+    }
+
+    if (currentProfile && String(currentProfile.id) === String(id)) {
+        currentProfile = { ...currentProfile, ...updatePayload };
+        currentRole = role;
+        const roleNames = { director: 'Директор', deputy: 'Завуч', teacher: 'Учитель', staff: 'Техперсонал' };
+        const userRoleEl = document.getElementById('user-role');
+        if (userRoleEl) {
+            userRoleEl.textContent = `${last_name} ${first_name} • ${roleNames[role] || position}`;
+        }
     }
 
     cancelStaffEdit();
@@ -1474,6 +1590,7 @@ window.startEditStaff = startEditStaff;
 window.cancelStaffEdit = cancelStaffEdit;
 window.saveStaffEdit = saveStaffEdit;
 window.handleNewStaffPositionChange = handleNewStaffPositionChange;
+window.handleEditStaffPositionChange = handleEditStaffPositionChange;
 window.openWorkloadModal = openWorkloadModal;
 window.closeWorkloadModal = closeWorkloadModal;
 window.addWorkloadRow = addWorkloadRow;
