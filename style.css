@@ -1404,3 +1404,13 @@ body.restoring-session #login-screen {
     font-size: 0.95rem;
     margin-bottom: 14px;
 }
+.secondary-btn {
+    background: var(--bg-color);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+}
