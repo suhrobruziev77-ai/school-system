@@ -3506,14 +3506,13 @@ function renderSubjectsModalList() {
                 <h4>${escapeHtml(s.name_ru || '—')}</h4>
                 ${tjLine}
             </div>
-        `;
-    }).join('');
             <div class="staff-card-actions">
                 <button type="button" class="back-btn" onclick="startEditSubject('${escapeHtml(String(s.id))}')">✏️</button>
                 <button type="button" class="delete-btn" style="position:static;" onclick="deleteSubjectItem('${escapeHtml(String(s.id))}')">✕</button>
             </div>
         </div>
-    `).join('');
+        `;
+    }).join('');
 }
 
 function resetClassForm() {
