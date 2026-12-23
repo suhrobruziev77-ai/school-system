@@ -791,14 +791,17 @@
     <div class="modal-card" style="max-width:460px;">
         <h3 id="workload-picker-title">Выбор</h3>
         <div id="workload-picker-filters" class="picker-filters hidden">
-            <select id="picker-filter-class" class="select-input" onchange="renderWorkloadPickerList()">
+            <select id="picker-filter-class" class="select-input" onchange="onWorkloadPickerFiltersChange()">
                 <option value="">Все классы</option>
             </select>
-            <select id="picker-filter-stream" class="select-input" onchange="renderWorkloadPickerList()">
+            <select id="picker-filter-stream" class="select-input" onchange="onWorkloadPickerFiltersChange()">
                 <option value="">Все потоки</option>
                 <option value="ru">Русский поток</option>
                 <option value="tj">Таджикский поток</option>
                 <option value="mixed">Смешанный</option>
+            </select>
+            <select id="picker-filter-group" class="select-input" onchange="renderWorkloadPickerList()">
+                <option value="">Все группы</option>
             </select>
             <select id="picker-filter-subject" class="select-input" onchange="renderWorkloadPickerList()">
                 <option value="">Все предметы</option>
@@ -807,6 +810,7 @@
         <div id="workload-picker-list" class="contacts-list" style="max-height:55vh;overflow-y:auto;"></div>
         <div class="modal-actions" style="margin-top:14px;">
             <button type="button" class="cancel-btn" onclick="closeWorkloadPickerModal()">Закрыть</button>
+            <button type="button" id="workload-picker-apply-btn" class="save-btn" onclick="applySelectedVacanciesToWorkloadModal()">Добавить выбранные (0)</button>
         </div>
     </div>
 </div>

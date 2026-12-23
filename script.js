@@ -1741,15 +1741,25 @@ async function getFreeVacanciesForWorkload(excludeUserId = null) {
 
                 if (cls && remainingHours <= 0) return;
 
+                const matchedClassObj = (schoolClasses || []).find(c => {
+                    if (normalizeClassKey(c?.name) !== normalizeClassKey(cls)) return false;
+                    const cStream = normalizeStreamCode(c?.stream);
+                    return !stream || !cStream || cStream === stream || stream === 'mixed' || cStream === 'mixed';
+                });
+                const classGroups = Array.isArray(matchedClassObj?.groups)
+                    ? matchedClassObj.groups.map(g => String(g || '').trim()).filter(Boolean)
+                    : [];
+
                 slots.push({
-                    id: `${v.id || 'vac'}-${cls || 'any'}-${subjClean}`,
+                    id: `${v.id || 'vac'}-${cls || 'any'}-${stream || 'any'}-${subjClean}`,
                     title: v.title || subjClean,
                     subject: subjClean,
                     subjects: [subjClean],
                     class_name: cls,
                     classes: cls ? [cls] : [],
                     stream,
-                    groups_count: groupsCount,
+                    groups: classGroups,
+                    groups_count: classGroups.length > 0 ? classGroups.length : groupsCount,
                     hours: cls ? remainingHours : baseHours,
                     unit_hours: baseHours
                 });
@@ -1766,6 +1776,60 @@ async function getFreeVacanciesForWorkload(excludeUserId = null) {
         uniqueSlots.push(slot);
     });
     return uniqueSlots;
+}
+
+window._workloadPickerSelectedKeys = window._workloadPickerSelectedKeys || new Set();
+
+function getVacancyPickerKey(v) {
+    const stream = normalizeStreamCode(v?._resolvedStream || v?.stream) || '';
+    const subj = String(v?.subject || v?.title || '').trim().toLowerCase();
+    const cls = normalizeClassKey(v?.class_name || '');
+    return `${cls}||${stream}||${subj}`;
+}
+
+function syncWorkloadPickerGroupOptions(slots) {
+    const classSel = document.getElementById('picker-filter-class');
+    const streamSel = document.getElementById('picker-filter-stream');
+    const groupSel = document.getElementById('picker-filter-group');
+    if (!groupSel) return;
+
+    const prevGroup = String(groupSel.value || '').trim();
+    const clsFilter = normalizeClassKey(classSel?.value || '');
+    const streamFilter = normalizeStreamCode(streamSel?.value || '');
+
+    const groupsSet = new Set();
+
+    (schoolClasses || []).forEach(c => {
+        const cNameKey = normalizeClassKey(c?.name);
+        const cStream = normalizeStreamCode(c?.stream);
+        if (clsFilter && cNameKey !== clsFilter) return;
+        if (streamFilter && cStream !== streamFilter && cStream !== 'mixed') return;
+        (Array.isArray(c?.groups) ? c.groups : []).forEach(g => {
+            const clean = String(g || '').trim();
+            if (clean) groupsSet.add(clean);
+        });
+    });
+
+    (slots || []).forEach(v => {
+        const vClsKey = normalizeClassKey(v?.class_name);
+        const vStream = normalizeStreamCode(v?._resolvedStream || v?.stream) || getClassStreamByName(v?.class_name);
+        if (clsFilter && vClsKey !== clsFilter) return;
+        if (streamFilter && vStream !== streamFilter && vStream !== 'mixed') return;
+        (Array.isArray(v?.groups) ? v.groups : []).forEach(g => {
+            const clean = String(g || '').trim();
+            if (clean) groupsSet.add(clean);
+        });
+    });
+
+    const groups = Array.from(groupsSet);
+    groupSel.innerHTML = '<option value="">Все группы</option>' +
+        groups.map(g => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('');
+
+    if (prevGroup && groups.some(g => g.toLowerCase() === prevGroup.toLowerCase())) {
+        groupSel.value = groups.find(g => g.toLowerCase() === prevGroup.toLowerCase()) || '';
+    } else {
+        groupSel.value = '';
+    }
 }
 
 function populateWorkloadPickerFilters(slots) {
@@ -1786,7 +1850,28 @@ function populateWorkloadPickerFilters(slots) {
 
     if (classNames.includes(prevClass)) classSel.value = prevClass;
     if (prevStream) streamSel.value = prevStream;
+    syncWorkloadPickerGroupOptions(slots);
     if (subjects.includes(prevSubj)) subjSel.value = prevSubj;
+}
+
+function onWorkloadPickerFiltersChange() {
+    const allSlots = Array.isArray(window._workloadPickerAllSlots) ? window._workloadPickerAllSlots : [];
+    syncWorkloadPickerGroupOptions(allSlots);
+    renderWorkloadPickerList();
+}
+
+function updateWorkloadPickerApplyButton() {
+    const btn = document.getElementById('workload-picker-apply-btn');
+    if (!btn) return;
+    const count = window._workloadPickerSelectedKeys ? window._workloadPickerSelectedKeys.size : 0;
+    btn.textContent = `Добавить выбранные (${count})`;
+}
+
+function toggleVacancySelectionByKey(key, checked) {
+    if (!window._workloadPickerSelectedKeys) window._workloadPickerSelectedKeys = new Set();
+    if (checked) window._workloadPickerSelectedKeys.add(key);
+    else window._workloadPickerSelectedKeys.delete(key);
+    updateWorkloadPickerApplyButton();
 }
 
 function renderWorkloadPickerList() {
@@ -1796,12 +1881,13 @@ function renderWorkloadPickerList() {
     const allSlots = Array.isArray(window._workloadPickerAllSlots) ? window._workloadPickerAllSlots : [];
     const clsFilter = normalizeClassKey(document.getElementById('picker-filter-class')?.value || '');
     const streamFilter = normalizeStreamCode(document.getElementById('picker-filter-stream')?.value || '');
+    const groupFilter = String(document.getElementById('picker-filter-group')?.value || '').trim().toLowerCase();
     const subjFilter = String(document.getElementById('picker-filter-subject')?.value || '').trim().toLowerCase();
 
     const enriched = allSlots.map(v => {
         const subj = v.subject || v.title || 'Предмет';
         const resolvedStream = normalizeStreamCode(v.stream)
-            || getSubjectStreamByName(subj)
+            || getSubjectStreamByName?.(subj)
             || getClassStreamByName(v.class_name);
         return { ...v, _resolvedStream: resolvedStream };
     });
@@ -1809,6 +1895,10 @@ function renderWorkloadPickerList() {
     const filtered = enriched.filter(v => {
         if (clsFilter && normalizeClassKey(v.class_name) !== clsFilter) return false;
         if (streamFilter && v._resolvedStream !== streamFilter) return false;
+        if (groupFilter) {
+            const vGroups = Array.isArray(v.groups) ? v.groups.map(g => String(g).trim().toLowerCase()) : [];
+            if (!vGroups.includes(groupFilter)) return false;
+        }
         if (subjFilter && String(v.subject || '').trim().toLowerCase() !== subjFilter) return false;
         return true;
     });
@@ -1817,33 +1907,10 @@ function renderWorkloadPickerList() {
 
     if (!filtered.length) {
         listEl.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:12px;">Подходящих свободных вакансий нет</p>';
+        updateWorkloadPickerApplyButton();
         return;
     }
 
-    function resolveSubjectStream(subjectName, fallbackStream = '') {
-    const raw = String(subjectName || '').trim();
-    const q = raw.toLowerCase();
-    if (!q) return normalizeStreamCode(fallbackStream);
-
-    // Если в названии явно указан суффикс tj / ru
-    if (/\btj\b/i.test(raw)) return 'tj';
-    if (/\bru\b/i.test(raw)) return 'ru';
-
-    const matched = (schoolSubjects || []).find(s =>
-        String(s?.name_ru || '').trim().toLowerCase() === q ||
-        String(s?.name_tj || '').trim().toLowerCase() === q
-    );
-    if (matched) {
-        const explicit = normalizeStreamCode(matched.stream);
-        if (explicit) return explicit;
-        const hasRu = Boolean(String(matched.name_ru || '').trim());
-        const hasTj = Boolean(String(matched.name_tj || '').trim());
-        if (hasRu && hasTj) return 'mixed';
-        if (hasRu) return 'ru';
-        if (hasTj) return 'tj';
-    }
-    return normalizeStreamCode(fallbackStream);
-}
     const streamLabels = { ru: 'RU поток', tj: 'TJ поток', mixed: 'Смешанный' };
     listEl.innerHTML = filtered.map((v, idx) => {
         const subj = v.subject || v.title || 'Предмет';
@@ -1851,17 +1918,72 @@ function renderWorkloadPickerList() {
         const clsText = v.class_name ? `Класс: ${v.class_name}` : 'Класс: не указан';
         const resolvedStream = streamFilter || normalizeStreamCode(v._resolvedStream) || getSubjectStreamByName?.(subj) || getClassStreamByName(v.class_name) || normalizeStreamCode(v.stream);
         const streamText = streamLabels[resolvedStream] ? ` • ${streamLabels[resolvedStream]}` : '';
-        const groupsText = v.groups_count > 1 ? ` • групп: ${v.groups_count}` : '';
+        const selectedGroup = document.getElementById('picker-filter-group')?.value || '';
+        const groupsList = Array.isArray(v.groups) && v.groups.length ? v.groups : [];
+        const groupsText = groupsList.length ? ` • группы: ${groupsList.join(', ')}` : (v.groups_count > 1 ? ` • групп: ${v.groups_count}` : '');
+        const pickerKey = getVacancyPickerKey({ ...v, _resolvedStream: resolvedStream });
+        const checked = window._workloadPickerSelectedKeys?.has(pickerKey) ? 'checked' : '';
+
         return `
-            <div class="contact-item" style="cursor:pointer;" onclick="applyVacancyToWorkloadModal(${idx})">
+            <label class="contact-item" style="cursor:pointer;" data-picker-key="${escapeHtml(pickerKey)}" data-group-filter="${escapeHtml(selectedGroup)}">
+                <input type="checkbox" class="picker-check" ${checked} onchange="toggleVacancySelectionByKey('${escapeHtml(pickerKey)}', this.checked)">
                 <div class="contact-info">
                     <h4>${escapeHtml(subj)}</h4>
                     <p>${escapeHtml(clsText)}${escapeHtml(streamText)}${escapeHtml(groupsText)}</p>
                     <p>Свободно: ${hrs} ч/нед</p>
                 </div>
-            </div>
+            </label>
         `;
     }).join('');
+    updateWorkloadPickerApplyButton();
+}
+
+function applySelectedVacanciesToWorkloadModal() {
+    const selectedKeys = window._workloadPickerSelectedKeys || new Set();
+    const allSlots = Array.isArray(window._workloadPickerAllSlots) ? window._workloadPickerAllSlots : [];
+    const activeGroup = String(document.getElementById('picker-filter-group')?.value || '').trim();
+
+    if (!selectedKeys.size) {
+        showToast('Отметьте галочкой хотя бы одну вакансию', 'error');
+        return;
+    }
+
+    const enrichedAll = allSlots.map(v => {
+        const subj = v.subject || v.title || 'Предмет';
+        const resolvedStream = normalizeStreamCode(v.stream)
+            || getSubjectStreamByName?.(subj)
+            || getClassStreamByName(v.class_name);
+        return { ...v, _resolvedStream: resolvedStream };
+    });
+
+    selectedKeys.forEach(key => {
+        const v = enrichedAll.find(item => getVacancyPickerKey(item) === key);
+        if (!v) return;
+        const subj = (v.subjects && v.subjects[0]) || v.title || 'Предмет';
+        const hrs = Number(v.hours) > 0 ? Number(v.hours) : 0;
+        const classes = Array.isArray(v.classes) ? v.classes : [];
+        const groups = activeGroup ? [activeGroup] : (Array.isArray(v.groups) ? v.groups : []);
+
+        const exists = selectedWorkloadVacancies.some(item =>
+            String(item.subject || '').trim().toLowerCase() === String(subj).trim().toLowerCase() &&
+            JSON.stringify(item.classes || []) === JSON.stringify(classes) &&
+            String(item.stream || '') === String(v._resolvedStream || '')
+        );
+        if (!exists) {
+            selectedWorkloadVacancies.push({
+                title: v.title || subj,
+                subject: subj,
+                hours: hrs,
+                classes,
+                stream: v._resolvedStream || '',
+                groups
+            });
+        }
+    });
+
+    window._workloadPickerSelectedKeys.clear();
+    renderSelectedWorkloadVacancies();
+    closeWorkloadPickerModal();
 }
 
 async function openWorkloadVacanciesPicker() {
@@ -1884,6 +2006,7 @@ async function openWorkloadVacanciesPicker() {
         } catch (e) {}
     }
 
+    window._workloadPickerSelectedKeys = new Set();
     const freeSlots = await getFreeVacanciesForWorkload(window.editingWorkloadUserId || null);
     window._workloadPickerAllSlots = freeSlots;
     populateWorkloadPickerFilters(freeSlots);
@@ -2012,8 +2135,11 @@ function applyWorkloadModal() {
     const items = selectedWorkloadVacancies.map(v => ({
         subject: String(v.subject || v.title || '').trim(),
         hours: Number(v.hours || 0) || 0,
-        classes: Array.isArray(v.classes) ? v.classes : []
+        classes: Array.isArray(v.classes) ? v.classes : [],
+        stream: normalizeStreamCode(v.stream) || '',
+        groups: Array.isArray(v.groups) ? v.groups : []
     })).filter(item => item.subject || item.hours > 0);
+```[cite: 9, 13]
 
     const sumFromRows = items.reduce((acc, item) => acc + item.hours, 0);
     const manualTotal = parseFloat(document.getElementById('workload-total-hours')?.value || '0') || 0;
@@ -3869,5 +3995,8 @@ window.closeWorkloadPickerModal = closeWorkloadPickerModal;
 window.openWorkloadVacanciesPicker = openWorkloadVacanciesPicker;
 window.renderWorkloadPickerList = renderWorkloadPickerList;
 window.applyVacancyToWorkloadModal = applyVacancyToWorkloadModal;
+window.onWorkloadPickerFiltersChange = onWorkloadPickerFiltersChange;
+window.toggleVacancySelectionByKey = toggleVacancySelectionByKey;
+window.applySelectedVacanciesToWorkloadModal = applySelectedVacanciesToWorkloadModal;
 window.selectClassLeadershipFromPicker = selectClassLeadershipFromPicker;
  
