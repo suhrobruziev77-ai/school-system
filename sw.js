@@ -1,12 +1,11 @@
-const CACHE_NAME = 'teacher-journal-pwa-v2';
+const CACHE_NAME = 'teacher-journal-pwa-v3';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './style.css',
   './script.js',
   './manifest.json',
-  './icon-192.svg',
-  './icon-512.svg'
+  './icon-192.svg'
 ];
 
 self.addEventListener('install', (event) => {

@@ -1792,6 +1792,7 @@ async function getFreeVacanciesForWorkload(excludeUserId = null) {
         uniqueSlots.push(slot);
     });
     return uniqueSlots;
+}
 
 window._workloadPickerSelectedKeys = window._workloadPickerSelectedKeys || new Set();
 
