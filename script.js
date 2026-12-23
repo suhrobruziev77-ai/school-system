@@ -1849,10 +1849,7 @@ function renderWorkloadPickerList() {
         const subj = v.subject || v.title || 'Предмет';
         const hrs = Number(v.hours) > 0 ? Number(v.hours) : 1;
         const clsText = v.class_name ? `Класс: ${v.class_name}` : 'Класс: не указан';
-        const subjectStream = resolveSubjectStream(subj, '');
-        const classStream = getClassStreamByName(v.class_name);
-        const rawStream = normalizeStreamCode(v._resolvedStream || v.stream);
-        const resolvedStream = subjectStream || rawStream || classStream;
+        const resolvedStream = streamFilter || normalizeStreamCode(v._resolvedStream) || getSubjectStreamByName?.(subj) || getClassStreamByName(v.class_name) || normalizeStreamCode(v.stream);
         const streamText = streamLabels[resolvedStream] ? ` • ${streamLabels[resolvedStream]}` : '';
         const groupsText = v.groups_count > 1 ? ` • групп: ${v.groups_count}` : '';
         return `
