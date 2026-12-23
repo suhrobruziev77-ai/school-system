@@ -1431,11 +1431,16 @@ body.restoring-session #login-screen {
 }
 
 .picker-filters.homeroom-picker-filters {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: 1fr;
 }
 
 .picker-filters .select-input {
     margin-bottom: 0;
     padding: 8px 10px;
     font-size: 0.82rem;
+}
+
+.picker-filters .select-input.hidden,
+#workload-picker-apply-btn.hidden {
+    display: none !important;
 }

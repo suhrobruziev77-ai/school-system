@@ -2082,12 +2082,13 @@ function addHomeroomRow() {
         streamSel.value = '';
         streamSel.classList.add('hidden');
     }
+    if (groupSel) {
+        groupSel.value = '';
+        groupSel.classList.add('hidden');
+    }
     if (subjSel) {
         subjSel.value = '';
         subjSel.classList.add('hidden');
-    }
-    if (groupSel) {
-        groupSel.classList.remove('hidden');
     }
     filtersEl?.classList.remove('hidden');
     filtersEl?.classList.add('homeroom-picker-filters');
