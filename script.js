@@ -1659,6 +1659,24 @@ function getClassStreamByName(className) {
     return normalizeStreamCode(found?.stream);
 }
 
+function getSubjectStreamByName(subjectName) {
+    const q = String(subjectName || '').trim().toLowerCase();
+    if (!q) return '';
+    const matched = (schoolSubjects || []).find(s =>
+        String(s?.name_ru || '').trim().toLowerCase() === q ||
+        String(s?.name_tj || '').trim().toLowerCase() === q
+    );
+    if (!matched) return '';
+    const explicit = normalizeStreamCode(matched.stream);
+    if (explicit) return explicit;
+    const hasRu = Boolean(String(matched.name_ru || '').trim());
+    const hasTj = Boolean(String(matched.name_tj || '').trim());
+    if (hasRu && hasTj) return 'mixed';
+    if (hasRu) return 'ru';
+    if (hasTj) return 'tj';
+    return '';
+}
+
 function getClassGroupCountByName(className) {
     const target = normalizeClassKey(className);
     const found = (schoolClasses || []).find(c => normalizeClassKey(c?.name) === target);
@@ -1714,7 +1732,7 @@ async function getFreeVacanciesForWorkload(excludeUserId = null) {
                 const subjClean = String(subj || '').trim();
                 if (!subjClean) return;
                 const stream = normalizeStreamCode(v.stream)
-                    || resolveSubjectStream(subjClean, '')
+                    || getSubjectStreamByName(subjClean)
                     || classStream;
                 const slotKey = buildVacancySlotKey(cls, stream, subjClean);
                 const assignedHours = takenBySlot[slotKey] || 0;
@@ -1783,7 +1801,7 @@ function renderWorkloadPickerList() {
     const enriched = allSlots.map(v => {
         const subj = v.subject || v.title || 'Предмет';
         const resolvedStream = normalizeStreamCode(v.stream)
-            || resolveSubjectStream(subj, '')
+            || getSubjectStreamByName(subj)
             || getClassStreamByName(v.class_name);
         return { ...v, _resolvedStream: resolvedStream };
     });
@@ -3510,8 +3528,8 @@ async function saveSubjectItem() {
     }
 
     const stream = nameRu && nameTj ? 'mixed' : (nameRu ? 'ru' : 'tj');
-    const normalizedRu = nameRu || '';
-    const normalizedTj = nameTj || '';
+    const normalizedRu = stream === 'tj' ? '' : nameRu;
+    const normalizedTj = stream === 'ru' ? '' : nameTj;
 
     if (id) {
         schoolSubjects = schoolSubjects.map(s => String(s.id) === id
