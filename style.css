@@ -1430,6 +1430,10 @@ body.restoring-session #login-screen {
     cursor: pointer;
 }
 
+.picker-filters.homeroom-picker-filters {
+    grid-template-columns: repeat(2, 1fr);
+}
+
 .picker-filters .select-input {
     margin-bottom: 0;
     padding: 8px 10px;

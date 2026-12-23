@@ -1994,6 +1994,11 @@ async function openWorkloadVacanciesPicker() {
     if (!modal || !titleEl || !listEl) return;
 
     titleEl.textContent = 'Доступные вакансии';
+    document.getElementById('picker-filter-stream')?.classList.remove('hidden');
+    document.getElementById('picker-filter-group')?.classList.remove('hidden');
+    document.getElementById('picker-filter-subject')?.classList.remove('hidden');
+    document.getElementById('workload-picker-apply-btn')?.classList.remove('hidden');
+    filtersEl?.classList.remove('homeroom-picker-filters');
     filtersEl?.classList.remove('hidden');
     listEl.innerHTML = '<p style="text-align:center;color:#7F8C8D;padding:12px;">Загрузка...</p>';
     modal.classList.remove('hidden');
@@ -2067,6 +2072,27 @@ function addHomeroomRow() {
         .filter(name => name && !takenClasses.has(name.toLowerCase()) && !currentSelected.has(name.toLowerCase()));
 
     titleEl.textContent = 'Доступные классы для руководства';
+    const filtersEl = document.getElementById('workload-picker-filters');
+    const streamSel = document.getElementById('picker-filter-stream');
+    const groupSel = document.getElementById('picker-filter-group');
+    const subjSel = document.getElementById('picker-filter-subject');
+    const applyBtn = document.getElementById('workload-picker-apply-btn');
+
+    if (streamSel) {
+        streamSel.value = '';
+        streamSel.classList.add('hidden');
+    }
+    if (subjSel) {
+        subjSel.value = '';
+        subjSel.classList.add('hidden');
+    }
+    if (groupSel) {
+        groupSel.classList.remove('hidden');
+    }
+    filtersEl?.classList.remove('hidden');
+    filtersEl?.classList.add('homeroom-picker-filters');
+    applyBtn?.classList.add('hidden');
+
     modal.classList.remove('hidden');
     modal.setAttribute('aria-hidden', 'false');
 
