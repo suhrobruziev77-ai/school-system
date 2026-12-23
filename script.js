@@ -2139,7 +2139,7 @@ function applyWorkloadModal() {
         stream: normalizeStreamCode(v.stream) || '',
         groups: Array.isArray(v.groups) ? v.groups : []
     })).filter(item => item.subject || item.hours > 0);
-```[cite: 9, 13]
+ 
 
     const sumFromRows = items.reduce((acc, item) => acc + item.hours, 0);
     const manualTotal = parseFloat(document.getElementById('workload-total-hours')?.value || '0') || 0;
