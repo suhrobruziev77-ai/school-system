@@ -1539,11 +1539,12 @@ function renderSelectedWorkloadVacancies() {
     rowsEl.innerHTML = selectedWorkloadVacancies.map((v, idx) => {
         const hrs = Number(v.hours || 0);
         const clsText = Array.isArray(v.classes) && v.classes.length ? ` • ${v.classes.join(', ')}` : '';
+        const grpText = Array.isArray(v.groups) && v.groups.length ? ` • группа: ${v.groups.join(', ')}` : '';
         return `
             <div class="contact-item" style="margin-bottom:8px;">
                 <div class="contact-info">
                     <h4>${escapeHtml(v.subject || v.title || 'Предмет')}</h4>
-                    <p>${hrs} ч/нед${escapeHtml(clsText)}</p>
+                    <p>${hrs} ч/нед${escapeHtml(clsText)}${escapeHtml(grpText)}</p>
                 </div>
                 <button type="button" class="delete-btn" style="position:static;" onclick="removeSelectedWorkloadVacancy(${idx})">✕</button>
             </div>
@@ -1684,8 +1685,9 @@ function getClassGroupCountByName(className) {
     return groups.length > 0 ? groups.length : 1;
 }
 
-function buildVacancySlotKey(className, stream, subject) {
-    return `${normalizeClassKey(className)}||${normalizeStreamCode(stream)}||${String(subject || '').trim().toLowerCase()}`;
+function buildVacancySlotKey(className, stream, subject, groupName = '') {
+    const grp = String(groupName || '').trim().toLowerCase();
+    return `${normalizeClassKey(className)}||${normalizeStreamCode(stream)}||${String(subject || '').trim().toLowerCase()}||${grp}`;
 }
 
 async function getFreeVacanciesForWorkload(excludeUserId = null) {
@@ -1694,7 +1696,8 @@ async function getFreeVacanciesForWorkload(excludeUserId = null) {
         ? staffProfiles
         : (Array.isArray(vacanciesProfilesCache) ? vacanciesProfilesCache : []);
 
-    const takenBySlot = {};
+    const takenByGroupSlot = {};
+    const takenByWholeSlot = {};
 
     profiles.forEach(p => {
         if (!p || (excludeUserId && String(p.id) === String(excludeUserId))) return;
@@ -1708,12 +1711,21 @@ async function getFreeVacanciesForWorkload(excludeUserId = null) {
                 ? item.classes
                 : (Array.isArray(p.homeroom_classes) ? p.homeroom_classes : ['']);
             const hrs = Number(item?.hours) > 0 ? Number(item.hours) : 1;
-            const groupsCount = Math.max(1, Number(item?.groups_count) || 1);
+            const itemGroups = Array.isArray(item?.groups)
+                ? item.groups.map(g => String(g || '').trim()).filter(Boolean)
+                : [];
 
             classes.forEach(cls => {
                 const stream = normalizeStreamCode(item?.stream) || getClassStreamByName(cls);
-                const key = buildVacancySlotKey(cls, stream, subj);
-                takenBySlot[key] = (takenBySlot[key] || 0) + (hrs * groupsCount);
+                if (itemGroups.length > 0) {
+                    itemGroups.forEach(grp => {
+                        const gKey = buildVacancySlotKey(cls, stream, subj, grp);
+                        takenByGroupSlot[gKey] = (takenByGroupSlot[gKey] || 0) + hrs;
+                    });
+                } else {
+                    const wKey = buildVacancySlotKey(cls, stream, subj, '');
+                    takenByWholeSlot[wKey] = (takenByWholeSlot[wKey] || 0) + hrs;
+                }
             });
         });
     });
@@ -1726,7 +1738,15 @@ async function getFreeVacanciesForWorkload(excludeUserId = null) {
 
         classes.forEach(cls => {
             const classStream = getClassStreamByName(cls);
-            const groupsCount = cls ? getClassGroupCountByName(cls) : 1;
+            const matchedClassObj = (schoolClasses || []).find(c => {
+                if (normalizeClassKey(c?.name) !== normalizeClassKey(cls)) return false;
+                const cStream = normalizeStreamCode(c?.stream);
+                const vStream = normalizeStreamCode(v.stream);
+                return !vStream || !cStream || cStream === vStream || vStream === 'mixed' || cStream === 'mixed';
+            });
+            const classGroups = Array.isArray(matchedClassObj?.groups)
+                ? matchedClassObj.groups.map(g => String(g || '').trim()).filter(Boolean)
+                : [];
 
             subs.forEach(subj => {
                 const subjClean = String(subj || '').trim();
@@ -1734,34 +1754,30 @@ async function getFreeVacanciesForWorkload(excludeUserId = null) {
                 const stream = normalizeStreamCode(v.stream)
                     || getSubjectStreamByName(subjClean)
                     || classStream;
-                const slotKey = buildVacancySlotKey(cls, stream, subjClean);
-                const assignedHours = takenBySlot[slotKey] || 0;
-                const totalSlotHours = baseHours * groupsCount;
-                const remainingHours = cls ? Math.max(0, totalSlotHours - assignedHours) : baseHours;
 
-                if (cls && remainingHours <= 0) return;
+                const groupList = classGroups.length > 0 ? classGroups : [''];
+                groupList.forEach(grp => {
+                    const gKey = buildVacancySlotKey(cls, stream, subjClean, grp);
+                    const wKey = buildVacancySlotKey(cls, stream, subjClean, '');
+                    const assignedHours = (takenByGroupSlot[gKey] || 0) + (takenByWholeSlot[wKey] || 0);
+                    const remainingHours = cls ? Math.max(0, baseHours - assignedHours) : baseHours;
 
-                const matchedClassObj = (schoolClasses || []).find(c => {
-                    if (normalizeClassKey(c?.name) !== normalizeClassKey(cls)) return false;
-                    const cStream = normalizeStreamCode(c?.stream);
-                    return !stream || !cStream || cStream === stream || stream === 'mixed' || cStream === 'mixed';
-                });
-                const classGroups = Array.isArray(matchedClassObj?.groups)
-                    ? matchedClassObj.groups.map(g => String(g || '').trim()).filter(Boolean)
-                    : [];
+                    if (cls && remainingHours <= 0) return;
 
-                slots.push({
-                    id: `${v.id || 'vac'}-${cls || 'any'}-${stream || 'any'}-${subjClean}`,
-                    title: v.title || subjClean,
-                    subject: subjClean,
-                    subjects: [subjClean],
-                    class_name: cls,
-                    classes: cls ? [cls] : [],
-                    stream,
-                    groups: classGroups,
-                    groups_count: classGroups.length > 0 ? classGroups.length : groupsCount,
-                    hours: cls ? remainingHours : baseHours,
-                    unit_hours: baseHours
+                    slots.push({
+                        id: `${v.id || 'vac'}-${cls || 'any'}-${stream || 'any'}-${grp || 'all'}-${subjClean}`,
+                        title: v.title || subjClean,
+                        subject: subjClean,
+                        subjects: [subjClean],
+                        class_name: cls,
+                        classes: cls ? [cls] : [],
+                        stream,
+                        group: grp,
+                        groups: grp ? [grp] : [],
+                        groups_count: 1,
+                        hours: remainingHours,
+                        unit_hours: baseHours
+                    });
                 });
             });
         });
@@ -1770,13 +1786,12 @@ async function getFreeVacanciesForWorkload(excludeUserId = null) {
     const uniqueSlots = [];
     const seenKeys = new Set();
     slots.forEach(slot => {
-        const key = `${normalizeClassKey(slot.class_name)}||${normalizeStreamCode(slot.stream)}||${String(slot.subject || '').trim().toLowerCase()}`;
+        const key = buildVacancySlotKey(slot.class_name, slot.stream, slot.subject, slot.group);
         if (seenKeys.has(key)) return;
         seenKeys.add(key);
         uniqueSlots.push(slot);
     });
     return uniqueSlots;
-}
 
 window._workloadPickerSelectedKeys = window._workloadPickerSelectedKeys || new Set();
 
@@ -1784,7 +1799,8 @@ function getVacancyPickerKey(v) {
     const stream = normalizeStreamCode(v?._resolvedStream || v?.stream) || '';
     const subj = String(v?.subject || v?.title || '').trim().toLowerCase();
     const cls = normalizeClassKey(v?.class_name || '');
-    return `${cls}||${stream}||${subj}`;
+    const grp = String(v?.group || (Array.isArray(v?.groups) ? v.groups[0] : '') || '').trim().toLowerCase();
+    return `${cls}||${stream}||${subj}||${grp}`;
 }
 
 function syncWorkloadPickerGroupOptions(slots) {
@@ -1919,8 +1935,8 @@ function renderWorkloadPickerList() {
         const resolvedStream = streamFilter || normalizeStreamCode(v._resolvedStream) || getSubjectStreamByName?.(subj) || getClassStreamByName(v.class_name) || normalizeStreamCode(v.stream);
         const streamText = streamLabels[resolvedStream] ? ` • ${streamLabels[resolvedStream]}` : '';
         const selectedGroup = document.getElementById('picker-filter-group')?.value || '';
-        const groupsList = Array.isArray(v.groups) && v.groups.length ? v.groups : [];
-        const groupsText = groupsList.length ? ` • группы: ${groupsList.join(', ')}` : (v.groups_count > 1 ? ` • групп: ${v.groups_count}` : '');
+        const groupLabel = String(v.group || (Array.isArray(v.groups) ? v.groups[0] : '') || '').trim();
+        const groupsText = groupLabel ? ` • группа: ${groupLabel}` : '';
         const pickerKey = getVacancyPickerKey({ ...v, _resolvedStream: resolvedStream });
         const checked = window._workloadPickerSelectedKeys?.has(pickerKey) ? 'checked' : '';
 
@@ -1962,12 +1978,14 @@ function applySelectedVacanciesToWorkloadModal() {
         const subj = (v.subjects && v.subjects[0]) || v.title || 'Предмет';
         const hrs = Number(v.hours) > 0 ? Number(v.hours) : 0;
         const classes = Array.isArray(v.classes) ? v.classes : [];
-        const groups = activeGroup ? [activeGroup] : (Array.isArray(v.groups) ? v.groups : []);
+        const grp = String(v.group || (Array.isArray(v.groups) ? v.groups[0] : '') || activeGroup || '').trim();
+        const groups = grp ? [grp] : [];
 
         const exists = selectedWorkloadVacancies.some(item =>
             String(item.subject || '').trim().toLowerCase() === String(subj).trim().toLowerCase() &&
             JSON.stringify(item.classes || []) === JSON.stringify(classes) &&
-            String(item.stream || '') === String(v._resolvedStream || '')
+            String(item.stream || '') === String(v._resolvedStream || '') &&
+            JSON.stringify(item.groups || []) === JSON.stringify(groups)
         );
         if (!exists) {
             selectedWorkloadVacancies.push({
