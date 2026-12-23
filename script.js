@@ -4067,4 +4067,3 @@ window.onWorkloadPickerFiltersChange = onWorkloadPickerFiltersChange;
 window.toggleVacancySelectionByKey = toggleVacancySelectionByKey;
 window.applySelectedVacanciesToWorkloadModal = applySelectedVacanciesToWorkloadModal;
 window.selectClassLeadershipFromPicker = selectClassLeadershipFromPicker;
- 
