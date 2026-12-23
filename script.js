@@ -2082,17 +2082,40 @@ function addHomeroomRow() {
         streamSel.value = '';
         streamSel.classList.add('hidden');
     }
-    if (groupSel) {
-        groupSel.value = '';
-        groupSel.classList.add('hidden');
-    }
     if (subjSel) {
         subjSel.value = '';
         subjSel.classList.add('hidden');
     }
+    if (groupSel) {
+        groupSel.classList.remove('hidden');
+    }
     filtersEl?.classList.remove('hidden');
     filtersEl?.classList.add('homeroom-picker-filters');
     applyBtn?.classList.add('hidden');
+
+    const classSel = document.getElementById('picker-filter-class');
+    if (classSel) {
+        const prevClass = classSel.value;
+        classSel.innerHTML = '<option value="">Все классы</option>' +
+            availableClasses.map(cls => `<option value="${escapeHtml(cls)}">${escapeHtml(cls)}</option>`).join('');
+        if (availableClasses.includes(prevClass)) classSel.value = prevClass;
+    }
+
+    if (groupSel) {
+        const groupsSet = new Set();
+        (schoolClasses || []).forEach(c => {
+            const name = String(c?.name || '').trim();
+            if (!name || !availableClasses.includes(name)) return;
+            (Array.isArray(c?.groups) ? c.groups : []).forEach(g => {
+                const clean = String(g || '').trim();
+                if (clean) groupsSet.add(clean);
+            });
+        });
+        const prevGroup = groupSel.value;
+        groupSel.innerHTML = '<option value="">Все группы</option>' +
+            Array.from(groupsSet).map(g => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('');
+        if (prevGroup && groupsSet.has(prevGroup)) groupSel.value = prevGroup;
+    }
 
     modal.classList.remove('hidden');
     modal.setAttribute('aria-hidden', 'false');

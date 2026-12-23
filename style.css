@@ -1431,7 +1431,7 @@ body.restoring-session #login-screen {
 }
 
 .picker-filters.homeroom-picker-filters {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, 1fr);
 }
 
 .picker-filters .select-input {
