@@ -771,7 +771,7 @@
         <h3>Часы по классам и предметам</h3>
         <div class="add-form" style="margin-top:0;padding:12px;margin-bottom:12px;">
             <label for="hours-class-select" style="display:block;font-size:0.85rem;color:#64748B;margin-bottom:6px;">Выберите класс</label>
-            <select id="hours-class-select" class="select-input" onchange="renderHoursForSelectedClass()"></select>
+            <select id="hours-class-select" class="select-input" onchange="syncHoursSubjectsForSelectedClass(); renderHoursForSelectedClass()"></select>
 
             <div class="workload-row" style="grid-template-columns:1fr 110px auto;margin-bottom:10px;">
                 <select id="hours-subject-select" class="select-input" style="margin-bottom:0;"></select>

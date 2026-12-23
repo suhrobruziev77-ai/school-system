@@ -3717,23 +3717,7 @@ function openHoursModal() {
         ).join('');
     }
 
-    const selectedClassObj = (schoolClasses || []).find(c => String(c.id) === String(classSel.value));
-    const classStream = normalizeStreamCode(selectedClassObj?.stream);
-    const subjectsForClass = classStream && classStream !== 'mixed'
-        ? schoolSubjects.filter(s => {
-            const subjStream = normalizeStreamCode(s.stream)
-                || (s.name_ru && s.name_tj ? 'mixed' : (s.name_ru ? 'ru' : 'tj'));
-            return subjStream === classStream || subjStream === 'mixed';
-        })
-        : schoolSubjects;
-
-    if (!subjectsForClass.length) {
-        subjSel.innerHTML = '<option value="">Нет предметов для потока класса</option>';
-    } else {
-        subjSel.innerHTML = subjectsForClass.map(s =>
-            `<option value="${escapeHtml(String(s.id))}">${escapeHtml(formatSubjectLabel(s))}</option>`
-        ).join('');
-    }
+    syncHoursSubjectsForSelectedClass();
 
     document.getElementById('hours-value-input').value = '';
     renderHoursForSelectedClass();
@@ -3778,7 +3762,35 @@ async function upsertClassSubjectHours() {
     showToast('Часы обновлены для всех групп потока', 'success');
 }
 
+function syncHoursSubjectsForSelectedClass() {
+    const classSel = document.getElementById('hours-class-select');
+    const subjSel = document.getElementById('hours-subject-select');
+    if (!classSel || !subjSel) return;
+
+    const selectedClassObj = (schoolClasses || []).find(c => String(c.id) === String(classSel.value));
+    const classStream = normalizeStreamCode(selectedClassObj?.stream);
+
+    const subjectsForClass = (schoolSubjects || []).filter(s => {
+        if (!classStream || classStream === 'mixed') return true;
+        const hasRu = Boolean(String(s?.name_ru || '').trim());
+        const hasTj = Boolean(String(s?.name_tj || '').trim());
+        const subjStream = normalizeStreamCode(s?.stream)
+            || (hasRu && hasTj ? 'mixed' : (hasRu ? 'ru' : (hasTj ? 'tj' : '')));
+        return !subjStream || subjStream === classStream || subjStream === 'mixed';
+    });
+
+    const pool = subjectsForClass.length ? subjectsForClass : (schoolSubjects || []);
+    if (!pool.length) {
+        subjSel.innerHTML = '<option value="">Сначала добавьте предмет</option>';
+    } else {
+        subjSel.innerHTML = pool.map(s =>
+            `<option value="${escapeHtml(String(s.id))}">${escapeHtml(formatSubjectLabel(s))}</option>`
+        ).join('');
+    }
+}
+
 function renderHoursForSelectedClass() {
+    syncHoursSubjectsForSelectedClass();
     const classId = document.getElementById('hours-class-select')?.value || '';
     const listEl = document.getElementById('hours-modal-list');
     if (!listEl) return;
