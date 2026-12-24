@@ -1122,25 +1122,27 @@ body.restoring-session #login-screen {
 }
 
 #workload-modal {
-    align-items: flex-start;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
+    align-items: center;
+    padding: 12px;
+    overflow: hidden;
 }
 
 #workload-modal .modal-card {
     display: flex;
     flex-direction: column;
-    max-height: calc(100dvh - 32px);
-    margin: auto 0;
+    width: 100%;
+    max-height: calc(100dvh - 24px);
+    margin: 0;
     overflow: hidden;
 }
 
 #workload-modal #workload-rows {
     flex: 1 1 auto;
-    min-height: 0;
-    max-height: none;
+    min-height: 96px;
+    max-height: 45dvh;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
     padding-right: 4px;
 }
 
