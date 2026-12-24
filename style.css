@@ -1121,17 +1121,36 @@ body.restoring-session #login-screen {
     margin-bottom: 10px;
 }
 
-#workload-modal .modal-card {
-    max-height: 88dvh;
+#workload-modal {
+    align-items: flex-start;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
 }
 
+#workload-modal .modal-card {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 32px);
+    margin: auto 0;
+    overflow: hidden;
+}
+
 #workload-modal #workload-rows {
-    max-height: 42dvh;
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    padding-right: 2px;
+    padding-right: 4px;
+}
+
+#workload-modal .homeroom-section,
+#workload-modal .modal-actions,
+#workload-modal > .modal-card > h3,
+#workload-modal > .modal-card > p,
+#workload-modal > .modal-card > button,
+#workload-modal > .modal-card > input {
+    flex-shrink: 0;
 }
 
 .workload-row {
