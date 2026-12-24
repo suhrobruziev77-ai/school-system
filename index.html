@@ -671,7 +671,7 @@
         </nav>
     </div>
 <!-- Модалка выбора учебной нагрузки -->
-        <div id="workload-modal" class="modal hidden">
+        <div id="workload-modal" class="modal hidden" aria-hidden="true" onclick="if (event.target === this) closeWorkloadModal()">
             <div class="modal-card">
                 <h3>Часы преподавания</h3>
                 <p style="font-size:0.88rem;color:#64748B;margin-bottom:12px;">

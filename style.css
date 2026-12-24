@@ -1121,6 +1121,19 @@ body.restoring-session #login-screen {
     margin-bottom: 10px;
 }
 
+#workload-modal .modal-card {
+    max-height: 88dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+#workload-modal #workload-rows {
+    max-height: 42dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-right: 2px;
+}
+
 .workload-row {
     display: grid;
     grid-template-columns: 1fr 96px;
